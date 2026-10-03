@@ -164,12 +164,16 @@ class ConsultSubagentTool(BaseTool):
         await _stream("question", question)
 
         try:
+            from deeptutor.capabilities.subagent.capability import _effective_config
+
             result = await backend.consult(
                 question,
                 on_event=on_event,
                 cwd=spec.get("cwd") or None,
                 session_id=state.get("session_id"),
-                config=spec.get("config"),
+                config=_effective_config(
+                    spec.get("config"), str(spec.get("language") or "en")
+                ),
                 images=image_paths or None,
                 partner_id=spec.get("partner_id") or None,
             )

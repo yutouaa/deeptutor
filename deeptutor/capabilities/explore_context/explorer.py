@@ -400,7 +400,10 @@ class ContextExplorer:
         )
 
     def _read_source_schemas(self, source_index: dict[str, str]) -> list[dict[str, Any]]:
-        schemas = self.registry.build_openai_schemas(["read_source"])
+        if str(self.language).lower().startswith("zh"):
+            schemas = self.registry.build_openai_schemas(["read_source"], language=self.language)
+        else:
+            schemas = self.registry.build_openai_schemas(["read_source"])
         source_ids = sorted(source_index.keys())
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None

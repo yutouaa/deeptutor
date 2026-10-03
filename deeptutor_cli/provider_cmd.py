@@ -8,6 +8,7 @@ import webbrowser
 import typer
 
 from deeptutor.services.codex_auth import CodexAuthError, get_codex_oauth_service
+from deeptutor.services.i18n import t
 
 from .common import maybe_run
 
@@ -58,27 +59,24 @@ async def _login_openai_codex() -> None:
             status = service.public_status()
             operation_state = status.get("operation_state")
             if operation_state == "completed":
-                typer.echo(
-                    f"OpenAI Codex sign-in succeeded. Models available: "
-                    f"{status.get('model_count', 0)}."
-                )
+                typer.echo(t("cli.codex_login_ok", count=status.get("model_count", 0)))
                 active_model = status.get("active_model")
                 if active_model:
-                    typer.echo(f"Codex is the active model: {active_model}")
+                    typer.echo(t("cli.codex_active_model", model=active_model))
                 else:
-                    typer.echo("Select a Codex model in Settings to start using it.")
+                    typer.echo(t("cli.codex_select_model"))
                 return
             if operation_state in {"failed", "expired", "cancelled"}:
                 error_code = status.get("error_code") or operation_state
-                typer.echo(f"OpenAI Codex sign-in did not complete: {error_code}")
+                typer.echo(t("cli.codex_login_incomplete", error=error_code))
                 raise typer.Exit(code=1)
             await asyncio.sleep(0.5)
     except asyncio.CancelledError:
         await service.cancel_login()
-        typer.echo("Cancelled the OpenAI Codex sign-in.")
+        typer.echo(t("cli.codex_login_cancelled"))
         raise typer.Exit(code=130) from None
     except CodexAuthError as exc:
-        typer.echo(f"OpenAI Codex sign-in failed: {exc.public_message}")
+        typer.echo(t("cli.codex_login_failed", error=exc.public_message))
         raise typer.Exit(code=1)
 
 
@@ -106,7 +104,7 @@ async def _login_github_copilot() -> None:
     except Exception as exc:
         typer.echo(f"GitHub Copilot auth validation failed: {exc}")
         raise typer.Exit(code=1) from exc
-    typer.echo("GitHub Copilot auth validation succeeded.")
+    typer.echo(t("cli.copilot_auth_ok"))
 
 
 async def _login_codebuddy() -> None:

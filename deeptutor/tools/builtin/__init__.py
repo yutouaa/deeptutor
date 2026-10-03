@@ -61,6 +61,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
             model=kwargs.get("model"),
             max_tokens=kwargs.get("max_tokens"),
             temperature=kwargs.get("temperature"),
+            language=str(kwargs.get("_language") or "en"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
 
@@ -477,6 +478,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
             model=kwargs.get("model"),
             max_tokens=kwargs.get("max_tokens"),
             temperature=kwargs.get("temperature"),
+            language=str(kwargs.get("_language") or "en"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
 

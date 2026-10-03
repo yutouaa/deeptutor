@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from deeptutor.core.tool_protocol import BaseTool, ToolResult
+from deeptutor.services.prompt.language import localized_prompt
 from deeptutor.tools.prompting import load_prompt_hints
 
 logger = logging.getLogger(__name__)
@@ -73,7 +74,11 @@ def _guard(func):
             return await func(self, **kwargs)
         except _NoMaterial:
             return self._failure(
-                "No reading material is open. Ask the user to open a document in the reader."
+                localized_prompt(
+                    kwargs.get("_language"),
+                    en="No reading material is open. Ask the user to open a document in the reader.",
+                    zh="当前没有打开阅读材料。请让用户在阅读器中打开文档。",
+                )
             )
         except PermissionError as exc:
             return self._failure(str(exc))
@@ -81,6 +86,12 @@ def _guard(func):
             return self._failure(str(exc))
         except Exception:  # pragma: no cover - defensive
             logger.warning("reading tool %s failed", getattr(self, "name", "?"), exc_info=True)
-            return self._failure("The reader could not complete that request.")
+            return self._failure(
+                localized_prompt(
+                    kwargs.get("_language"),
+                    en="The reader could not complete that request.",
+                    zh="阅读器无法完成该请求。",
+                )
+            )
 
     return wrapper

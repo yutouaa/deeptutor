@@ -481,14 +481,27 @@ async def test_llm_connection():
         if not api_key:
             api_key = "sk-no-key-required"
 
+        from deeptutor.services.settings.interface_settings import get_response_language
+        from deeptutor.services.prompt.language import localized_prompt
+
+        language = get_response_language(default="en")
         # Send a minimal test request with a prompt that guarantees output
-        test_prompt = "Say 'OK' to confirm you are working. Do not produce long output."
+        test_prompt = localized_prompt(
+            language,
+            en="Say 'OK' to confirm you are working. Do not produce long output.",
+            zh="请回复“OK”以确认你正在工作。不要输出过长内容。",
+        )
+        diagnostic_system_prompt = localized_prompt(
+            language,
+            en="You are a helpful assistant. Respond briefly.",
+            zh="你是一个有帮助的助手。请简短回复。",
+        )
         token_kwargs = get_token_limit_kwargs(model, max_tokens=200)
 
         response = await llm_complete(
             model=model,
             prompt=test_prompt,
-            system_prompt="You are a helpful assistant. Respond briefly.",
+            system_prompt=diagnostic_system_prompt,
             binding=llm_config.binding,
             api_key=api_key,
             base_url=base_url,

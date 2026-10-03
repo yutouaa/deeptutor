@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import re
 from typing import Any
 
 
@@ -29,6 +31,109 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "api.soul_library_not_found": "Soul '{name}' not found in library",
         "api.soul_not_found": "Soul not found",
         "api.tool_not_found": "Tool '{name}' not found",
+        "api.attachment_backend_unavailable": "Attachment backend not servable",
+        "api.attachment_not_found": "Attachment not found",
+        "api.book_not_found": "Book not found",
+        "api.page_not_found": "Page not found",
+        "api.learning_capture_not_found": "Learning capture not found",
+        "api.spine_not_found": "Spine not found",
+        "api.source_text_required": "source_text is required",
+        "api.user_intent_required": "user_intent is required",
+        "api.book_creation_not_allowed": "Book creation is not allowed",
+        "api.operation_not_found": "Operation not found",
+        "api.tool_call_not_found": "Tool call not found",
+        "api.document_not_found": "Document not found",
+        "api.course_not_found": "Course not found",
+        "api.syllabus_unit_not_found": "Syllabus unit not found",
+        "api.unknown_resource_kind": "Unknown resource kind",
+        "api.course_resource_not_found": "Course resource not found",
+        "api.unknown_source_library": "Unknown source library",
+        "api.unknown_learning_library": "Unknown learning library",
+        "api.entry_not_found": "Entry not found",
+        "api.file_not_found": "File not found",
+        "api.file_not_found_on_disk": "File not found on disk",
+        "api.invalid_preview_source": "Invalid preview source",
+        "api.preview_source_local_file": "Preview source must be a local file",
+        "api.invalid_preview_source_query": "Invalid preview source query",
+        "api.conflicting_workspace_scopes": "Conflicting workspace scopes",
+        "api.preview_source_not_found": "Preview source not found",
+        "api.unsupported_preview_source_url": "Unsupported preview source URL",
+        "api.unsupported_office_file_type": "Unsupported Office file type",
+        "api.no_sessions_to_import": "No sessions to import",
+        "api.invalid_folder_path": "Invalid folder path",
+        "api.access_denied": "Access denied",
+        "api.mastery_topic_not_found": "Mastery topic not found",
+        "api.memory_entry_not_found": "entry not found",
+        "api.memory_entry_not_found_l2": "entry not found in any L2 doc",
+        "api.memory_layer_invalid": "layer must be L2 or L3",
+        "api.not_authenticated": "Not authenticated",
+        "api.invalid_or_expired_token": "Invalid or expired token",
+        "api.admin_access_required": "Admin access required",
+        "api.incorrect_email_or_password": "Incorrect email or password",
+        "api.incorrect_username_or_password": "Incorrect username or password",
+        "api.incorrect_device_credentials": "Incorrect device credentials",
+        "api.device_credentials_builtin_only": "Device credentials require built-in authentication.",
+        "api.device_credentials_pocketbase_unsupported": "Device credentials are not supported in PocketBase mode.",
+        "api.invalid_authorization_header": "Missing or malformed Authorization header.",
+        "api.invalid_authorization_format": "Invalid Authorization format.",
+        "api.invalid_device_credentials": "Invalid device credentials.",
+        "api.upload_filename_required": "The upload has no filename.",
+        "api.only_docx_import": "Only .docx files can be imported.",
+        "api.invalid_book_id": "Invalid book_id",
+        "api.learning_modules_required": "At least one learning module is required",
+        "api.invalid_capture_status": "Invalid capture status: {status}",
+        "api.invalid_proposal": "Invalid proposal: {error}",
+        "api.device_not_found": "Device {device_id} not found.",
+        "api.unknown_memory_surface": "unknown surface {surface}",
+        "api.unknown_memory_l3_slot": "unknown L3 slot {slot}",
+        "cli.app_help": "DeepTutor CLI – agent-first interface for capabilities, tools, and knowledge.",
+        "cli.partner_help": "Manage partners (IM-connected companions).",
+        "cli.chat_help": "Interactive chat REPL.",
+        "cli.kb_help": "Manage knowledge bases.",
+        "cli.memory_help": "View and manage lightweight memory.",
+        "cli.session_help": "Manage shared sessions.",
+        "cli.notebook_help": "Manage notebooks and imported markdown records.",
+        "cli.provider_help": "Manage provider OAuth login.",
+        "cli.book_help": "Manage interactive Books (BookEngine).",
+        "cli.workspace_help": "Manage the user content workspace.",
+        "cli.skill_help": "Manage skills and install from hubs (ClawHub, …).",
+        "cli.plugin_help": "List plugins.",
+        "cli.config_help": "Inspect configuration.",
+        "cli.no_kb": "No knowledge bases found.",
+        "cli.no_books": "No books yet.",
+        "cli.knowledge_bases": "Knowledge Bases",
+        "cli.kb_not_found": "Knowledge base '{name}' not found: {error}",
+        "cli.kb_set_default_failed": "Failed to set default KB '{name}': {error}",
+        "cli.kb_set_default_ok": "Set '{name}' as default knowledge base.",
+        "cli.kb_exists": "Knowledge base '{name}' already exists.",
+        "cli.kb_docs_required": "Provide at least one supported document (--doc or --docs-dir).",
+        "cli.kb_creating": "Creating KB {name} with {count} document(s) via LlamaIndex...",
+        "cli.kb_create_failed": "KB creation failed: {error}",
+        "cli.kb_created": "Knowledge base created successfully.",
+        "cli.session_not_found": "Session not found: {session}",
+        "cli.no_active_session": "No active session yet — send a message first.",
+        "cli.interrupted": "Interrupted — turn cancelled.",
+        "cli.error": "Error: {error}",
+        "cli.done": "Done",
+        "cli.failed": "Failed",
+        "cli.no_partners": "No partners configured.",
+        "cli.no_notebook": "Notebook not found: {id}",
+        "cli.no_record": "Record not found: {id}",
+        "cli.required_option": "Provide at least one supported document (--doc or --docs-dir).",
+        "cli.doctor_passed": "Required checks passed.",
+        "cli.doctor_failed": "One or more required checks failed.",
+        "cli.memory_unknown_doc": "Unknown doc: {target}.",
+        "cli.memory_unknown_target": "Unknown target: {target}",
+        "cli.memory_cleared_all": "Cleared all memory.",
+        "cli.memory_cleared_trace": "Cleared all L1 trace.",
+        "cli.memory_cleared_surface": "Cleared L1 trace for {target}.",
+        "cli.codex_login_ok": "OpenAI Codex sign-in succeeded. Models available: {count}.",
+        "cli.codex_active_model": "Codex is the active model: {model}",
+        "cli.codex_select_model": "Select a Codex model in Settings to start using it.",
+        "cli.codex_login_incomplete": "OpenAI Codex sign-in did not complete: {error}",
+        "cli.codex_login_cancelled": "Cancelled the OpenAI Codex sign-in.",
+        "cli.codex_login_failed": "OpenAI Codex sign-in failed: {error}",
+        "cli.copilot_auth_ok": "GitHub Copilot auth validation succeeded.",
         "cli_apps.abi_mismatch": (
             "The CLI app {app!r} was installed for {installed} but this runtime is "
             "{current}. An administrator needs to reinstall it."
@@ -82,6 +187,109 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "api.soul_library_not_found": "素材库中未找到 soul '{name}'",
         "api.soul_not_found": "未找到 soul",
         "api.tool_not_found": "未找到工具 '{name}'",
+        "api.attachment_backend_unavailable": "附件后端不可用",
+        "api.attachment_not_found": "未找到附件",
+        "api.book_not_found": "未找到书籍",
+        "api.page_not_found": "未找到页面",
+        "api.learning_capture_not_found": "未找到学习记录",
+        "api.spine_not_found": "未找到目录骨架",
+        "api.source_text_required": "source_text 不能为空",
+        "api.user_intent_required": "user_intent 不能为空",
+        "api.book_creation_not_allowed": "不允许创建书籍",
+        "api.operation_not_found": "未找到操作",
+        "api.tool_call_not_found": "未找到工具调用",
+        "api.document_not_found": "未找到文档",
+        "api.course_not_found": "未找到课程",
+        "api.syllabus_unit_not_found": "未找到课程单元",
+        "api.unknown_resource_kind": "未知资源类型",
+        "api.course_resource_not_found": "未找到课程资源",
+        "api.unknown_source_library": "未知来源库",
+        "api.unknown_learning_library": "未知学习库",
+        "api.entry_not_found": "未找到条目",
+        "api.file_not_found": "未找到文件",
+        "api.file_not_found_on_disk": "磁盘上未找到文件",
+        "api.invalid_preview_source": "预览来源无效",
+        "api.preview_source_local_file": "预览来源必须是本地文件",
+        "api.invalid_preview_source_query": "预览来源查询无效",
+        "api.conflicting_workspace_scopes": "工作区范围冲突",
+        "api.preview_source_not_found": "未找到预览来源",
+        "api.unsupported_preview_source_url": "不支持的预览来源 URL",
+        "api.unsupported_office_file_type": "不支持的 Office 文件类型",
+        "api.no_sessions_to_import": "没有可导入的会话",
+        "api.invalid_folder_path": "文件夹路径无效",
+        "api.access_denied": "拒绝访问",
+        "api.mastery_topic_not_found": "未找到掌握路径主题",
+        "api.memory_entry_not_found": "未找到条目",
+        "api.memory_entry_not_found_l2": "所有 L2 文档中都未找到条目",
+        "api.memory_layer_invalid": "layer 必须是 L2 或 L3",
+        "api.not_authenticated": "未认证",
+        "api.invalid_or_expired_token": "令牌无效或已过期",
+        "api.admin_access_required": "需要管理员权限",
+        "api.incorrect_email_or_password": "邮箱或密码错误",
+        "api.incorrect_username_or_password": "用户名或密码错误",
+        "api.incorrect_device_credentials": "设备凭据错误",
+        "api.device_credentials_builtin_only": "设备凭据需要使用内置认证。",
+        "api.device_credentials_pocketbase_unsupported": "PocketBase 模式不支持设备凭据。",
+        "api.invalid_authorization_header": "缺少或格式错误的 Authorization 请求头。",
+        "api.invalid_authorization_format": "Authorization 格式无效。",
+        "api.invalid_device_credentials": "设备凭据无效。",
+        "api.upload_filename_required": "上传内容缺少文件名。",
+        "api.only_docx_import": "只能导入 .docx 文件。",
+        "api.invalid_book_id": "book_id 无效",
+        "api.learning_modules_required": "至少需要一个学习模块",
+        "api.invalid_capture_status": "学习记录状态无效：{status}",
+        "api.invalid_proposal": "提案无效：{error}",
+        "api.device_not_found": "未找到设备 {device_id}。",
+        "api.unknown_memory_surface": "未知 surface {surface}",
+        "api.unknown_memory_l3_slot": "未知 L3 槽位 {slot}",
+        "cli.app_help": "DeepTutor 命令行工具——用于能力、工具和知识库的智能体原生入口。",
+        "cli.partner_help": "管理伙伴（即时通讯连接的陪伴者）。",
+        "cli.chat_help": "交互式聊天 REPL。",
+        "cli.kb_help": "管理知识库。",
+        "cli.memory_help": "查看和管理轻量记忆。",
+        "cli.session_help": "管理共享会话。",
+        "cli.notebook_help": "管理笔记本和导入的 Markdown 记录。",
+        "cli.provider_help": "管理服务商 OAuth 登录。",
+        "cli.book_help": "管理交互式 BookEngine 书籍。",
+        "cli.workspace_help": "管理用户内容工作区。",
+        "cli.skill_help": "管理技能并从 Hub（ClawHub 等）安装。",
+        "cli.plugin_help": "列出插件。",
+        "cli.config_help": "查看配置。",
+        "cli.no_kb": "未找到知识库。",
+        "cli.no_books": "暂时没有书籍。",
+        "cli.knowledge_bases": "知识库",
+        "cli.kb_not_found": "未找到知识库“{name}”：{error}",
+        "cli.kb_set_default_failed": "设置默认知识库“{name}”失败：{error}",
+        "cli.kb_set_default_ok": "已将“{name}”设为默认知识库。",
+        "cli.kb_exists": "知识库“{name}”已存在。",
+        "cli.kb_docs_required": "请至少提供一个支持的文档（--doc 或 --docs-dir）。",
+        "cli.kb_creating": "正在通过 LlamaIndex 用 {count} 个文档创建知识库 {name}……",
+        "cli.kb_create_failed": "知识库创建失败：{error}",
+        "cli.kb_created": "知识库创建成功。",
+        "cli.session_not_found": "未找到会话：{session}",
+        "cli.no_active_session": "当前还没有活动会话——请先发送消息。",
+        "cli.interrupted": "已中断——本轮已取消。",
+        "cli.error": "错误：{error}",
+        "cli.done": "完成",
+        "cli.failed": "失败",
+        "cli.no_partners": "尚未配置伙伴。",
+        "cli.no_notebook": "未找到笔记本：{id}",
+        "cli.no_record": "未找到记录：{id}",
+        "cli.required_option": "请至少提供一个支持的文档（--doc 或 --docs-dir）。",
+        "cli.doctor_passed": "必需检查已通过。",
+        "cli.doctor_failed": "一个或多个必需检查失败。",
+        "cli.memory_unknown_doc": "未知文档：{target}。",
+        "cli.memory_unknown_target": "未知目标：{target}",
+        "cli.memory_cleared_all": "已清除全部记忆。",
+        "cli.memory_cleared_trace": "已清除全部 L1 轨迹。",
+        "cli.memory_cleared_surface": "已清除 {target} 的 L1 轨迹。",
+        "cli.codex_login_ok": "OpenAI Codex 登录成功。可用模型：{count} 个。",
+        "cli.codex_active_model": "当前激活的 Codex 模型：{model}",
+        "cli.codex_select_model": "请在设置中选择 Codex 模型后开始使用。",
+        "cli.codex_login_incomplete": "OpenAI Codex 登录未完成：{error}",
+        "cli.codex_login_cancelled": "已取消 OpenAI Codex 登录。",
+        "cli.codex_login_failed": "OpenAI Codex 登录失败：{error}",
+        "cli.copilot_auth_ok": "GitHub Copilot 身份验证成功。",
         "cli_apps.abi_mismatch": (
             "CLI 应用 {app!r} 是为 {installed} 安装的，当前运行环境是 {current}，需要管理员重新安装。"
         ),
@@ -110,6 +318,286 @@ _MESSAGES: dict[str, dict[str, str]] = {
 }
 
 
+_API_MESSAGE_KEYS: dict[str, str] = {
+    value: key
+    for key, value in _MESSAGES["en"].items()
+    if key.startswith("api.")
+}
+
+
+# Typer reads command docstrings and parameter help lazily when it builds the
+# Click command tree. Keep this small display-only catalog beside the existing
+# CLI status messages so command names, option syntax and technical values stay
+# in their source form.
+_CLI_HELP_ZH: dict[str, str] = {
+    "List all books in the local workspace.": "列出本地工作区中的全部书籍。",
+    "Inspect KB drift + log.md health for a book.": "检查书籍的知识库漂移和 log.md 健康状态。",
+    "Re-snapshot KB fingerprints; clears the stale-page list.": "重新生成知识库指纹快照并清除过期页面列表。",
+    "Enter interactive chat REPL. Use `deeptutor run` for single-turn execution.": "进入交互式聊天 REPL。单轮执行请使用 `deeptutor run`。",
+    "Show current configuration.": "显示当前配置。",
+    "Check whether DeepTutor is ready to start a session.": "检查 DeepTutor 是否已准备好启动会话。",
+    "Create or update data/user/settings for this workspace.": "为此工作区创建或更新 data/user/settings。",
+    "List all knowledge bases.": "列出全部知识库。",
+    "Show details of a knowledge base.": "显示知识库详情。",
+    "Set the default knowledge base.": "设置默认知识库。",
+    "Initialize a new knowledge base from documents.": "从文档初始化新知识库。",
+    "Connect an existing ZIM archive without copying or indexing it.": "连接现有 ZIM 归档，不复制或建立索引。",
+    "Add documents to an existing knowledge base.": "向现有知识库添加文档。",
+    "Delete a knowledge base.": "删除知识库。",
+    "Search a knowledge base.": "搜索知识库。",
+    "Add a GitHub repo as a Markdown document source for a KB.": "将 GitHub 仓库添加为知识库的 Markdown 文档来源。",
+    "Remove a GitHub source from a KB.": "从知识库移除 GitHub 来源。",
+    "Add a documentation site URL as a source for a KB.": "将文档站点 URL 添加为知识库来源。",
+    "Remove a web source from a KB.": "从知识库移除 Web 来源。",
+    "List GitHub and web sources for a KB.": "列出知识库的 GitHub 和 Web 来源。",
+    "Immediately sync all GitHub and web sources for a KB.": "立即同步知识库的全部 GitHub 和 Web 来源。",
+    "Run any capability in a single turn (agent-first entry point).": "单轮运行任意能力（智能体优先入口）。",
+    "Launch backend + frontend together. Source installs default to production.": "同时启动后端和前端。源码安装默认使用生产模式。",
+    "Stop a DeepTutor launcher started with ``--detach``.": "停止通过 `--detach` 启动的 DeepTutor launcher。",
+    "Start the DeepTutor API server.": "启动 DeepTutor API 服务。",
+    "Display memory document content.": "显示记忆文档内容。",
+    "Clear memory (use 'all' for a full reset, or a surface name for L1 only).": "清除记忆（使用 `all` 完整重置，或使用 surface 名称仅清除 L1）。",
+    "List notebooks.": "列出笔记本。",
+    "Create a notebook.": "创建笔记本。",
+    "Show a notebook and its records.": "显示笔记本及其记录。",
+    "Delete a notebook record.": "删除笔记本记录。",
+    "Add a markdown file as a record to a notebook.": "将 Markdown 文件作为记录添加到笔记本。",
+    "Replace a notebook record's output with content from a markdown file.": "用 Markdown 文件内容替换笔记本记录输出。",
+    "List all partners.": "列出全部伙伴。",
+    "Start a partner.": "启动伙伴。",
+    "Stop a running partner.": "停止正在运行的伙伴。",
+    "Create a new partner configuration and start it.": "创建新的伙伴配置并启动。",
+    "List all registered tools and capabilities.": "列出全部已注册工具和能力。",
+    "Show details of a tool or capability.": "显示工具或能力详情。",
+    "Authenticate or validate provider access.": "认证或验证服务商访问权限。",
+    "Validate an existing GitHub Copilot auth session via a lightweight request.": "通过轻量请求验证现有 GitHub Copilot 认证会话。",
+    "Validate CodeBuddy auth, starting an SDK login when needed.": "验证 CodeBuddy 认证，必要时启动 SDK 登录。",
+    "List existing sessions.": "列出现有会话。",
+    "Show a session and its persisted messages.": "显示会话及其已持久化消息。",
+    "Enter the interactive chat REPL with an existing session.": "使用现有会话进入交互式聊天 REPL。",
+    "Move a session to the recycle bin (soft delete, recoverable).": "将会话移入回收站（软删除，可恢复）。",
+    "Rename a session.": "重命名会话。",
+    "Search a skill hub.": "搜索技能 Hub。",
+    "Install a skill from a hub into the local skill library.": "从 Hub 将技能安装到本地技能库。",
+    "Publish a skill: interactively tag it (track + facets), then upload.\n\nPre-flights the package format, walks the required track (one-of) and\noptional facets — pre-filled from SKILL.md frontmatter — shows a summary\nfor confirmation, then publishes. ``--yes`` skips the prompts for CI.": "发布技能：交互式添加标签（track + facets）后上传。\n\n先检查包格式，再完成必选 track 和可选 facets（默认取自 SKILL.md frontmatter），\n显示摘要供确认后发布。`--yes` 可在 CI 中跳过提示。",
+    "List local skills, including hub provenance.": "列出本地技能及其 Hub 来源。",
+    "Remove a user-layer skill (builtin skills are read-only).": "移除用户层技能（内置技能为只读）。",
+    "Show the active content workspace.": "显示当前内容工作区。",
+    "Use FOLDER as the active content workspace.": "将 FOLDER 设为当前内容工作区。",
+    "Return to DeepTutor's default content workspace.": "恢复到 DeepTutor 默认内容工作区。",
+    "Book id.": "Book ID。",
+    "Resume an existing session.": "继续现有会话。",
+    "Registered workspace id; omit for default.": "已注册的工作区 ID；省略则使用默认值。",
+    "Pre-enable tool(s).": "预先启用工具。",
+    "Initial capability.": "初始能力。",
+    "Pre-attach knowledge base(s).": "预先挂载知识库。",
+    "Notebook references.": "笔记本引用。",
+    "Referenced session ids.": "引用的会话 ID。",
+    "Response language.": "响应语言。",
+    "Initial config key=value.": "初始配置 key=value。",
+    "Initial config as JSON.": "初始 JSON 配置。",
+    "Optional diagnostic target; use 'runtime' for v2 coordination/storage.": "可选诊断目标；使用 `runtime` 检查 v2 协调/存储。",
+    "Send a small request to the configured model provider.": "向已配置的模型服务商发送小请求。",
+    "Output format: rich | json.": "输出格式：rich | json。",
+    "Initialize for CLI-only use.": "仅为 CLI 使用进行初始化。",
+    "Runtime workspace root.": "运行时工作区根目录。",
+    "Knowledge base name.": "知识库名称。",
+    "New KB name.": "新知识库名称。",
+    "Document paths.": "文档路径。",
+    "Directory of documents.": "文档目录。",
+    "kiwix-serve base URL.": "kiwix-serve 基础 URL。",
+    "One ZIM name served by Kiwix.": "Kiwix 提供的一个 ZIM 名称。",
+    "KB name.": "知识库名称。",
+    "Document paths to add.": "要添加的文档路径。",
+    "Skip confirmation.": "跳过确认。",
+    "Search query.": "搜索查询。",
+    "Search mode.": "搜索模式。",
+    "GitHub repo as owner/name or URL.": "GitHub 仓库，格式为 owner/name 或 URL。",
+    "Branch to track.": "要跟踪的分支。",
+    "Subdirectory prefix (e.g. docs/).": "子目录前缀（例如 docs/）。",
+    "File glob pattern.": "文件 glob 模式。",
+    "Source ID to remove.": "要移除的来源 ID。",
+    "Documentation site base URL.": "文档站点基础 URL。",
+    "Crawl depth.": "抓取深度。",
+    "Max pages to crawl.": "最多抓取页面数。",
+    "Capability name (e.g. chat, deep_solve, deep_question, deep_research, visualize, math_animator, mastery_path).": "能力名称（例如 chat、deep_solve、deep_question、deep_research、visualize、math_animator、mastery_path）。",
+    "Message to send.": "要发送的消息。",
+    "Existing session id.": "现有会话 ID。",
+    "Enabled tool(s).": "已启用工具。",
+    "Knowledge base name.": "知识库名称。",
+    "Capability config key=value.": "能力配置 key=value。",
+    "Capability config as JSON.": "能力 JSON 配置。",
+    "Use the Next.js development server for frontend work.": "使用 Next.js 开发服务器进行前端开发。",
+    "Run outside the current console; stop later with `deeptutor stop`.": "在当前控制台之外运行；之后使用 `deeptutor stop` 停止。",
+    "Open the frontend automatically after startup.": "启动后自动打开前端。",
+    "Bind address.": "绑定地址。",
+    "Port number.": "端口号。",
+    "Enable auto-reload for development.": "启用开发自动重载。",
+    "What to show: 'L3' (all four global docs), 'L2' (all seven surface docs), or a single doc name (e.g. 'profile', 'chat').": "要显示的内容：`L3`（四个全局文档）、`L2`（七个 surface 文档）或单个文档名称（例如 `profile`、`chat`）。",
+    "What to clear: 'all' (entire memory), 'trace' (all L1 trace), or a surface name to clear that surface's L1.": "要清除的内容：`all`（全部记忆）、`trace`（全部 L1 轨迹）或某个 surface 名称对应的 L1。",
+    "Notebook name.": "笔记本名称。",
+    "Notebook description.": "笔记本描述。",
+    "Notebook id.": "笔记本 ID。",
+    "Record id.": "记录 ID。",
+    "Path to the markdown file.": "Markdown 文件路径。",
+    "Record title (defaults to filename).": "记录标题（默认使用文件名）。",
+    "Record type: chat, question, research, solve.": "记录类型：chat、question、research、solve。",
+    "Partner ID to start.": "要启动的伙伴 ID。",
+    "Partner ID to stop.": "要停止的伙伴 ID。",
+    "Partner ID.": "伙伴 ID。",
+    "Display name.": "显示名称。",
+    "Soul markdown (the persona).": "Soul Markdown（角色设定）。",
+    "Model override.": "模型覆盖值。",
+    "Tool or capability name.": "工具或能力名称。",
+    "Provider: openai-codex (OAuth login) | github-copilot (validate existing Copilot auth) | codebuddy (validate CodeBuddy SDK auth)": "服务商：openai-codex（OAuth 登录）| github-copilot（验证现有 Copilot 认证）| codebuddy（验证 CodeBuddy SDK 认证）。",
+    "Maximum sessions to show.": "最多显示的会话数。",
+    "Session id.": "会话 ID。",
+    "New session title.": "新会话标题。",
+    "Natural-language search query.": "自然语言搜索查询。",
+    "Hub to search (default from settings).": "要搜索的 Hub（默认取自设置）。",
+    "Max results.": "最多结果数。",
+    "Skill ref: <hub>:[<owner>/]<slug>[@version].": "技能引用：<hub>:[<owner>/]<slug>[@version]。",
+    "Install under a different local skill name.": "使用其他本地技能名称安装。",
+    "Overwrite an existing skill with the same name.": "覆盖同名现有技能。",
+    "Install even when the hub flags the package as suspicious.": "即使 Hub 将包标记为可疑，也继续安装。",
+    "Target hub (default from settings).": "目标 Hub（默认取自设置）。",
+    "Skill directory containing SKILL.md.": "包含 SKILL.md 的技能目录。",
+    "semver to publish; overrides SKILL.md `version:`.": "要发布的 semver；覆盖 SKILL.md 中的 `version:`。",
+    "Override slug (default: SKILL.md slug/name).": "覆盖 slug（默认使用 SKILL.md 的 slug/name）。",
+    "Track (skips the track prompt when set).": "Track（设置后跳过 track 提示）。",
+    "Publish token; else env / `deeptutor skills login`.": "发布令牌；否则使用环境变量或 `deeptutor skills login`。",
+    "Non-interactive: take classification from SKILL.md/flags as-is (CI).": "非交互模式：直接使用 SKILL.md/参数中的分类（CI）。",
+    "Skill name to remove.": "要移除的技能名称。",
+}
+
+
+# A few skill commands predate the locale pass and keep Chinese source copy.
+# Keep their English display baseline here so the source module need not change.
+_CLI_HELP_EN: dict[str, str] = {
+    "浏览器授权登录到 skill hub，令牌保存在本地供 publish / update 使用。": (
+        "Authenticate with the skill hub in a browser; save the token locally for publish / update."
+    ),
+    "登录方式：github | google（不填则在终端询问）。": (
+        "Login method: github | google (prompt in the terminal when omitted)."
+    ),
+    "不自动打开浏览器，只打印授权链接。": "Do not open a browser; print the authorization URL only.",
+    "清除本地保存的某个 hub 登录令牌。": "Clear the locally stored login token for a hub.",
+    "新版本的 skill 目录（升级新版本时用；回退不需要）。": (
+        "Skill directory for a new version (needed for upgrade; not for rollback)."
+    ),
+    "维护已发布技能：列出我的技能 → 选一个 → 回退旧版本，或发布新版本。\n\n"
+    "升级新版本时，打标环节默认沿用该技能当前的 track 与各维度标签；回退则\n"
+    "把 ``latest`` 指针指回某个更旧的已发布版本，不新建版本。\n": (
+        "Manage published skills: list mine, choose one, then roll back or publish a new version.\n\n"
+        "When upgrading, reuse the skill's current track and facet labels by default; rollback "
+        "moves the ``latest`` pointer to an older published version without creating a new one.\n"
+    ),
+}
+for _key, _value in _MESSAGES["en"].items():
+    if _key.startswith("cli.") and isinstance(_value, str):
+        _zh_value = _MESSAGES["zh"].get(_key)
+        if isinstance(_zh_value, str):
+            _CLI_HELP_ZH.setdefault(_value, _zh_value)
+            _CLI_HELP_EN.setdefault(_zh_value, _value)
+
+_CLI_HELP_EN.update({value: key for key, value in _CLI_HELP_ZH.items()})
+
+
+def _localize_cli_value(value: str, language: str) -> str:
+    catalog = _CLI_HELP_ZH if language == "zh" else _CLI_HELP_EN
+    localized = catalog.get(value)
+    if localized is None:
+        trimmed = value.rstrip("\n")
+        localized = catalog.get(trimmed)
+        if localized is not None:
+            return localized + value[len(trimmed) :]
+        return value
+    return localized
+
+
+def localize_cli_text(value: str | None, *, language: str | None = None) -> str | None:
+    """Render registered Typer display text for the requested language."""
+    if value is None:
+        return None
+    lang = _parse_language(language) if language else current_language()
+    return _localize_cli_value(value, lang)
+
+
+_CLI_HELP_BASELINES: dict[tuple[int, str], tuple[Any, str | None]] = {}
+
+
+def _cli_baseline(obj: Any, attribute: str) -> str | None:
+    key = (id(obj), attribute)
+    cached = _CLI_HELP_BASELINES.get(key)
+    if cached is None or cached[0] is not obj:
+        value = getattr(obj, attribute, None)
+        cached = (obj, value if isinstance(value, str) else None)
+        _CLI_HELP_BASELINES[key] = cached
+    return cached[1]
+
+
+def localize_typer_help(app: Any, *, language: str | None = None) -> None:
+    """Render every registered Typer help value without losing its source baseline."""
+    lang = _parse_language(language) if language else current_language()
+
+    def localize_callback(callback: Any) -> None:
+        if callback is None or not callable(callback):
+            return
+        baseline = _cli_baseline(callback, "__doc__")
+        if baseline is not None:
+            callback.__doc__ = _localize_cli_value(baseline, lang)
+        for parameter in inspect.signature(callback).parameters.values():
+            default = parameter.default
+            if hasattr(default, "help"):
+                baseline = _cli_baseline(default, "help")
+                if baseline is not None:
+                    default.help = _localize_cli_value(baseline, lang)
+
+    def visit(current: Any) -> None:
+        info = getattr(current, "info", None)
+        if info is not None:
+            baseline = _cli_baseline(info, "help")
+            if baseline is not None:
+                info.help = _localize_cli_value(baseline, lang)
+        callback_info = getattr(current, "registered_callback", None)
+        localize_callback(getattr(callback_info, "callback", None))
+        for command in getattr(current, "registered_commands", ()):  # Typer CommandInfo
+            baseline = _cli_baseline(command, "help")
+            if baseline is not None:
+                command.help = _localize_cli_value(baseline, lang)
+            baseline = _cli_baseline(command, "short_help")
+            if baseline is not None:
+                command.short_help = _localize_cli_value(baseline, lang)
+            localize_callback(getattr(command, "callback", None))
+        for group in getattr(current, "registered_groups", ()):
+            child = getattr(group, "typer_instance", None)
+            if child is not None:
+                visit(child)
+
+    visit(app)
+
+
+def localize_message(message: Any, *, language: str | None = None) -> Any:
+    """Translate known fixed API messages while preserving dynamic details."""
+    if not isinstance(message, str):
+        return message
+    key = _API_MESSAGE_KEYS.get(message)
+    if key:
+        return t(key, message, language=language)
+    dynamic_patterns = (
+        (r"Invalid capture status: (.+)", "api.invalid_capture_status", "status"),
+        (r"Invalid proposal: (.+)", "api.invalid_proposal", "error"),
+        (r"Device (.+) not found\.", "api.device_not_found", "device_id"),
+        (r"unknown surface (.+)", "api.unknown_memory_surface", "surface"),
+        (r"unknown L3 slot (.+)", "api.unknown_memory_l3_slot", "slot"),
+    )
+    for pattern, message_key, argument in dynamic_patterns:
+        match = re.fullmatch(pattern, message)
+        if match:
+            return t(message_key, message, language=language, **{argument: match.group(1)})
+    return message
+
+
 def current_language(default: str = "en") -> str:
     try:
         from deeptutor.services.settings.interface_settings import get_ui_language
@@ -130,4 +618,10 @@ def t(key: str, default: str = "", *, language: str | None = None, **kwargs: Any
     return text
 
 
-__all__ = ["current_language", "t"]
+__all__ = [
+    "current_language",
+    "localize_cli_text",
+    "localize_message",
+    "localize_typer_help",
+    "t",
+]

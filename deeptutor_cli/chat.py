@@ -13,6 +13,7 @@ from rich.text import Text
 import typer
 
 from deeptutor.app import DeepTutorApp, TurnRequest
+from deeptutor.services.i18n import t
 
 from .common import (
     console,
@@ -101,7 +102,7 @@ async def _chat_repl(state: ChatState) -> None:
     if state.session_id:
         existing = await client.get_session(state.session_id)
         if existing is None:
-            console.print(f"[red]Session not found:[/] {state.session_id}")
+            console.print(f"[red]{t('cli.session_not_found', session=state.session_id)}[/]")
             raise typer.Exit(code=1)
         preferences = existing.get("preferences", {}) or {}
         state.capability = str(preferences.get("capability") or state.capability or "chat")
@@ -153,7 +154,7 @@ async def _chat_repl(state: ChatState) -> None:
                 command = user_input.split(maxsplit=1)[0].lower()
                 if command in {"/regenerate", "/retry"}:
                     if not state.session_id:
-                        console.print("[yellow]No active session yet — send a message first.[/]")
+                        console.print(f"[yellow]{t('cli.no_active_session')}[/]")
                         continue
                     result = await regenerate_and_render(
                         app=client,

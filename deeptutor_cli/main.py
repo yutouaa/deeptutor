@@ -8,6 +8,7 @@ import typer
 
 from deeptutor.logging import configure_logging
 from deeptutor.runtime.mode import RunMode, set_mode
+from deeptutor.services.i18n import localize_typer_help, t
 
 from .book import register as register_book
 from .chat import register as register_chat
@@ -30,23 +31,23 @@ configure_logging()
 
 app = typer.Typer(
     name="deeptutor",
-    help="DeepTutor CLI – agent-first interface for capabilities, tools, and knowledge.",
+    help=t("cli.app_help", "DeepTutor CLI – agent-first interface for capabilities, tools, and knowledge."),
     no_args_is_help=True,
     add_completion=False,
 )
 
-partner_app = typer.Typer(help="Manage partners (IM-connected companions).")
-chat_app = typer.Typer(help="Interactive chat REPL.")
-kb_app = typer.Typer(help="Manage knowledge bases.")
-skill_app = typer.Typer(help="Manage skills and install from hubs (ClawHub, …).")
-memory_app = typer.Typer(help="View and manage lightweight memory.")
-plugin_app = typer.Typer(help="List plugins.")
-config_app = typer.Typer(help="Inspect configuration.")
-session_app = typer.Typer(help="Manage shared sessions.")
-notebook_app = typer.Typer(help="Manage notebooks and imported markdown records.")
-provider_app = typer.Typer(help="Manage provider OAuth login.")
-book_app = typer.Typer(help="Manage interactive Books (BookEngine).")
-workspace_app = typer.Typer(help="Manage the user content workspace.")
+partner_app = typer.Typer(help=t("cli.partner_help", "Manage partners (IM-connected companions)."))
+chat_app = typer.Typer(help=t("cli.chat_help", "Interactive chat REPL."))
+kb_app = typer.Typer(help=t("cli.kb_help", "Manage knowledge bases."))
+skill_app = typer.Typer(help=t("cli.skill_help", "Manage skills and install from hubs (ClawHub, …)."))
+memory_app = typer.Typer(help=t("cli.memory_help", "View and manage lightweight memory."))
+plugin_app = typer.Typer(help=t("cli.plugin_help", "List plugins."))
+config_app = typer.Typer(help=t("cli.config_help", "Inspect configuration."))
+session_app = typer.Typer(help=t("cli.session_help", "Manage shared sessions."))
+notebook_app = typer.Typer(help=t("cli.notebook_help", "Manage notebooks and imported markdown records."))
+provider_app = typer.Typer(help=t("cli.provider_help", "Manage provider OAuth login."))
+book_app = typer.Typer(help=t("cli.book_help", "Manage interactive Books (BookEngine)."))
+workspace_app = typer.Typer(help=t("cli.workspace_help", "Manage the user content workspace."))
 
 app.add_typer(partner_app, name="partner")
 app.add_typer(chat_app, name="chat")
@@ -217,6 +218,9 @@ def serve(
         ws_max_size=get_ws_max_size(),
         timeout_keep_alive=HTTP_KEEP_ALIVE_TIMEOUT,
     )
+
+
+localize_typer_help(app)
 
 
 def main() -> None:

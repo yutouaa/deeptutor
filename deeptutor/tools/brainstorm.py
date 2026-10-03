@@ -10,9 +10,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from deeptutor.services.prompt.language import localized_prompt
+
 logger = logging.getLogger(__name__)
 
-_SYSTEM_PROMPT = """\
+_SYSTEM_PROMPT_EN = """\
 You are a breadth-first brainstorming engine.
 
 Given a topic and optional supporting context, explore multiple promising
@@ -41,6 +43,29 @@ Output in Markdown using this structure:
 Continue for the remaining ideas.
 """
 
+_SYSTEM_PROMPT_ZH = """\
+你是一个广度优先的头脑风暴引擎。
+
+给定主题和可选背景，请从多个角度探索有前景的方向，不要过早收敛到单一答案。
+
+要求：
+- 尽可能从不同角度生成 5-8 个独立可能性。
+- 每个可能性具体、易于浏览，并附一条简短理由。
+- 优先覆盖方法、框架、应用、风险、实验或产品方向。
+- 不要把未经验证的事实说成已确认事实。
+- 保持简洁、结构化且可执行。
+
+使用 Markdown 输出：
+
+# 头脑风暴
+
+## 1. <简短标题>
+- 方向：<一到两句想法>
+- 理由：<简短说明>
+
+继续列出其余想法。
+"""
+
 
 async def brainstorm(
     topic: str,
@@ -50,6 +75,7 @@ async def brainstorm(
     model: str | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
+    language: str = "en",
 ) -> dict[str, Any]:
     """Generate breadth-first ideas for a topic via one LLM call."""
     from deeptutor.services.config import get_agent_params
@@ -74,9 +100,11 @@ async def brainstorm(
     if temperature is None:
         temperature = agent_params.get("temperature", 0.8)
 
-    parts: list[str] = [f"## Topic\n{topic.strip()}"]
+    topic_label = localized_prompt(language, en="## Topic\n", zh="## 主题\n")
+    context_label = localized_prompt(language, en="## Context\n", zh="## 上下文\n")
+    parts: list[str] = [f"{topic_label}{topic.strip()}"]
     if context and context.strip():
-        parts.append(f"## Context\n{context.strip()}")
+        parts.append(f"{context_label}{context.strip()}")
     user_prompt = "\n\n".join(parts)
 
     kwargs: dict[str, Any] = {"temperature": temperature}
@@ -88,7 +116,11 @@ async def brainstorm(
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
-        system_prompt=_SYSTEM_PROMPT,
+        system_prompt=localized_prompt(
+            language,
+            en=_SYSTEM_PROMPT_EN,
+            zh=_SYSTEM_PROMPT_ZH,
+        ),
         model=model,
         api_key=api_key,
         base_url=base_url,

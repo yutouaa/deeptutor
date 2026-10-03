@@ -13,6 +13,7 @@ from deeptutor.services.doctor import (
     run_diagnostics,
     run_runtime_diagnostics,
 )
+from deeptutor.services.i18n import t
 
 from .common import console
 
@@ -34,9 +35,9 @@ def _render_rich(report: DoctorReport) -> None:
         table.add_row(status, check.label, check.detail)
     console.print(table)
     if report.ok:
-        console.print("[green]Required checks passed.[/green]")
+        console.print(f"[green]{t('cli.doctor_passed', 'Required checks passed.')}[/green]")
     else:
-        console.print("[red]One or more required checks failed.[/red]")
+        console.print(f"[red]{t('cli.doctor_failed', 'One or more required checks failed.')}[/red]")
 
 
 def register(app: typer.Typer) -> None:

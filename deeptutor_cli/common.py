@@ -18,6 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from deeptutor.app import DeepTutorApp, TurnRequest
+from deeptutor.services.i18n import t
 
 from ._tool_result import ToolResultBuffer, ToolResultEntry
 
@@ -164,7 +165,7 @@ async def regenerate_and_render(
                 "Wait for it to finish or cancel it first.[/]"
             )
         elif reason == "nothing_to_regenerate":
-            console.print("[yellow]Nothing to regenerate yet — send a message first.[/]")
+            console.print(f"[yellow]{t('cli.no_active_session')}[/]")
         else:
             console.print(f"[red]Regenerate failed:[/] {reason}")
         return None
@@ -258,7 +259,7 @@ async def _cancel_interrupted_turn(
     renderer.abort()
     with contextlib.suppress(Exception):
         await app.cancel_turn(turn_id)
-    console.print("\n[dim]Interrupted — turn cancelled.[/]")
+    console.print(f"\n[dim]{t('cli.interrupted')}[/]")
 
 
 class _SigintInterceptor:

@@ -175,7 +175,7 @@ export const ComposerInput = memo(
       onOpenPersonaSelector,
       replyLanguageOverride = null,
       replyLanguageOptions = [],
-      replyLanguageDefaultLabel = "English",
+      replyLanguageDefaultLabel,
       replyLanguageDisabled = false,
       onReplyLanguageChange,
       languagePickerBelow = false,
@@ -203,7 +203,7 @@ export const ComposerInput = memo(
     const languageChoices = useMemo(() => [
       {
         value: "",
-        label: `${t("Account default")} (${replyLanguageDefaultLabel})`,
+        label: `${t("Account default")} (${replyLanguageDefaultLabel ?? t("language.english")})`,
       },
       ...replyLanguageOptions,
     ], [replyLanguageDefaultLabel, replyLanguageOptions, t]);

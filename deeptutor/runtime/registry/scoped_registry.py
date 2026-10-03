@@ -26,6 +26,7 @@ import logging
 from typing import Any
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolLookup, ToolResult
+from deeptutor.i18n.tool_schema_i18n import localize_openai_schema
 from deeptutor.runtime.providers.allowlist import Allowlist
 from deeptutor.tools.prompting import compose_prompt_text
 
@@ -101,8 +102,15 @@ class ScopedToolRegistry:
     def list_tools(self) -> list[str]:
         return [t.name for t in self._visible_tools()]
 
-    def build_openai_schemas(self, names: list[str] | None = None) -> list[dict[str, Any]]:
-        return [d.to_openai_schema() for d in self.get_definitions(names)]
+    def build_openai_schemas(
+        self,
+        names: list[str] | None = None,
+        language: str = "en",
+    ) -> list[dict[str, Any]]:
+        return [
+            localize_openai_schema(d.to_openai_schema(), language)
+            for d in self.get_definitions(names)
+        ]
 
     def get_prompt_hints(self, names: list[str], language: str = "en") -> list[tuple[str, Any]]:
         return [

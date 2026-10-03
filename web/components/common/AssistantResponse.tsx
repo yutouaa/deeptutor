@@ -103,10 +103,8 @@ function AssistantResponseImpl({
     [citedContent],
   );
 
-  // Decide whether the message has anything worth rendering. We consider both
-  // ordinary markdown segments and model-thinking blocks: a turn that only
-  // ever produced a <think> scratchpad should still render the collapsed card
-  // instead of dropping the assistant bubble entirely.
+  // Decide whether the message has anything worth rendering. Model-thinking
+  // blocks remain available through the existing foldable public card.
   const hasRenderableSegment = useMemo(() => {
     return segments.some((segment) => {
       if (segment.kind === "think") return segment.content.trim().length > 0;

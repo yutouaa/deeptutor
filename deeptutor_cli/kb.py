@@ -18,6 +18,7 @@ import typer
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
+from deeptutor.services.i18n import t
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import DEFAULT_PROVIDER
 from deeptutor.services.rag.file_routing import FileTypeRouter
@@ -70,7 +71,7 @@ def register(app: typer.Typer) -> None:
             if fmt == "json":
                 console.print_json("[]")
             else:
-                console.print("[dim]No knowledge bases found.[/]")
+                console.print(f"[dim]{t('cli.no_kb', 'No knowledge bases found.')}[/]")
             return
 
         if fmt == "json":
@@ -93,7 +94,7 @@ def register(app: typer.Typer) -> None:
             console.print_json(json.dumps(items, ensure_ascii=False, default=str))
             return
 
-        table = Table(title="Knowledge Bases")
+        table = Table(title=t("cli.knowledge_bases", "Knowledge Bases"))
         table.add_column("Name", style="bold")
         table.add_column("Status")
         table.add_column("Documents", justify="right")
@@ -121,7 +122,7 @@ def register(app: typer.Typer) -> None:
         try:
             info = mgr.get_info(name)
         except Exception as exc:
-            console.print(f"[red]Knowledge base '{name}' not found: {exc}[/]")
+            console.print(f"[red]{t('cli.kb_not_found', name=name, error=exc)}[/]")
             raise typer.Exit(code=1) from exc
         console.print_json(json.dumps(info, indent=2, ensure_ascii=False, default=str))
 
@@ -132,9 +133,9 @@ def register(app: typer.Typer) -> None:
         try:
             mgr.set_default(name)
         except Exception as exc:
-            console.print(f"[red]Failed to set default KB '{name}': {exc}[/]")
+            console.print(f"[red]{t('cli.kb_set_default_failed', name=name, error=exc)}[/]")
             raise typer.Exit(code=1) from exc
-        console.print(f"[green]Set '{name}' as default knowledge base.[/]")
+        console.print(f"[green]{t('cli.kb_set_default_ok', name=name)}[/]")
 
     @app.command("create")
     def kb_create(
@@ -151,7 +152,7 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(code=1) from exc
 
         if name in mgr.list_knowledge_bases():
-            console.print(f"[red]Knowledge base '{name}' already exists.[/]")
+            console.print(f"[red]{t('cli.kb_exists', name=name)}[/]")
             raise typer.Exit(code=1)
 
         try:
@@ -161,11 +162,11 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(code=1) from exc
 
         if not doc_paths:
-            console.print("[red]Provide at least one supported document (--doc or --docs-dir).[/]")
+            console.print(f"[red]{t('cli.kb_docs_required', 'Provide at least one supported document (--doc or --docs-dir).')}[/]")
             raise typer.Exit(code=1)
 
         console.print(
-            f"Creating KB [bold]{name}[/] with {len(doc_paths)} document(s) via [bold]LlamaIndex[/]..."
+            f"{t('cli.kb_creating', 'Creating KB {name} with {count} document(s) via LlamaIndex...', name=name, count=len(doc_paths))}"
         )
         from deeptutor.knowledge.initializer import initialize_knowledge_base
 
@@ -178,9 +179,9 @@ def register(app: typer.Typer) -> None:
                 )
             )
         except Exception as exc:
-            console.print(f"[red]KB creation failed: {exc}[/]")
+            console.print(f"[red]{t('cli.kb_create_failed', 'KB creation failed: {error}', error=exc)}[/]")
             raise typer.Exit(code=1) from exc
-        console.print("[green]Knowledge base created successfully.[/]")
+        console.print(f"[green]{t('cli.kb_created', 'Knowledge base created successfully.')}[/]")
 
     @app.command("connect-kiwix")
     def kb_connect_kiwix(

@@ -7,6 +7,7 @@ import json
 import typer
 
 from deeptutor.app import DeepTutorApp
+from deeptutor.services.i18n import t
 
 from .chat import ChatState, _chat_repl
 from .common import console, maybe_run, print_session_table
@@ -61,7 +62,7 @@ async def _show_session(session_id: str, fmt: str) -> None:
     client = DeepTutorApp()
     session = await client.get_session(session_id)
     if session is None:
-        console.print(f"[red]Session not found:[/] {session_id}")
+        console.print(f"[red]{t('cli.session_not_found', session=session_id)}[/]")
         raise typer.Exit(code=1)
 
     if fmt == "json":
@@ -87,7 +88,7 @@ async def _delete_session(session_id: str) -> None:
     client = DeepTutorApp()
     success = await client.delete_session(session_id)
     if not success:
-        console.print(f"[red]Session not found:[/] {session_id}")
+        console.print(f"[red]{t('cli.session_not_found', session=session_id)}[/]")
         raise typer.Exit(code=1)
     console.print(f"Deleted session {session_id}")
 
@@ -96,6 +97,6 @@ async def _rename_session(session_id: str, title: str) -> None:
     client = DeepTutorApp()
     success = await client.rename_session(session_id, title)
     if not success:
-        console.print(f"[red]Session not found:[/] {session_id}")
+        console.print(f"[red]{t('cli.session_not_found', session=session_id)}[/]")
         raise typer.Exit(code=1)
     console.print(f"Renamed {session_id} -> {title}")

@@ -2808,10 +2808,18 @@ export default function ChatWorkspace({
                 personaSelectorOpen={personaSelectorOpen}
                 onPersonaSelectorOpenChange={setPersonaSelectorOpen}
                 replyLanguageOverride={state.replyLanguageOverride}
-                replyLanguageOptions={RESPONSE_LANGUAGE_OPTIONS}
+                replyLanguageOptions={RESPONSE_LANGUAGE_OPTIONS.map((option) =>
+                  option.value === "en"
+                    ? { ...option, label: t("language.english") }
+                    : option,
+                )}
                 replyLanguageDefaultLabel={RESPONSE_LANGUAGE_OPTIONS.find(
                   (option) => option.value === readStoredResponseLanguage(),
-                )?.label ?? "English"}
+                )?.value === "en"
+                  ? t("language.english")
+                  : RESPONSE_LANGUAGE_OPTIONS.find(
+                      (option) => option.value === readStoredResponseLanguage(),
+                    )?.label ?? t("language.english")}
                 replyLanguageDisabled={replyLanguageSavingKey === state.sessionKey || state.isStreaming}
                 onReplyLanguageChange={handleReplyLanguageChange}
                 resourceCatalog={resourceCatalog}

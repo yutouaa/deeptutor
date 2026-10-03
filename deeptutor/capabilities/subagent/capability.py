@@ -20,6 +20,7 @@ from deeptutor.capabilities.protocol import KnowledgeCapability, PromptBlock
 from deeptutor.capabilities.subagent.binding import connection_for_turn, subagent_refs
 from deeptutor.capabilities.subagent.tools import SUBAGENT_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
+from deeptutor.services.prompt.language import localized_prompt
 
 # Headroom over the consult budget so the loop always has rounds left to write
 # the final answer after the last consult. Read by the pipeline via
@@ -123,6 +124,7 @@ class SubagentCapability(KnowledgeCapability):
             "images": images,
             "session_key": skey,
             "original_question": context.user_message if conn["kind"] == "partner_group" else "",
+            "language": context.language or "en",
         }
         return updated
 
@@ -131,7 +133,11 @@ class SubagentCapability(KnowledgeCapability):
         if conn and conn["kind"] in {"partner_group", "partner"}:
             state = context.extension(self.name).get("session", {})
             if not state.get("count"):
-                return "Call consult_subagent now to consult the selected partner or Partner Group before answering."
+                return localized_prompt(
+                    context.language,
+                    en="Call consult_subagent now to consult the selected partner or Partner Group before answering.",
+                    zh="请立即调用 consult_subagent，先咨询选中的伙伴或伙伴组，再回答用户。",
+                )
         return ""
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
@@ -142,15 +148,19 @@ class SubagentCapability(KnowledgeCapability):
 # Default instruction injected (CC --append-system-prompt) so a consulted agent
 # behaves like a delegate, not an interactive session, when the user hasn't set
 # their own in /settings.
-_DEFAULT_CONSULT_INSTRUCTION = (
+_DEFAULT_CONSULT_INSTRUCTION_EN = (
     "You are being consulted programmatically by DeepTutor on the user's behalf, "
     "not in an interactive terminal. Answer the question directly, concisely, and "
     "self-contained. Do not ask the user follow-up questions or wait for input; "
     "if something is ambiguous, state your assumption and proceed."
 )
+_DEFAULT_CONSULT_INSTRUCTION_ZH = (
+    "你正在代表 DeepTutor 以程序方式接受咨询，不是在交互式终端中工作。请直接、简洁、"
+    "自包含地回答问题。不要向用户追问或等待输入；如果存在歧义，请说明假设并继续。"
+)
 
 
-def _effective_config(config):
+def _effective_config(config, language: str = "en"):
     """Fill product defaults the user hasn't overridden in /settings.
 
     Today: a default ``system_prompt`` so the consulted agent knows it's a
@@ -160,7 +170,14 @@ def _effective_config(config):
         return config
     from dataclasses import replace
 
-    return replace(config, system_prompt=_DEFAULT_CONSULT_INSTRUCTION)
+    return replace(
+        config,
+        system_prompt=localized_prompt(
+            language,
+            en=_DEFAULT_CONSULT_INSTRUCTION_EN,
+            zh=_DEFAULT_CONSULT_INSTRUCTION_ZH,
+        ),
+    )
 
 
 def _resolve_budget(context: UnifiedContext) -> int:

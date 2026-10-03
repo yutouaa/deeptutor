@@ -227,5 +227,11 @@ class ChatOrchestrator:
     def get_capability_manifests(self) -> list[dict[str, Any]]:
         return self._cap_registry.get_manifests()
 
-    def get_tool_schemas(self, names: list[str] | None = None) -> list[dict[str, Any]]:
+    def get_tool_schemas(
+        self,
+        names: list[str] | None = None,
+        language: str = "en",
+    ) -> list[dict[str, Any]]:
+        if str(language).lower().startswith("zh"):
+            return self._tool_registry.build_openai_schemas(names, language=language)
         return self._tool_registry.build_openai_schemas(names)

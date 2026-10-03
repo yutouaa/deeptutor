@@ -7,6 +7,7 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 import typer
 
+from deeptutor.services.i18n import t
 from deeptutor.services.memory import (
     L3_SLOTS,
     SURFACES,
@@ -50,9 +51,7 @@ def register(app: typer.Typer) -> None:
             content = store.read_raw("L2", target)
             label = f"L2/{target}.md"
         else:
-            console.print(
-                f"[red]Unknown doc: {target}. Use 'L2', 'L3', a surface ({', '.join(SURFACES)}), or a slot ({', '.join(L3_SLOTS)}).[/]"
-            )
+            console.print(f"[red]{t('cli.memory_unknown_doc', target=target)}[/]")
             raise typer.Exit(1)
 
         if content.strip():
@@ -70,7 +69,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Clear memory (use 'all' for a full reset, or a surface name for L1 only)."""
         if target != "all" and target != "trace" and target not in SURFACES:
-            console.print(f"[red]Unknown target: {target}[/]")
+            console.print(f"[red]{t('cli.memory_unknown_target', target=target)}[/]")
             raise typer.Exit(1)
 
         if not force:
@@ -87,13 +86,13 @@ def register(app: typer.Typer) -> None:
                     for child in entry.rglob("*"):
                         if child.is_file():
                             child.unlink()
-            console.print("[green]Cleared all memory.[/]")
+            console.print(f"[green]{t('cli.memory_cleared_all')}[/]")
         elif target == "trace":
             for surface in SURFACES:
                 for f in paths.trace_dir(surface).glob("*.jsonl"):
                     f.unlink()
-            console.print("[green]Cleared all L1 trace.[/]")
+            console.print(f"[green]{t('cli.memory_cleared_trace')}[/]")
         else:
             for f in paths.trace_dir(target).glob("*.jsonl"):  # type: ignore[arg-type]
                 f.unlink()
-            console.print(f"[green]Cleared L1 trace for {target}.[/]")
+            console.print(f"[green]{t('cli.memory_cleared_surface', target=target)}[/]")

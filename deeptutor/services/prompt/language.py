@@ -40,6 +40,11 @@ def is_chinese(language: str | None) -> bool:
     return normalize_language(language).startswith("zh")
 
 
+def localized_prompt(language: str | None, *, en: str, zh: str) -> str:
+    """Choose localized prompt scaffolding while leaving inserted values intact."""
+    return zh if is_chinese(language) else en
+
+
 def language_label(language: str | None) -> str:
     code = normalize_language(language)
     if code in _LANGUAGE_LABELS:
@@ -122,5 +127,6 @@ __all__ = [
     "is_chinese",
     "language_directive",
     "language_label",
+    "localized_prompt",
     "normalize_language",
 ]

@@ -10,6 +10,7 @@ from typing import Any, TypedDict
 
 from deeptutor.config.settings import settings
 from deeptutor.services.keypool import primary_api_key
+from deeptutor.services.prompt.language import localized_prompt
 from deeptutor.services.provider_registry import (
     PROVIDERS,
     canonical_provider_name,
@@ -34,6 +35,16 @@ DEFAULT_EXPONENTIAL_BACKOFF = settings.retry.exponential_backoff
 DEFAULT_STREAM_COALESCE_CHARS = 64
 DEFAULT_STREAM_COALESCE_SECONDS = 0.04
 STREAM_CONTROL_TOKENS = {"<think>", "</think>"}
+_DEFAULT_SYSTEM_PROMPT_EN = "You are a helpful assistant."
+_DEFAULT_SYSTEM_PROMPT_ZH = "你是一个有帮助的助手。"
+
+
+def _default_system_prompt(language: str | None) -> str:
+    return localized_prompt(
+        language,
+        en=_DEFAULT_SYSTEM_PROMPT_EN,
+        zh=_DEFAULT_SYSTEM_PROMPT_ZH,
+    )
 
 CallKwargs = dict[str, Any]
 
@@ -423,6 +434,9 @@ async def complete(
     allow_image_fallback: bool | None = None,
     **kwargs: Any,
 ) -> str:
+    language = str(kwargs.pop("_language", kwargs.pop("language", "en")) or "en")
+    if system_prompt == _DEFAULT_SYSTEM_PROMPT_EN:
+        system_prompt = _default_system_prompt(language)
     caller_extra_headers = kwargs.pop("extra_headers", None)
     reasoning_effort = kwargs.pop("reasoning_effort", None)
     image_data = kwargs.pop("image_data", None)
@@ -467,6 +481,9 @@ async def complete_with_config(
     **kwargs: Any,
 ) -> str:
     """Complete using only the supplied, fully resolved configuration."""
+    language = str(kwargs.pop("_language", kwargs.pop("language", "en")) or "en")
+    if system_prompt == _DEFAULT_SYSTEM_PROMPT_EN:
+        system_prompt = _default_system_prompt(language)
     forbidden = {
         "model",
         "api_key",
@@ -538,6 +555,9 @@ async def stream(
     usage once the stream ends. A caller that parses the streamed text needs it
     to tell a complete response from one cut off at ``max_tokens`` (#1545).
     """
+    language = str(kwargs.pop("_language", kwargs.pop("language", "en")) or "en")
+    if system_prompt == _DEFAULT_SYSTEM_PROMPT_EN:
+        system_prompt = _default_system_prompt(language)
     caller_extra_headers = kwargs.pop("extra_headers", None)
     reasoning_effort = kwargs.pop("reasoning_effort", None)
     image_data = kwargs.pop("image_data", None)

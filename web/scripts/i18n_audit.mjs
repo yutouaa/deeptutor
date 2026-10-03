@@ -22,6 +22,28 @@ function hasUiText(s) {
   return /[A-Za-z\u4e00-\u9fff]/.test(s);
 }
 
+// Intentional English literals that are identifiers, examples, units or
+// protocol/model values. Product copy must still go through the locale catalog.
+const TECHNICAL_LITERAL_ALLOWLIST = new Map([
+  ["app/(auth)/login/page.tsx", [/^you@example\.com$/]],
+  ["app/(auth)/register/page.tsx", [/^you@example\.com$/]],
+  ["app/(utility)/avatar-preview/page.tsx", [/^px$/]],
+  ["components/mcp/McpServerForm.tsx", [/^my-server$/, /^npx$/, /^\/path\/to\/workdir$/, /^https:\/\/example\.com\/mcp$/]],
+  ["components/memory/MemoryGraph.tsx", [/^L3$/]],
+  ["components/memory/MemoryRunPanel.tsx", [/^·&nbsp;$/]],
+  ["components/partners/SoulEditor.tsx", [/^SOUL\.md$/]],
+  ["components/settings/ConnectionsEditor.tsx", [/^sk-\.\.\.$/]],
+  ["components/settings/ServiceConfigEditor.tsx", [/^gpt-4o$/, /^alloy$/, /^1024x1024$/, /^720p$/, /^sk-\.\.\.$/, /^\{\"APP-Code\":\"your-app-code\"\}$/]],
+  ["components/settings/VoiceModelFields.tsx", [/^volc\.bigasr\.auc_turbo$/]],
+  ["features/co-writer/components/CoWriterWorkspace.tsx", [/^&Sigma;$/, /^&middot;$/]],
+  ["features/runtime-status/TurnCoordinationSettings.tsx", [/^Redis$/]],
+  ["features/settings/sections/DataMigrationSettingsSection.tsx", [/^MB$/]],
+]);
+
+function isTechnicalAllowlisted(file, text) {
+  return (TECHNICAL_LITERAL_ALLOWLIST.get(file) || []).some((pattern) => pattern.test(text));
+}
+
 function auditFile(content, file) {
   const findings = [];
   const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
@@ -229,6 +251,10 @@ for (const dir of targets) {
   }
 }
 
+const unexplainedFindings = allFindings
+  .map((item) => ({ ...item, findings: item.findings.filter((finding) => !isTechnicalAllowlisted(item.file, finding.text)) }))
+  .filter((item) => item.findings.length);
+
 if (!allFindings.length) {
   console.log("[i18n:audit] OK (no obvious UI literals found)");
   process.exit(process.exitCode || 0);
@@ -248,5 +274,8 @@ for (const item of allFindings.slice(0, fileLimit)) {
 if (!showAll && allFindings.length > 80)
   console.log(`\n... and ${allFindings.length - 80} more files`);
 
-if (strict) process.exit(1);
+if (strict && unexplainedFindings.length) {
+  console.error(`[i18n:audit] ${unexplainedFindings.length} files contain unexplained UI literals`);
+  process.exit(1);
+}
 process.exit(process.exitCode || 0);

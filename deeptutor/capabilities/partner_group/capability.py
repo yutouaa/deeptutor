@@ -9,6 +9,7 @@ from typing import Any
 from deeptutor.capabilities.partner_group.tools import PARTNER_GROUP_TOOL_NAMES
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import UnifiedContext
+from deeptutor.services.prompt.language import localized_prompt
 
 
 def _state(context: UnifiedContext) -> dict[str, Any]:
@@ -59,7 +60,15 @@ class PartnerGroupCapability:
         content = prompt_root.joinpath("system.md").read_text(encoding="utf-8").strip()
         if group.get("allow_invoke_other"):
             proposal = prompt_root.joinpath("invoke_other.md").read_text(encoding="utf-8").strip()
-            content = f"{content}\n\n{proposal}\n\nEligible peers:\n{roster}"
+            content = (
+                f"{content}\n\n{proposal}\n\n"
+                + localized_prompt(
+                    language,
+                    en="Eligible peers:",
+                    zh="可邀请的伙伴：",
+                )
+                + f"\n{roster}"
+            )
         return PromptBlock(self.name, content)
 
     def augment_kwargs(

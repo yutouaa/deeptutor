@@ -993,7 +993,11 @@ class AgenticLoopPipeline:
         enabled_tools: list[str],
         context: UnifiedContext,
     ) -> list[dict[str, Any]]:
-        schemas = self.tool_lookup.build_openai_schemas(enabled_tools)
+        language = context.language or self.language
+        if str(language).lower().startswith("zh"):
+            schemas = self.tool_lookup.build_openai_schemas(enabled_tools, language=language)
+        else:
+            schemas = self.tool_lookup.build_openai_schemas(enabled_tools)
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None
             if not isinstance(function, dict):
@@ -1338,6 +1342,8 @@ class AgenticLoopPipeline:
             # written in the turn's language. Injected server-side; the tool
             # exposes no ``language`` parameter for the model to get wrong.
             kwargs["language"] = context.language or "en"
+        elif tool_name in {"reason", "brainstorm"}:
+            kwargs["_language"] = context.language or "en"
         elif tool_name == "load_tools":
             kwargs["_tool_loader"] = self._deferred_loader
         elif tool_name == "cron":
