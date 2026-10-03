@@ -12,6 +12,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from deeptutor.i18n.tool_schema_i18n import localize_openai_schema
+
 
 @dataclass
 class ToolParameter:
@@ -204,7 +206,11 @@ class ToolLookup(Protocol):
 
     def list_tools(self) -> list[str]: ...
 
-    def build_openai_schemas(self, names: list[str] | None = None) -> list[dict[str, Any]]: ...
+    def build_openai_schemas(
+        self,
+        names: list[str] | None = None,
+        language: str = "en",
+    ) -> list[dict[str, Any]]: ...
 
     def build_prompt_text(
         self,
@@ -258,8 +264,9 @@ class BaseTool(ABC):
     def get_prompt_hints(self, language: str = "en") -> ToolPromptHints:
         """Return prompt-level metadata for dynamic prompt assembly."""
         definition = self.get_definition()
+        schema = localize_openai_schema(definition.to_openai_schema(), language)
         return ToolPromptHints(
-            short_description=definition.description,
+            short_description=str(schema["function"].get("description") or ""),
         )
 
     @property

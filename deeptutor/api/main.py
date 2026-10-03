@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 import logging
 import sys
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -16,6 +16,7 @@ from deeptutor.services.config import (
 )
 from deeptutor.services.config.origins import normalize_origins
 from deeptutor.services.path_service import get_path_service
+from deeptutor.services.i18n import localize_message
 
 ensure_runtime_settings_files()
 export_runtime_settings_to_env(overwrite=True)
@@ -412,6 +413,16 @@ app = FastAPI(
     redirect_slashes=False,
 )
 app.add_middleware(WorkspaceActivityMiddleware)
+
+
+@app.exception_handler(HTTPException)
+async def localized_http_error(request: Request, exc: HTTPException):
+    """Keep status codes and headers while localizing known fixed details."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": localize_message(exc.detail)},
+        headers=exc.headers,
+    )
 
 
 @app.middleware("http")

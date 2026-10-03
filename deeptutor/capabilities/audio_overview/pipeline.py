@@ -16,6 +16,7 @@ import wave
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
+from deeptutor.services.prompt.language import localized_prompt
 from deeptutor.utils.json_parser import parse_json_response
 
 
@@ -383,15 +384,31 @@ class AudioOverviewPipeline:
             )
             or "- No source metadata was returned; rely only on the retrieved answer."
         )
-        language_label = "Simplified Chinese" if self.language.startswith("zh") else "English"
+        language_label = localized_prompt(
+            self.language,
+            en="English",
+            zh="简体中文",
+        )
+        labels = localized_prompt(
+            self.language,
+            en="Language: {language}\nTopic: {topic}\nTarget duration: about {minutes} minutes\nValid citation IDs:\n",
+            zh="语言：{language}\n主题：{topic}\n目标时长：约 {minutes} 分钟\n有效引用 ID：\n",
+        ).format(language=language_label, topic=topic, minutes=request_config.target_minutes)
+        context_label = localized_prompt(
+            self.language,
+            en="Retrieved context:",
+            zh="检索到的上下文：",
+        )
+        empty_context = localized_prompt(
+            self.language,
+            en="(no synthesized answer)",
+            zh="（没有生成的答案）",
+        )
         prompt = (
             f"{self.instruction_prompt}\n\n"
-            f"Language: {language_label}\n"
-            f"Topic: {topic}\n"
-            f"Target duration: about {request_config.target_minutes} minutes\n"
-            "Valid citation IDs:\n"
+            f"{labels}"
             f"{citation_block}\n\n"
-            f"Retrieved context:\n{context.answer or '(no synthesized answer)'}"
+            f"{context_label}\n{context.answer or empty_context}"
         )
         raw = await complete(prompt, self.system_prompt)
         return parse_script(raw, context.citation_ids)

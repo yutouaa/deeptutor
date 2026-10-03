@@ -34,6 +34,7 @@ from deeptutor.capabilities.setup.binding import (
 from deeptutor.capabilities.setup.tools import SETUP_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
+from deeptutor.services.prompt.language import localized_prompt
 
 
 class SetupCapability:
@@ -59,24 +60,41 @@ class SetupCapability:
         content = override or _load_system_prompt(language)
 
         gaps = cached_gaps(context)
+        missing_heading = localized_prompt(
+            language,
+            en="## What this install is currently missing",
+            zh="## 当前安装缺少的内容",
+        )
         if gaps:
             lines = "\n".join(f"- {gap.summary} {gap.remedy}".strip() for gap in gaps)
-            content = f"{content}\n\n## What this install is currently missing\n{lines}"
+            content = f"{content}\n\n{missing_heading}\n{lines}"
         else:
-            content = f"{content}\n\n## What this install is currently missing\n- Nothing."
+            nothing = localized_prompt(language, en="- Nothing.", zh="- 无。")
+            content = f"{content}\n\n{missing_heading}\n{nothing}"
 
         if reason == "intro":
             # The user did not raise this subject, so the opening has to earn its
             # place: name the one thing that is missing, offer to fix it, and
             # drop it if they would rather do something else.
-            content = (
-                f"{content}\n\n## This is the user's first conversation\n"
-                "They have not asked about configuration. Answer whatever they "
-                "actually said first. Then, in one or two sentences at the end, "
-                "mention the single most important gap above and offer to set it "
-                "up. Do not list every gap, do not open with it, and do not "
-                "raise it again if they move on."
+            intro_heading = localized_prompt(
+                language,
+                en="## This is the user's first conversation",
+                zh="## 这是用户的首次对话",
             )
+            intro_body = localized_prompt(
+                language,
+                en=(
+                    "They have not asked about configuration. Answer whatever they actually said first. "
+                    "Then, in one or two sentences at the end, mention the single most important gap above "
+                    "and offer to set it up. Do not list every gap, do not open with it, and do not raise it "
+                    "again if they move on."
+                ),
+                zh=(
+                    "用户没有询问配置。先回答用户实际说的内容，然后在结尾用一两句话提到上面最重要的一项缺失，"
+                    "并主动提供设置帮助。不要列出所有缺失项，不要以此开场；如果用户转移话题，也不要再次提起。"
+                ),
+            )
+            content = f"{content}\n\n{intro_heading}\n{intro_body}"
             # Spent only here: an explicit or intent-driven turn must not consume
             # the one proactive offer an unconfigured install gets.
             mark_intro_shown()

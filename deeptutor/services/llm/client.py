@@ -14,6 +14,10 @@ from typing import Any, cast
 
 from .capabilities import supports_vision
 from .config import LLMConfig, get_llm_config
+from deeptutor.services.prompt.language import localized_prompt
+
+_DEFAULT_SYSTEM_PROMPT_EN = "You are a helpful assistant."
+_DEFAULT_SYSTEM_PROMPT_ZH = "你是一个有帮助的助手。"
 
 
 def build_model_func_for_config(
@@ -52,10 +56,17 @@ def build_model_func_for_config(
         **kwargs: object,
     ) -> str:
         payload_kwargs: dict[str, object] = dict(kwargs)
+        language = str(
+            payload_kwargs.pop("_language", payload_kwargs.pop("language", "en")) or "en"
+        )
         for alias in ("history_messages", "messages", "prompt", "system_prompt"):
             payload_kwargs.pop(alias, None)
 
-        default_system_prompt = system_prompt or "You are a helpful assistant."
+        default_system_prompt = system_prompt or localized_prompt(
+            language,
+            en=_DEFAULT_SYSTEM_PROMPT_EN,
+            zh=_DEFAULT_SYSTEM_PROMPT_ZH,
+        )
         resolved_messages = _resolve_messages(
             prompt,
             default_system_prompt,
@@ -148,7 +159,12 @@ class LLMClient:
         messages = history or None
         return await factory_complete(
             prompt=prompt,
-            system_prompt=system_prompt or "You are a helpful assistant.",
+            system_prompt=system_prompt
+            or localized_prompt(
+                str(kwargs.get("_language") or kwargs.get("language") or "en"),
+                en=_DEFAULT_SYSTEM_PROMPT_EN,
+                zh=_DEFAULT_SYSTEM_PROMPT_ZH,
+            ),
             model=self.config.model,
             api_key=self.config.api_key,
             base_url=self.config.base_url,

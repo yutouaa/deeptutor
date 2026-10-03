@@ -1623,7 +1623,12 @@ class QuestionPipeline:
         )
 
     def _build_llm_tool_schemas(self, context: UnifiedContext) -> list[dict[str, Any]]:
-        schemas = self.registry.build_openai_schemas(self._resolved_tools(context))
+        language = context.language or self.language
+        enabled_tools = self._resolved_tools(context)
+        if str(language).lower().startswith("zh"):
+            schemas = self.registry.build_openai_schemas(enabled_tools, language=language)
+        else:
+            schemas = self.registry.build_openai_schemas(enabled_tools)
         kb_choices = [self.kb_name] if self.kb_name else []
         source_ids = sorted((self._source_index(context) or {}).keys())
         for schema in schemas:
@@ -1673,6 +1678,7 @@ class QuestionPipeline:
                 kwargs.setdefault("kb_name", self.kb_name)
         elif tool_name in {"reason", "brainstorm"}:
             kwargs.setdefault("context", context.user_message)
+            kwargs["_language"] = context.language or "en"
         elif tool_name == "web_search":
             kwargs.setdefault("query", context.user_message)
             if task_dir is not None:

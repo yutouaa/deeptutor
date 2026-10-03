@@ -12,6 +12,7 @@ import logging
 from typing import Any
 
 from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolPromptHints
+from deeptutor.i18n.tool_schema_i18n import localize_openai_schema
 from deeptutor.tools.builtin_specs import (
     BUILTIN_TOOL_NAMES,
     BUILTIN_TOOL_SPEC_BY_NAME,
@@ -144,9 +145,16 @@ class ToolRegistry:
             **opts,
         )
 
-    def build_openai_schemas(self, names: list[str] | None = None) -> list[dict[str, Any]]:
+    def build_openai_schemas(
+        self,
+        names: list[str] | None = None,
+        language: str = "en",
+    ) -> list[dict[str, Any]]:
         """Build OpenAI function-calling tool schemas."""
-        return [d.to_openai_schema() for d in self.get_definitions(names)]
+        return [
+            localize_openai_schema(d.to_openai_schema(), language)
+            for d in self.get_definitions(names)
+        ]
 
     async def execute(self, name: str, /, **kwargs: Any):
         """Resolve aliases, execute the tool, and return its ToolResult.

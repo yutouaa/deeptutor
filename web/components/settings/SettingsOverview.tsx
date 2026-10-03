@@ -89,7 +89,7 @@ export default function SettingsOverview() {
             >
               {RESPONSE_LANGUAGE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {option.value === "en" ? t("language.english") : option.label}
                 </option>
               ))}
             </select>

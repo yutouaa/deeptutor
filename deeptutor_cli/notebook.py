@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from deeptutor.app import DeepTutorApp
+from deeptutor.services.i18n import t
 from deeptutor.services.notebook.service import NotebookCorruptedError
 
 from .common import console, print_notebook_table
@@ -44,7 +45,7 @@ def register(app: typer.Typer) -> None:
             console.print(f"[red]Notebook file is damaged:[/] {exc}")
             raise typer.Exit(code=1)
         if notebook is None:
-            console.print(f"[red]Notebook not found:[/] {notebook_id}")
+            console.print(f"[red]{t('cli.no_notebook', id=notebook_id)}[/]")
             raise typer.Exit(code=1)
         if fmt == "json":
             console.print(json.dumps(notebook, ensure_ascii=False, indent=2, default=str))
@@ -71,7 +72,7 @@ def register(app: typer.Typer) -> None:
             console.print(f"[red]Notebook file is damaged:[/] {exc}")
             raise typer.Exit(code=1)
         if not success:
-            console.print(f"[red]Record not found:[/] {record_id}")
+            console.print(f"[red]{t('cli.no_record', id=record_id)}[/]")
             raise typer.Exit(code=1)
         console.print(f"Removed record {record_id} from notebook {notebook_id}")
 
@@ -126,6 +127,6 @@ def register(app: typer.Typer) -> None:
         client = DeepTutorApp()
         updated = client.update_record(notebook_id, record_id, output=content)
         if updated is None:
-            console.print(f"[red]Record not found:[/] {record_id}")
+            console.print(f"[red]{t('cli.no_record', id=record_id)}[/]")
             raise typer.Exit(code=1)
         console.print(f"[green]Updated record[/] {record_id} in notebook {notebook_id}")

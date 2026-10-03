@@ -22,6 +22,7 @@ from .language import (
     is_chinese,
     language_directive,
     language_label,
+    localized_prompt,
     normalize_language,
 )
 from .lookup import prompt_text
@@ -34,6 +35,7 @@ __all__ = [
     "is_chinese",
     "language_directive",
     "language_label",
+    "localized_prompt",
     "normalize_language",
     "prompt_text",
 ]

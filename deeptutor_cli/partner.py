@@ -10,6 +10,8 @@ from rich.console import Console
 from rich.table import Table
 import typer
 
+from deeptutor.services.i18n import t
+
 console = Console()
 
 
@@ -21,7 +23,7 @@ def register(app: typer.Typer) -> None:
 
         partners = get_partner_manager().list_partners()
         if not partners:
-            console.print("[dim]No partners configured.[/]")
+            console.print(f"[dim]{t('cli.no_partners')}[/]")
             return
 
         table = Table(title="Partners")

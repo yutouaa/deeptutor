@@ -794,11 +794,13 @@ class ResearchPipeline:
         )
 
         tool_names = ["ask_user"]
-        tool_schemas = (
-            self.registry.build_openai_schemas(tool_names)
-            if can_use_native_tool_calling(binding=self.binding, model=self.model)
-            else None
-        )
+        if can_use_native_tool_calling(binding=self.binding, model=self.model):
+            if str(self.language).lower().startswith("zh"):
+                tool_schemas = self.registry.build_openai_schemas(tool_names, language=self.language)
+            else:
+                tool_schemas = self.registry.build_openai_schemas(tool_names)
+        else:
+            tool_schemas = None
 
         host = _RephraseLoopHost(
             pipeline=self,
@@ -2128,7 +2130,10 @@ class ResearchPipeline:
         tool_names: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         names = self._block_tool_names() if tool_names is None else tool_names
-        schemas = self.registry.build_openai_schemas(names)
+        if str(self.language).lower().startswith("zh"):
+            schemas = self.registry.build_openai_schemas(names, language=self.language)
+        else:
+            schemas = self.registry.build_openai_schemas(names)
         kb_choices = [self.kb_name] if self.kb_name else []
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None
@@ -2169,6 +2174,8 @@ class ResearchPipeline:
             kwargs.setdefault("mode", "hybrid")
             if self.kb_name:
                 kwargs.setdefault("kb_name", self.kb_name)
+        elif tool_name in {"reason", "brainstorm"}:
+            kwargs["_language"] = context.language or self.language
         elif tool_name in RESEARCH_OBSIDIAN_READ_TOOLS:
             if self._vault_path:
                 # Server-owned: overwrite any model-supplied value so the path

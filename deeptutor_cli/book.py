@@ -10,6 +10,8 @@ import json
 
 import typer
 
+from deeptutor.services.i18n import t
+
 from .common import console
 
 
@@ -22,7 +24,7 @@ def register(app: typer.Typer) -> None:
         engine = get_book_engine()
         books = engine.list_books()
         if not books:
-            console.print("[yellow]No books yet.[/yellow]")
+            console.print(f"[yellow]{t('cli.no_books', 'No books yet.')}[/yellow]")
             return
         for book in books:
             stale = len(book.stale_page_ids or [])
@@ -56,6 +58,6 @@ def register(app: typer.Typer) -> None:
         engine = get_book_engine()
         result = engine.refresh_kb_fingerprints(book_id)
         if result is None:
-            console.print(f"[red]Book {book_id} not found.[/red]")
+            console.print(f"[red]{t('api.book_not_found')}[/red]")
             raise typer.Exit(code=1)
         console.print_json(json.dumps(result))
