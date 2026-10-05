@@ -580,6 +580,7 @@ class TurnExecutor:
             persona_context = (
                 load_visible_for_context(
                     requested_persona,
+                    language=str(payload.get("language", "en") or "en"),
                     workspace=get_persona_service(),
                 )
                 if requested_persona

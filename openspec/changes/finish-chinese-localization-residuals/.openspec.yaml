@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-10-05
+goal: 在官方 DeepTutor v1.6.12 界面和业务语义不变的前提下，完成默认中文界面的用户可见文案、内置 Persona 及 RAG 视觉提示本地化

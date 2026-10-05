@@ -30,11 +30,12 @@ def _strings(value: Any) -> list[str]:
 def _position(item: dict[str, Any]):
     from lightrag.sidecar.ir import IRPosition
 
-    page = item.get("page_idx", item.get("page"))
+    page_idx = item.get("page_idx")
+    page = page_idx if page_idx is not None else item.get("page")
     if isinstance(page, bool):
         page = None
-    elif isinstance(page, int):
-        page = str(page + 1) if page >= 0 else str(page)
+    elif isinstance(page_idx, int) and not isinstance(page_idx, bool):
+        page = str(page_idx + 1) if page_idx >= 0 else str(page_idx)
     elif page is not None:
         page = str(page).strip() or None
     bbox = item.get("bbox")
@@ -101,18 +102,11 @@ def _resolve_asset(bundle: Path, manifest: dict[str, Any], raw: str) -> Path | N
     relative = Path(raw)
     if relative.is_absolute() or ".." in relative.parts:
         raise SidecarMappingError(f"Asset path escapes the frozen bundle: {raw}")
-    candidates: list[Path] = []
     direct = bundle / "assets" / relative
-    if direct.is_file():
-        candidates.append(direct)
-    basename = relative.name
-    for record in manifest.get("assets", []):
-        path = bundle / str(record.get("path") or "")
-        if path.name == basename and path.is_file() and path not in candidates:
-            candidates.append(path)
-    if len(candidates) > 1:
-        raise SidecarMappingError(f"Asset basename is ambiguous in the frozen bundle: {raw}")
-    return candidates[0] if candidates else None
+    # The ingress freezer rewrites both parser-cache absolute paths and
+    # relative MinerU paths to this exact bundle-relative path.  Do not scan
+    # by basename: two pages may legitimately contain ``figure.png``.
+    return direct if direct.is_file() else None
 
 
 def build_ir(manifest: dict[str, Any], bundle: Path):

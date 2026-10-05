@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ from deeptutor.services.persona.service import (
     PersonaService,
     load_visible_for_context,
 )
+import deeptutor.services.persona.service as persona_module
 
 
 @pytest.fixture
@@ -46,6 +48,17 @@ def test_load_for_context_wraps_body(service: PersonaService) -> None:
     assert "## Active Persona" in rendered
     assert "### Persona: peer" in rendered
     assert "Think out loud with the user." in rendered
+
+
+def test_load_for_context_localizes_wrapper_by_language(service: PersonaService) -> None:
+    service.create("peer", "学习伙伴", "一起思考。")
+    chinese = service.load_for_context("peer", language="zh-CN")
+    english = service.load_for_context("peer", language="en")
+    assert "## 当前 Persona" in chinese
+    assert "在整个对话中贯彻" in chinese
+    assert "## Active Persona" not in chinese
+    assert "## Active Persona" in english
+    assert "Embody the persona below" in english
 
 
 def test_load_for_context_missing_is_empty(service: PersonaService) -> None:
@@ -123,7 +136,7 @@ def test_seed_presets_creates_defaults(service: PersonaService) -> None:
     assert {"peer", "teacher", "research-assistant"} <= names
     teacher = service.get_detail("teacher")
     assert teacher.description  # frontmatter description survived
-    assert "Teacher Mode" in teacher.content
+    assert "# 教师模式" in teacher.content
 
 
 def test_seed_presets_is_idempotent_and_non_destructive(service: PersonaService) -> None:
@@ -132,6 +145,38 @@ def test_seed_presets_is_idempotent_and_non_destructive(service: PersonaService)
     service.update("peer", content="---\nname: peer\ndescription: mine\n---\n\nCustom body.")
     assert service.seed_presets() == []  # nothing re-seeded
     assert "Custom body." in service.get_detail("peer").content
+
+
+def test_seed_presets_refreshes_exact_legacy_template_once(
+    service: PersonaService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy_lf = b"legacy official template\n"
+    legacy = legacy_lf.replace(b"\n", b"\r\n")
+    monkeypatch.setitem(
+        persona_module.OLD_PRESET_SHA256,
+        "teacher",
+        hashlib.sha256(legacy_lf).hexdigest(),
+    )
+    target = service.root / "teacher"
+    target.mkdir(parents=True)
+    (target / "PERSONA.md").write_bytes(legacy)
+
+    refreshed = service.seed_presets()
+
+    assert "teacher" in refreshed
+    assert (target / "PERSONA.md").read_bytes() != legacy
+    assert service.seed_presets() == []
+
+
+def test_seed_presets_preserves_unknown_existing_file(service: PersonaService) -> None:
+    target = service.root / "teacher"
+    target.mkdir(parents=True)
+    custom = b"user edited template\n"
+    (target / "PERSONA.md").write_bytes(custom)
+
+    service.seed_presets()
+
+    assert (target / "PERSONA.md").read_bytes() == custom
 
 
 def test_load_visible_for_context_falls_back_to_admin_presets(

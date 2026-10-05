@@ -472,6 +472,78 @@ def _query_sources(data: dict[str, Any], metadata: dict[str, Any]) -> list[dict[
     return sources
 
 
+def _visual_records(working_dir: Path) -> dict[str, dict[str, Any]]:
+    from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+    return VisualAssetStore(Path(working_dir).parent).records()
+
+
+def _sanitize_visual_paths(value: str, records: dict[str, dict[str, Any]]) -> str:
+    """Keep parser drawing syntax out of model-visible text and trace payloads."""
+    sanitized = re.sub(r"<drawing\b[^>]*>", "[图片]", value, flags=re.IGNORECASE)
+    for record in records.values():
+        if not isinstance(record, dict):
+            continue
+        aliases = [record.get("source_asset_path"), record.get("source_locator")]
+        for alias in aliases:
+            if isinstance(alias, str) and alias:
+                sanitized = sanitized.replace(alias, "[图片]")
+                sanitized = sanitized.replace(alias.replace("/", "\\"), "[图片]")
+    return sanitized
+
+
+def _attach_visual_sources(
+    sources: list[dict[str, Any]], *, working_dir: Path, answer: str
+) -> tuple[str, list[dict[str, Any]]]:
+    records = _visual_records(working_dir)
+    if not records:
+        return _sanitize_visual_paths(answer, records), sources
+    by_source: dict[str, list[dict[str, Any]]] = {}
+    for record in records.values():
+        if not isinstance(record, dict):
+            continue
+        source = str(record.get("source_path") or "")
+        if source:
+            by_source.setdefault(source, []).append(record)
+    for item in sources:
+        if item.get("kind") == "query_metadata":
+            continue
+        source = str(item.get("source") or "")
+        source_name = Path(source).name if source else ""
+        candidates = by_source.get(source, []) or by_source.get(source_name, [])
+        content = str(item.get("content") or "")
+        matched: list[dict[str, Any]] = []
+        for record in candidates:
+            aliases = [
+                str(record.get("source_asset_path") or ""),
+                Path(str(record.get("source_asset_path") or "")).name,
+            ]
+            if item.get("kind") == "reference" or any(alias and alias in content for alias in aliases):
+                matched.append(record)
+        if matched:
+            visuals = []
+            for record in matched:
+                visuals.append(
+                    {
+                        "visual_asset_id": record.get("asset_id"),
+                        "caption": record.get("caption", ""),
+                        "context": record.get("context", ""),
+                        "page_index": record.get("page_index"),
+                        "page_number": record.get("page_number"),
+                        "status": "ready",
+                    }
+                )
+            item["visual_assets"] = visuals
+            item["visual_asset_id"] = visuals[0]["visual_asset_id"]
+        elif re.search(r"<drawing\b", content, flags=re.IGNORECASE):
+            # Keep the text citation usable while making an unresolved drawing
+            # explicit to the caller; no parser path is returned.
+            item["visual_assets"] = [{"status": "unavailable"}]
+            item["visual_status"] = "unavailable"
+        item["content"] = _sanitize_visual_paths(content, records)
+    return _sanitize_visual_paths(answer, records), sources
+
+
 async def query_with_sources(
     rag: Any, question: str, mode: str | None = None
 ) -> tuple[str, list[dict[str, Any]]]:
@@ -505,7 +577,10 @@ async def query_with_sources(
     if response.get("is_streaming") is not False:
         raise LightRagContractError("LightRAG returned streaming output for a non-streaming query")
     content = _string(response.get("content"), label="llm_response.content")
-    return content, _query_sources(data, metadata)
+    sources = _query_sources(data, metadata)
+    return _attach_visual_sources(
+        sources, working_dir=Path(getattr(rag, "working_dir", ".")), answer=content
+    )
 
 
 __all__ = [

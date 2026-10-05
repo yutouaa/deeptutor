@@ -104,8 +104,20 @@ def _text(value: Any) -> str:
     return ""
 
 
+def _asset_aliases(asset: Path, asset_dir: Path | None) -> set[str]:
+    """Return parser-relative aliases without falling back to a basename guess."""
+    aliases = {asset.as_posix(), asset.resolve().as_posix()}
+    if asset_dir is not None:
+        try:
+            aliases.add(asset.resolve().relative_to(asset_dir.resolve()).as_posix())
+            aliases.add(asset.resolve().relative_to(asset_dir.resolve().parent).as_posix())
+        except ValueError:
+            pass
+    return {value.replace("\\", "/").lstrip("./") for value in aliases}
+
+
 def _block_details(
-    blocks: list[dict[str, Any]] | None, asset: Path
+    blocks: list[dict[str, Any]] | None, asset: Path, asset_dir: Path | None = None
 ) -> tuple[str, str, int | None, int | None, list[float] | None, str]:
     if not blocks:
         return "", "", None, None, None, ""
@@ -113,7 +125,15 @@ def _block_details(
         if not isinstance(block, dict):
             continue
         raw = str(block.get("img_path") or block.get("path") or "")
-        if not raw or Path(raw).resolve() != asset.resolve():
+        if not raw:
+            continue
+        raw_path = Path(raw)
+        matches = {raw_path.as_posix().replace("\\", "/").lstrip("./")}
+        if raw_path.is_absolute():
+            matches.add(raw_path.resolve().as_posix())
+        elif asset_dir is not None:
+            matches.add((asset_dir / raw_path).resolve().as_posix())
+        if not matches & _asset_aliases(asset, asset_dir):
             continue
         caption = _text(
             block.get("caption")
@@ -129,7 +149,9 @@ def _block_details(
                 for item in neighbors
                 if isinstance(item, dict)
             ).strip()
-        has_page_index = block.get("page_idx") is not None
+        has_page_index = isinstance(block.get("page_idx"), int) and not isinstance(
+            block.get("page_idx"), bool
+        )
         page_raw = block.get("page_idx") if has_page_index else block.get("page")
         try:
             page_value = int(page_raw) if page_raw is not None else None
@@ -152,9 +174,17 @@ def _block_details(
     return "", "", None, None, None, ""
 
 
-def _markdown_details(markdown: str, asset: Path) -> tuple[str, str, str]:
+def _markdown_details(
+    markdown: str, asset: Path, asset_dir: Path | None = None
+) -> tuple[str, str, str]:
+    aliases = _asset_aliases(asset, asset_dir)
     for match in _MARKDOWN_IMAGE_RE.finditer(markdown):
-        if Path(match.group(2).split("?", 1)[0]).name != asset.name:
+        raw = match.group(2).split("?", 1)[0].strip()
+        candidate = Path(raw)
+        candidate_aliases = {candidate.as_posix().replace("\\", "/").lstrip("./")}
+        if candidate.is_absolute():
+            candidate_aliases.add(candidate.resolve().as_posix())
+        if not candidate_aliases & aliases:
             continue
         excerpt = markdown[max(0, match.start() - 250) : min(len(markdown), match.end() + 250)]
         excerpt = _MARKDOWN_IMAGE_RE.sub(" ", excerpt)
@@ -182,7 +212,8 @@ def collect_visual_assets(
     source_key = source_key_for(kb_dir, source)
     source_hash = _sha256_file(source)
     candidates: list[VisualAssetCandidate] = []
-    for path in sorted(asset_dir.iterdir()):
+    paths = [path for path in sorted(asset_dir.rglob("*")) if path.is_file()]
+    for path in paths:
         if len(candidates) >= MAX_ASSETS_PER_DOCUMENT:
             break
         loaded = _image_bytes(path)
@@ -191,9 +222,11 @@ def collect_visual_assets(
         image, mime = loaded
         image_hash = sha256(image).hexdigest()
         caption, context, page_index, page_number, bbox, locator = _block_details(
-            parsed.blocks, path
+            parsed.blocks, path, asset_dir
         )
-        md_caption, md_context, md_locator = _markdown_details(parsed.markdown, path)
+        md_caption, md_context, md_locator = _markdown_details(
+            parsed.markdown, path, asset_dir
+        )
         caption = caption or md_caption
         context = context or md_context
         locator = locator or md_locator or f"asset:{path.name}"
@@ -209,6 +242,9 @@ def collect_visual_assets(
             "parser_signature": parsed.parser_signature,
             "source_hash": parsed.source_hash,
             "source_locator": locator,
+            "source_asset_path": path.resolve()
+            .relative_to(asset_dir.resolve().parent)
+            .as_posix(),
             "page_index": page_index,
             "page_number": page_number,
             "bbox": bbox,
