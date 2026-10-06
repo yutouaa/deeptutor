@@ -266,8 +266,9 @@ export default function AdminUsersPage() {
     });
   }, [users, selectedUsernames]);
 
+  const studentUsers = users.filter((user) => user.role !== "admin");
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredUsers = filterUsersByQuery(users.filter((user) => user.role !== "admin"), query);
+  const filteredUsers = filterUsersByQuery(studentUsers, query);
   const selectableFilteredUsers = filteredUsers.filter(
     (user) => user.username !== currentUser,
   );
@@ -342,7 +343,7 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        {!loading && !error && users.length > 0 && (
+        {!loading && !error && studentUsers.length > 0 && (
           <div className="mb-4 flex items-center gap-3">
             <div className="relative flex-1">
               <Search
@@ -364,10 +365,10 @@ export default function AdminUsersPage() {
               {normalizedQuery
                 ? t("{{filtered}} of {{total}}", {
                     filtered: filteredUsers.length,
-                    total: users.length,
+                    total: studentUsers.length,
                   })
-                : t(users.length === 1 ? "{{count}} user" : "{{count}} users", {
-                    count: users.length,
+                : t(studentUsers.length === 1 ? "{{count}} user" : "{{count}} users", {
+                    count: studentUsers.length,
                   })}
             </span>
           </div>
@@ -417,7 +418,7 @@ export default function AdminUsersPage() {
             <div className="flex items-center justify-center py-16 text-red-500 text-sm">
               {error}
             </div>
-          ) : users.length === 0 ? (
+          ) : studentUsers.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <Users
                 size={28}
@@ -425,10 +426,10 @@ export default function AdminUsersPage() {
                 className="text-[var(--muted-foreground)]/50"
               />
               <p className="mt-3 text-sm font-medium text-[var(--foreground)]">
-                {t("No users yet")}
+                {t("No student users yet")}
               </p>
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                {t("Accounts you create will appear here.")}
+                {t("Create a student account before editing authorization.")}
               </p>
               <button
                 onClick={openCreateDialog}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
@@ -27,9 +27,16 @@ const fieldLabels: Record<keyof LearnerProfile, string> = {
   explanation_style: "Explanation style",
 };
 
-export function LearnerProfileEditor({ username }: { username: string }) {
+export function LearnerProfileEditor({
+  username,
+  onDirtyChange,
+}: {
+  username: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { t } = useTranslation();
   const [profile, setProfile] = useState<LearnerProfile>({});
+  const [savedProfile, setSavedProfile] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -38,7 +45,11 @@ export function LearnerProfileEditor({ username }: { username: string }) {
     let active = true;
     void getLearnerProfile(username)
       .then((value) => {
-        if (active) setProfile(value ?? {});
+        if (active) {
+          const next = value ?? {};
+          setProfile(next);
+          setSavedProfile(JSON.stringify(next));
+        }
       })
       .catch(() => {
         if (active) setMessage(t("Failed to load learner profile"));
@@ -51,12 +62,23 @@ export function LearnerProfileEditor({ username }: { username: string }) {
     };
   }, [t, username]);
 
+  const dirty = useMemo(
+    () => Boolean(savedProfile) && JSON.stringify(profile) !== savedProfile,
+    [profile, savedProfile],
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
   async function save() {
     setSaving(true);
     setMessage("");
     try {
       const updated = await setLearnerProfile(username, profile);
-      setProfile(updated ?? {});
+      const next = updated ?? {};
+      setProfile(next);
+      setSavedProfile(JSON.stringify(next));
       setMessage(t("Saved"));
     } catch (error) {
       setMessage(

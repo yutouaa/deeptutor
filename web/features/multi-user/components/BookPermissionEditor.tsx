@@ -18,7 +18,13 @@ import type { AdminBook, BookPermission, BookPermissionLevel } from "../types";
 
 const EMPTY: BookPermission = { create: true, default: "none", books: {} };
 
-export function BookPermissionEditor({ userId }: { userId: string }) {
+export function BookPermissionEditor({
+  userId,
+  onDirtyChange,
+}: {
+  userId: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { t } = useTranslation();
   const [books, setBooks] = useState<AdminBook[]>([]);
   const [permission, setPermission] = useState<BookPermission>(EMPTY);
@@ -50,6 +56,10 @@ export function BookPermissionEditor({ userId }: { userId: string }) {
     () => Boolean(saved) && saved !== JSON.stringify(permission),
     [permission, saved],
   );
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const setLevel = (bookId: string, level: BookPermissionLevel) => {
     setSavedNow(false);

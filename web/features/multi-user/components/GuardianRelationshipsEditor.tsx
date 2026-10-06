@@ -34,10 +34,12 @@ export function GuardianRelationshipsEditor({
   learnerId,
   learnerUsername,
   users,
+  onDirtyChange,
 }: {
   learnerId: string;
   learnerUsername: string;
   users: UserRecord[];
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [relationships, setRelationships] = useState<GuardianRelationship[]>(
@@ -87,6 +89,15 @@ export function GuardianRelationshipsEditor({
     () => new Set(relationships.map((item) => item.guardian_user_id)),
     [relationships],
   );
+  const dirty =
+    Boolean(guardianId || newPassword) ||
+    permissions.length !== PERMISSIONS.length ||
+    PERMISSIONS.some((permission) => !permissions.includes(permission));
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
   const candidates = users.filter(
     (user) =>
       user.role !== "admin" &&
@@ -108,6 +119,7 @@ export function GuardianRelationshipsEditor({
       );
       setRelationships((current) => [...current, relationship]);
       setGuardianId("");
+      setPermissions([...PERMISSIONS]);
       setMessage(t("Guardian relationship added."));
     } catch (reason) {
       setError((reason as Error).message);

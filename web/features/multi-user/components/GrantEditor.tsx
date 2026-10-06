@@ -161,9 +161,11 @@ function ModeSwitch({
 export function GrantEditor({
   userId,
   lockLearningPolicy = false,
+  onDirtyChange,
 }: {
   userId: string;
   lockLearningPolicy?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [resources, setResources] = useState<MultiUserResources | null>(null);
@@ -199,6 +201,10 @@ export function GrantEditor({
   const currentFingerprint = useMemo(() => grantFingerprint(grant), [grant]);
   const dirty =
     Boolean(savedFingerprint) && currentFingerprint !== savedFingerprint;
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const kbIds = useMemo(
     () =>
