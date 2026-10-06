@@ -48,6 +48,10 @@ import {
   isTracePending,
   selectTraceDisplayItems,
 } from "./selectors";
+import {
+  selectVisualSourceItems,
+  type VisualSourceRecord,
+} from "./visual-source";
 
 // `title` and `hint` are i18n keys resolved via `t(...)` at render time so the
 // stage banner follows the active UI language instead of being locked to one.
@@ -111,6 +115,60 @@ function plainPreview(value: string, max = 140) {
 function clip(value: string, max = 56) {
   const text = value.replace(/\s+/g, " ").trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function traceSources(events: StreamEvent[]): VisualSourceRecord[] {
+  return events.flatMap((event) => {
+    const metadata = getTraceMeta(event);
+    const top = Array.isArray(metadata.sources) ? metadata.sources : [];
+    const nested = Array.isArray(metadata.tool_metadata?.sources)
+      ? metadata.tool_metadata.sources
+      : [];
+    return [...top, ...nested].filter(
+      (item): item is VisualSourceRecord => Boolean(item && typeof item === "object"),
+    );
+  });
+}
+
+function VisualSourceStrip({ sources }: { sources: VisualSourceRecord[] }) {
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
+  const visuals = selectVisualSourceItems(
+    sources,
+    typeof window === "undefined" ? "http://localhost" : window.location.origin,
+    failed,
+  );
+  if (visuals.length === 0) return null;
+  return (
+    <div className="mt-1 flex flex-wrap gap-2">
+      {visuals.map(({ source, row, url }) => {
+        const title = String(source.title || "题图");
+        const page = row.page_number ?? source.page;
+        return (
+          <figure key={`${url}-${title}`} className="flex max-w-[180px] items-center gap-1.5">
+            <img
+              src={url ?? ""}
+              alt={title}
+              loading="lazy"
+              className="max-h-16 max-w-20 rounded border border-[var(--border)] object-contain"
+              onError={() =>
+                setFailed((previous) => {
+                  const next = new Set(previous);
+                  if (url) next.add(url);
+                  return next;
+                })
+              }
+            />
+            <figcaption className="min-w-0 text-[10px] text-[var(--muted-foreground)]">
+              <span className="block truncate">{title}</span>
+              {page !== undefined && page !== null && String(page) ? (
+                <span className="block opacity-70">第 {String(page)} 页</span>
+              ) : null}
+            </figcaption>
+          </figure>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Last path segment (handles both / and \\ separators). */
@@ -808,9 +866,7 @@ function TraceRowBody({
   const plainSummaryEvents = summaryProgressEvents.filter(
     (event) => getTraceMeta(event).trace_kind !== "subagent_event",
   );
-  const inlineSources = callEvents.flatMap(
-    (event) => getTraceMeta(event).sources ?? [],
-  );
+  const inlineSources = traceSources(callEvents);
 
   return (
     <div className="text-[11.5px] leading-[1.6] text-[var(--muted-foreground)]">
@@ -912,6 +968,7 @@ function TraceRowBody({
           ))}
         </div>
       )}
+      <VisualSourceStrip sources={inlineSources} />
 
       {errorEvents.length > 0 && (
         <div className="mt-1 space-y-0.5">
@@ -962,9 +1019,7 @@ function hasExpandableContent(
       : role === "retrieve"
         ? ""
         : thoughtText || contentText;
-  const inlineSources = callEvents.flatMap(
-    (event) => getTraceMeta(event).sources ?? [],
-  );
+  const inlineSources = traceSources(callEvents);
 
   return (
     toolEvents.length > 0 ||

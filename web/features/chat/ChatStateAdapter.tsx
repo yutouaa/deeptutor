@@ -1,6 +1,7 @@
 "use client";
 
 import { activeWorkspaceId } from "@/lib/workspace-scope";
+import { cachedChatTurnCursor } from "@/lib/chat-stream-resume";
 import {
   clearFailedSubmission,
   moveFailedSubmissions,
@@ -1142,7 +1143,11 @@ function reducer(state: ProviderState, action: Action): ProviderState {
         // whose session went live, but the check belongs here too so no
         // background snapshot can ever clobber a streaming turn.
         const local = state.sessions[action.key];
-        if (!local || local.isStreaming || local.status === "running") {
+        if (
+          !local ||
+          ((local.isStreaming || local.status === "running") &&
+            local.activeTurnId)
+        ) {
           return state;
         }
       }
@@ -2433,13 +2438,20 @@ export function ChatStateAdapterProvider({
         ? session.active_turns[0]
         : undefined;
       if (options?.revalidate) {
-        // Background refresh of a session already on screen. Drop the whole
-        // snapshot — data *and* the re-subscribe below — once a turn is live
-        // locally: this tab is already receiving that turn's events, so
-        // re-subscribing from ``after_seq: 0`` would replay them on top of
-        // what we have, and the snapshot predates the turn anyway.
         const local = stateRef.current.sessions[key];
-        if (!local || local.isStreaming || local.status === "running") return;
+        const localCursor = local && cachedChatTurnCursor(local);
+        if (localCursor) {
+          // Keep the cached transcript while a live turn is in flight. Setting
+          // this monotonic cursor before the gate lets a disconnected runner
+          // reconnect through TurnRuntimeClient's one resume_from command;
+          // an already-connected runner needs no second subscribe.
+          const runner = ensureRunner(key);
+          runner.client.setResumeState(localCursor.turnId, localCursor.afterSeq);
+          if (!runner.client.connected) runner.client.connect();
+          return;
+        }
+        // A live-looking cache without a turn id cannot resume locally. Let
+        // the server snapshot and active_turns path perform cold recovery.
       }
       traceCacheRef.current.clear();
       const messages = hydrateMessages(session.messages ?? []);
@@ -2565,7 +2577,7 @@ export function ChatStateAdapterProvider({
       }
       return messages;
     },
-    [hydrateMessages, sendThroughRunner],
+    [ensureRunner, hydrateMessages, sendThroughRunner],
   );
 
   useLayoutEffect(() => {

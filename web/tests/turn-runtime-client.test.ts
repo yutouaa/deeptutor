@@ -136,6 +136,29 @@ test("reconnect resumes from the persisted cursor through a different worker", (
   assert.equal(sockets[1].sent[0].seq, 8);
 });
 
+test("a route-return cursor receives the missing tail and settles on done", () => {
+  const { client, events, sockets } = harness();
+  client.setResumeCursor("turn-1", 2);
+  client.connect();
+  sockets[0].open();
+  assert.deepEqual(sockets[0].sent[0], {
+    type: "resume_from",
+    turn_id: "turn-1",
+    seq: 2,
+    protocol_version: "2.0",
+  });
+
+  sockets[0].message(stream(3));
+  sockets[0].message(stream(4, "done"));
+  assert.deepEqual(
+    events.map((event) => [event.seq, event.type]),
+    [
+      [3, "content"],
+      [4, "done"],
+    ],
+  );
+});
+
 test("duplicates are dropped and bounded out-of-order events are restored", () => {
   const { client, events, scheduler, sockets } = harness();
   client.connect();

@@ -467,6 +467,50 @@ def test_rag_model_payload_is_bounded_to_two_images(tmp_path: Path, monkeypatch)
     assert sum(part["type"] == "image_url" for part in result.model_message["content"]) == 2
 
 
+def test_rag_visual_product_prompts_follow_session_language(tmp_path: Path, monkeypatch):
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.tools import rag_tool
+    from deeptutor.tools.builtin import RAGTool
+
+    kb_dir, source, _image, parsed = _fixture(tmp_path)
+    candidate = collect_visual_assets(parsed, source, kb_dir)[0]
+    VisualAssetStore(kb_dir).publish([candidate], replace=True)
+    monkeypatch.setattr(
+        knowledge_access,
+        "resolve_for_rag",
+        lambda _name: SimpleNamespace(name="kb", base_dir=tmp_path),
+    )
+
+    async def search(**_kwargs):
+        return {
+            "answer": "检索到题图。",
+            "sources": [{"visual_asset_id": candidate.record["asset_id"]}],
+        }
+
+    monkeypatch.setattr(rag_tool, "rag_search", search)
+    chinese_text = asyncio.run(
+        RAGTool().execute(
+            query="题图",
+            kb_name="kb",
+            _vision_supported=False,
+            _language="zh-CN",
+        )
+    )
+    assert "当前文本模型无法读取来源图片像素" in chinese_text.content
+    assert "The selected model" not in chinese_text.content
+
+    chinese_vision = asyncio.run(
+        RAGTool().execute(
+            query="题图",
+            kb_name="kb",
+            _vision_supported=True,
+            _language="zh-CN",
+        )
+    )
+    assert "检索到来源图片" in chinese_vision.model_message["content"][0]["text"]
+    assert "Retrieved source visual" not in chinese_vision.model_message["content"][0]["text"]
+
+
 def test_visual_message_reaches_next_model_request_without_stream_leak(tmp_path: Path, monkeypatch):
     from deeptutor.runtime.agentic import loop as agent_loop
     from deeptutor.runtime.agentic.labeled_step import LabeledStepResult

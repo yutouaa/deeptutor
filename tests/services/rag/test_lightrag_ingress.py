@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from deeptutor.services.parsing import cache as parsing_cache
 from deeptutor.services.parsing.types import ParsedDocument
@@ -85,6 +86,31 @@ def test_freeze_is_an_independent_digest_verified_bundle(tmp_path: Path) -> None
     assert staged.source_path.read_bytes() == b"original pdf"
     assert frozen_asset.read_bytes() == b"image"
     ingress.load_verified_bundle(working, "paper.pdf")
+
+
+def test_frozen_visual_asset_manifest_is_digest_verified(tmp_path: Path) -> None:
+    source = tmp_path / "paper.pdf"
+    source.write_bytes(b"pdf")
+    assets = tmp_path / "parser-assets"
+    image = assets / "images" / "figure.png"
+    image.parent.mkdir(parents=True)
+    Image.new("RGB", (2, 2), color="white").save(image)
+    parsed = ParsedDocument(
+        markdown="![figure](images/figure.png)",
+        blocks=[{"type": "image", "img_path": "images/figure.png", "page_idx": 0}],
+        asset_dir=assets,
+        engine="mineru",
+        source_hash="source",
+        parser_signature="parser",
+    )
+
+    working = tmp_path / "version-1"
+    staged = ingress.freeze_document(working, source, parsed)
+    manifest, bundle = ingress.load_verified_bundle(working, staged.canonical_name)
+
+    entry = manifest["visual_assets"][0]
+    assert entry["sha256"] == entry["record"]["image_sha256"]
+    assert (bundle / entry["path"]).is_file()
 
 
 def test_absolute_cached_image_path_is_rewritten_to_frozen_asset(tmp_path: Path) -> None:

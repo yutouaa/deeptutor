@@ -417,6 +417,18 @@ class LightRagPipeline:
             (root_dir / "meta.json").unlink()
             raise
 
+    def _publish_visual_assets(self, root_dir: Path, canonical_names: set[str]) -> None:
+        """Publish only successfully processed bundle assets at the commit boundary."""
+        from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+        candidates, source_paths = ingress.visual_asset_candidates(root_dir, canonical_names)
+        if not source_paths:
+            return
+        VisualAssetStore(Path(root_dir).parent).publish(
+            candidates,
+            source_paths=source_paths,
+        )
+
     async def _initialize_owned(self, kb_name: str, file_paths: List[str], **kwargs) -> bool:
         self._ensure_available()
         from deeptutor.services.embedding import get_embedding_config
@@ -460,6 +472,14 @@ class LightRagPipeline:
                 snapshot.embedding_config,
                 kwargs.get("publish_embedding_binding") if outcome.complete else None,
             )
+            try:
+                self._publish_visual_assets(root_dir, set(outcome.processed))
+            except BaseException:
+                # A candidate without its verified visual manifest must never
+                # become the active version.  Keep the data for diagnosis and
+                # let the prior published version remain authoritative.
+                (root_dir / storage.META_FILENAME).unlink(missing_ok=True)
+                raise
             self._clear_pending_policy(kb_name)
             if outcome.complete and (indexed_file_callback := kwargs.get("indexed_file_callback")):
                 # Reconciliation confirmed every requested file as processed
@@ -562,19 +582,38 @@ class LightRagPipeline:
                     snapshot.embedding_config,
                     kwargs.get("publish_embedding_binding") if outcome.complete else None,
                 )
+                try:
+                    self._publish_visual_assets(root_dir, set(outcome.processed))
+                except BaseException:
+                    (root_dir / storage.META_FILENAME).unlink(missing_ok=True)
+                    raise
                 self._clear_pending_policy(kb_name)
             else:
+                meta_path = root_dir / storage.META_FILENAME
+                previous_meta = meta_path.read_bytes() if meta_path.is_file() else None
                 try:
                     storage.write_meta(
                         root_dir, indexing_policy=policy, embedding_config=snapshot.embedding_config
                     )
-                    self._clear_pending_policy(kb_name)
                 except Exception:
                     self.logger.warning(
                         "LightRAG append completed but metadata refresh failed; preserving the "
                         "existing published policy",
                         exc_info=True,
                     )
+                else:
+                    try:
+                        self._publish_visual_assets(root_dir, set(outcome.processed))
+                    except BaseException:
+                        # Do not report a successful append with a stale visual
+                        # manifest. Restore the metadata that was authoritative
+                        # before this update and let the caller retry explicitly.
+                        if previous_meta is None:
+                            meta_path.unlink(missing_ok=True)
+                        else:
+                            meta_path.write_bytes(previous_meta)
+                        raise
+                    self._clear_pending_policy(kb_name)
                 if outcome.complete and (
                     publish_binding := kwargs.get("publish_embedding_binding")
                 ):

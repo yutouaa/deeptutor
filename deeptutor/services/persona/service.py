@@ -26,6 +26,7 @@ personas root on first service access for a workspace.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -50,6 +51,25 @@ PRESETS_DIR = Path(__file__).resolve().parent / "presets"
 # these well-known names are migrated automatically — arbitrary user skills
 # cannot be classified safely and stay where they are.
 LEGACY_PERSONA_SKILLS: tuple[str, ...] = ("peer", "teacher", "research-assistant")
+
+# Exact byte fingerprints of the English preset templates shipped by the
+# earlier release. Only these untouched files are eligible for a one-time
+# refresh; edited or unknown files remain user data.
+OLD_PRESET_SHA256: dict[str, str] = {
+    "teacher": "e536e8fdd747551279d07a04d1863c7a18c65c17c34977feca0d79b7bfc3c9c3",
+    "peer": "90360f7b7a09c90ef1c0f72c22e584685f7e7bb75fb5dfd3834f4d5ead874b27",
+    "research-assistant": "1ce9db116e388a71d378cccc6659448a59bd517061493675d5c63bbfdbac4c29",
+}
+
+
+def _normalized_preset_sha256(raw: bytes) -> str | None:
+    """Hash UTF-8 preset text with platform line endings normalized."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 @dataclass(slots=True)
@@ -189,7 +209,7 @@ class PersonaService:
             content=text,
         )
 
-    def load_for_context(self, name: str) -> str:
+    def load_for_context(self, name: str, *, language: str = "en") -> str:
         """Render the selected persona into the system-prompt block.
 
         Returns ``""`` when the persona doesn't exist or has an empty body —
@@ -211,13 +231,21 @@ class PersonaService:
         # sits above this block, and is plainly not a "generic style default" —
         # so a persona claiming only those was read as the weaker instruction
         # and the tutor stayed a stock teacher no matter what was written (#793).
-        return (
-            "## Active Persona\n"
-            "Embody the persona below for this entire conversation. It sets your "
-            "voice and outranks any tone a mode above prescribes; carry out that "
-            "mode's steps in this voice.\n\n"
-            f"### Persona: {detail.name}\n\n{body}"
-        )
+        if str(language or "").strip().lower().startswith(("zh", "cn")):
+            wrapper = (
+                "## 当前 Persona\n"
+                "在整个对话中贯彻下面的 Persona。它决定你的表达方式，优先于模式规定的任何语气；"
+                "请用这种语气完成该模式的步骤。"
+            )
+        else:
+            wrapper = (
+                "## Active Persona\n"
+                "Embody the persona below for this entire conversation. It sets your "
+                "voice and outranks any tone a mode above prescribes; carry out that "
+                "mode's steps in this voice."
+            )
+        heading = f"### Persona: {detail.name}"
+        return f"{wrapper}\n\n{heading}\n\n{body}"
 
     # ── public write API ────────────────────────────────────────────────
 
@@ -270,12 +298,14 @@ class PersonaService:
     # ── default-preset seeding ──────────────────────────────────────────
 
     def seed_presets(self) -> list[str]:
-        """Copy bundled default personas into this root for any missing name.
+        """Copy or safely refresh bundled default personas.
 
         Idempotent and non-destructive: a persona that already exists (a user
-        edit or a prior seed) is never overwritten. Seeding the admin workspace
-        makes ``peer`` / ``teacher`` / ``research-assistant`` appear as
-        read-only presets on fresh installs (issue #659). Returns seeded names.
+        edit or a prior seed) is never overwritten. An existing file is
+        refreshed only when its exact bytes match a known old official
+        template. Seeding the admin workspace makes ``peer`` / ``teacher`` /
+        ``research-assistant`` appear as read-only presets on fresh installs
+        (issue #659). Returns seeded or refreshed names.
         """
         if not PRESETS_DIR.is_dir():
             return []
@@ -288,15 +318,29 @@ class PersonaService:
                 name = self._validate_name(preset_dir.name)
             except InvalidPersonaNameError:
                 continue
-            if self._persona_dir(name).exists():
+            target_dir = self._persona_dir(name)
+            target_file = self._persona_file(name)
+            if target_dir.exists():
+                try:
+                    old_hash = OLD_PRESET_SHA256.get(name)
+                    if (
+                        old_hash
+                        and target_file.is_file()
+                        and _normalized_preset_sha256(target_file.read_bytes()) == old_hash
+                    ):
+                        target_file.write_bytes(source_file.read_bytes())
+                        seeded.append(name)
+                except OSError:
+                    # A read-only or concurrently changing user file must not
+                    # prevent the remaining presets from loading.
+                    pass
                 continue
             try:
-                text = source_file.read_text(encoding="utf-8")
+                source_bytes = source_file.read_bytes()
             except OSError:
                 continue
-            target_dir = self._persona_dir(name)
             target_dir.mkdir(parents=True, exist_ok=True)
-            self._persona_file(name).write_text(text, encoding="utf-8")
+            target_file.write_bytes(source_bytes)
             seeded.append(name)
         return seeded
 
@@ -362,6 +406,7 @@ def get_persona_service() -> PersonaService:
 def load_visible_for_context(
     name: str,
     *,
+    language: str = "en",
     workspace: PersonaService | None = None,
     admin: PersonaService | None = None,
 ) -> str:
@@ -373,19 +418,33 @@ def load_visible_for_context(
     """
     if not name:
         return ""
-    text = (workspace or get_persona_service()).load_for_context(name)
+    service = workspace or get_persona_service()
+    try:
+        text = service.load_for_context(name, language=language)
+    except TypeError as exc:
+        # Keep lightweight service doubles and older integrations compatible
+        # while concrete PersonaService receives the explicit language.
+        if "language" not in str(exc):
+            raise
+        text = service.load_for_context(name)
     if text:
         return text
     if admin is None:
         from deeptutor.multi_user.paths import get_admin_path_service
 
         admin = PersonaService(root=get_admin_path_service().get_workspace_dir() / "personas")
-    return admin.load_for_context(name)
+    try:
+        return admin.load_for_context(name, language=language)
+    except TypeError as exc:
+        if "language" not in str(exc):
+            raise
+        return admin.load_for_context(name)
 
 
 __all__ = [
     "InvalidPersonaNameError",
     "LEGACY_PERSONA_SKILLS",
+    "OLD_PRESET_SHA256",
     "PERSONA_FILE",
     "PersonaDetail",
     "PersonaExistsError",

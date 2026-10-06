@@ -201,6 +201,13 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
     temp_bundle.mkdir()
     try:
         asset_files = _asset_files(parsed.asset_dir)
+        # Collect and freeze visual provenance together with the parser bundle.
+        # This keeps registration independent from VLM availability and avoids
+        # reading a mutable parser cache after indexing has started.
+        from deeptutor.services.rag.visual_assets import collect_visual_assets, source_key_for
+
+        visual_candidates = collect_visual_assets(parsed, source, working_dir.parent)
+        candidate_by_path = {candidate.path.resolve(): candidate for candidate in visual_candidates}
         source_digest = _sha256(source.resolve(strict=True))
         staged_digest = _copy_regular(source, staged_source)
         if source_digest != staged_digest:
@@ -233,12 +240,22 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
             raise IngressError(f"Parsed document is empty: {canonical_name}")
 
         asset_records: list[dict[str, Any]] = []
+        visual_asset_records: list[dict[str, Any]] = []
         for asset, relative in asset_files:
             target = temp_bundle / "assets" / relative
             digest = _copy_regular(asset, target, allowed_root=Path(parsed.asset_dir))
             asset_records.append(
                 {"path": target.relative_to(temp_bundle).as_posix(), "sha256": digest}
             )
+            candidate = candidate_by_path.get(asset.resolve())
+            if candidate is not None:
+                visual_asset_records.append(
+                    {
+                        "path": target.relative_to(temp_bundle).as_posix(),
+                        "sha256": digest,
+                        "record": candidate.record,
+                    }
+                )
 
         kinds = {
             str(block.get("type") or block.get("label") or "").lower()
@@ -263,6 +280,7 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
         manifest = {
             "parser_bridge_schema": PARSER_BRIDGE_SCHEMA,
             "canonical_filename": canonical_name,
+            "source_path": source_key_for(working_dir.parent, source),
             "parser": {
                 "engine": parsed.engine,
                 "source_hash": parsed.source_hash,
@@ -279,6 +297,7 @@ def freeze_document(working_dir: Path, source: Path, parsed: ParsedDocument) -> 
                 else None
             ),
             "assets": asset_records,
+            "visual_assets": visual_asset_records,
             "process_options": process_options,
             "chunk_options": chunk_options,
             "block_policy": decision.ledger if decision is not None else None,
@@ -329,16 +348,54 @@ def load_verified_bundle(working_dir: Path, canonical_name: str) -> tuple[dict[s
     if not isinstance(assets, list):
         raise IngressError(f"Malformed assets record in {manifest_path}")
     records.extend(("asset", record) for record in assets if isinstance(record, dict))
-    if len(records) != 1 + int(manifest.get("blocks") is not None) + len(assets):
+    visual_assets = manifest.get("visual_assets", [])
+    if not isinstance(visual_assets, list):
+        raise IngressError(f"Malformed visual_assets record in {manifest_path}")
+    for record in visual_assets:
+        if not isinstance(record, dict) or not isinstance(record.get("record"), dict):
+            raise IngressError(f"Malformed visual asset entry in {manifest_path}")
+        records.append(("visual_asset", record))
+    if len(records) != 1 + int(manifest.get("blocks") is not None) + len(assets) + len(visual_assets):
         raise IngressError(f"Malformed asset entry in {manifest_path}")
     for label, record in records:
         rel = Path(str(record.get("path") or ""))
         if rel.is_absolute() or ".." in rel.parts:
             raise IngressError(f"Unsafe {label} path in {manifest_path}")
         path = _contained_regular_file(bundle, bundle / rel, label=label)
-        if _sha256(path) != record.get("sha256"):
+        digest = _sha256(path)
+        if digest != record.get("sha256"):
             raise IngressError(f"Digest mismatch for {label}: {path}")
+        if label == "visual_asset":
+            visual = record.get("record")
+            if not isinstance(visual, dict) or visual.get("image_sha256") != digest:
+                raise IngressError(f"Visual asset digest mismatch for {path}")
     return manifest, bundle
+
+
+def visual_asset_candidates(
+    working_dir: Path, canonical_names: set[str] | None = None
+) -> tuple[list[Any], set[str]]:
+    """Load frozen visual candidates without touching parser caches or host paths."""
+    from deeptutor.services.rag.visual_assets import VisualAssetCandidate
+
+    candidates: list[VisualAssetCandidate] = []
+    source_paths: set[str] = set()
+    for bundle in sorted(bundles_root(working_dir).glob("*.bundle")):
+        name = bundle.name.removesuffix(".bundle")
+        if canonical_names is not None and name not in canonical_names:
+            continue
+        manifest, verified = load_verified_bundle(working_dir, name)
+        source_path = manifest.get("source_path")
+        if isinstance(source_path, str) and source_path:
+            source_paths.add(source_path)
+        for entry in manifest.get("visual_assets", []):
+            record = entry["record"]
+            path = verified / entry["path"]
+            candidates.append(VisualAssetCandidate(path=path, record=record))
+            source = record.get("source_path")
+            if isinstance(source, str) and source:
+                source_paths.add(source)
+    return candidates, source_paths
 
 
 def remove_unaccepted(staged: StagedDocument) -> None:
@@ -361,4 +418,5 @@ __all__ = [
     "load_verified_bundle",
     "pending_root",
     "remove_unaccepted",
+    "visual_asset_candidates",
 ]

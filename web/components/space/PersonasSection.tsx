@@ -95,7 +95,7 @@ export default function PersonasSection() {
       name: "",
       description: "",
       content:
-        "# My Persona\n\nDescribe the tone, attitude, and communication style the assistant should adopt.\n",
+        "# 我的 Persona\n\n描述助手应采用的语气、态度和沟通方式。\n",
       saving: false,
       error: null,
     });
