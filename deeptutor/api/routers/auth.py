@@ -48,7 +48,7 @@ from deeptutor.multi_user.device_credentials import (
     list_device_credentials,
     revoke_device_credential,
 )
-from deeptutor.multi_user.identity import get_user_by_id
+from deeptutor.multi_user.identity import MultipleAdminsError, get_user_by_id
 from deeptutor.multi_user.learning_access import learning_policy_for_user
 from deeptutor.multi_user.models import AccountPreset
 from deeptutor.multi_user.paths import local_admin_user
@@ -1803,8 +1803,13 @@ def _delete_admin_user(username: str, current: TokenPayload | None) -> tuple[int
 
     # Capture the id before the record disappears so the avatar file can go too.
     info = get_user_info(username)
+    if info and str(info.get("role") or "user") == "admin":
+        return 400, "You cannot delete the administrator account"
 
-    removed = delete_user(username)
+    try:
+        removed = delete_user(username)
+    except ValueError as exc:
+        return 400, str(exc)
     if not removed:
         return 404, "User not found"
 
@@ -1871,7 +1876,12 @@ async def update_user_role(
             detail="You cannot change your own role",
         )
 
-    updated = set_role(username, body.role)
+    try:
+        updated = set_role(username, body.role)
+    except MultipleAdminsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 

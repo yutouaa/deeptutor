@@ -25,11 +25,19 @@ function LoginPageContent() {
   );
 
   const registered = searchParams.get("registered") === "1";
+  const firstAdmin = searchParams.get("first_admin") === "1";
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  function readableLoginError(message: string | undefined) {
+    const value = (message ?? "").toLowerCase();
+    if (value.includes("reach") || value.includes("network") || value.includes("connect")) return t("Network error. Check your connection and try again.");
+    if (value.includes("invalid") || value.includes("credential") || value.includes("password") || value.includes("not found") || value.includes("unauthorized") || value === "401") return t("Login failed");
+    return message ?? t("Login failed");
+  }
 
   useEffect(() => {
     // If already authenticated, skip login
@@ -55,13 +63,13 @@ function LoginPageContent() {
     if (result.ok) {
       router.replace(resolvedNext());
     } else {
-      setError(result.error ?? t("Login failed"));
+      setError(readableLoginError(result.error));
       setLoading(false);
     }
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="w-full max-w-[480px]">
       {/* Logo / Title */}
       <div className="text-center mb-8">
         <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
@@ -75,7 +83,7 @@ function LoginPageContent() {
       {/* Registered success notice */}
       {registered && (
         <div className="mb-4 rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-600 dark:text-green-400">
-          {t("Account created! Sign in to continue.")}
+          {firstAdmin ? t("First administrator created successfully. Sign in to continue.") : t("Account created! Sign in to continue.")}
         </div>
       )}
 
@@ -174,7 +182,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="w-full max-w-sm text-center text-sm text-[var(--muted-foreground)]">
+        <div className="w-full max-w-[480px] text-center text-sm text-[var(--muted-foreground)]">
           {t("Loading sign in...")}
         </div>
       }

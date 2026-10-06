@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
-from deeptutor.multi_user.models import AccountPreset, Role
+from deeptutor.multi_user.models import AccountPreset, Role, normalize_role
 from deeptutor.services.config import load_auth_settings, load_integrations_settings
 
 logger = logging.getLogger(__name__)
@@ -116,7 +116,7 @@ def _make_user_record(
     return {
         "id": new_user_id(),
         "hash": hashed,
-        "role": role,
+        "role": normalize_role(role),
         "created_at": created_at or datetime.now(timezone.utc).isoformat(),
         "disabled": False,
         "avatar": "",
@@ -273,7 +273,7 @@ def create_token(
 
     payload = {
         "sub": username,
-        "role": role,
+        "role": normalize_role(role),
         "uid": user_id,
         "dcid": device_credential_id,
         "dcs": device_session_nonce,
@@ -304,7 +304,7 @@ def decode_token(token: str) -> TokenPayload | None:
             return None
         return TokenPayload(
             username=payload["username"],
-            role=payload.get("role", "user"),
+            role=normalize_role(str(payload.get("role", "user"))),
             user_id=str(payload.get("id") or payload.get("uid") or payload.get("user_id") or ""),
         )
 
@@ -336,7 +336,7 @@ def decode_token(token: str) -> TokenPayload | None:
                 return None
         return TokenPayload(
             username=username,
-            role=payload.get("role", "user"),
+            role=normalize_role(str(payload.get("role", "user"))),
             user_id=user_id,
             device_credential_id=device_credential_id,
             device_session_nonce=device_session_nonce,
@@ -377,7 +377,9 @@ def authenticate_pb(username: str, password: str) -> tuple[TokenPayload, str] | 
         # Admins authenticated via PocketBase admin panel use a separate endpoint.
         role = getattr(record, "role", "user") or "user"
         user_id = str(getattr(record, "id", "") or "")
-        return TokenPayload(username=str(username), role=str(role), user_id=user_id), token
+        return TokenPayload(
+            username=str(username), role=normalize_role(str(role)), user_id=user_id
+        ), token
     except Exception as exc:
         logger.warning(f"PocketBase authentication failed: {exc}")
         return None
@@ -438,7 +440,7 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
     if not verify_password(password, hashed):
         return None
 
-    role = record.get("role", "user") if isinstance(record, dict) else "user"
+    role = normalize_role(str(record.get("role", "user"))) if isinstance(record, dict) else "user"
     user_id = str(record.get("id") or "") if isinstance(record, dict) else ""
     return TokenPayload(username=username, role=role, user_id=user_id)
 
@@ -456,7 +458,7 @@ def authenticate_device(pairing_code: str, pin: str) -> TokenPayload | None:
     _view, username, role, user_id, session_nonce = session
     return TokenPayload(
         username=username,
-        role=role,
+        role=normalize_role(role),
         user_id=user_id,
         device_credential_id=str(_view["id"]),
         device_session_nonce=session_nonce,

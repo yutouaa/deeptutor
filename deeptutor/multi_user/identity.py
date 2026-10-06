@@ -34,6 +34,10 @@ logger = logging.getLogger(__name__)
 # (e.g. PocketBase), which is documented in the multi-user README.
 _USERS_WRITE_LOCK = threading.Lock()
 
+
+class MultipleAdminsError(ValueError):
+    """Raised when persisted data violates the single-admin invariant."""
+
 AUTH_DIR = SYSTEM_ROOT / "auth"
 USERS_FILE = AUTH_DIR / "users.json"
 SECRET_FILE = AUTH_DIR / "auth_secret"
@@ -103,18 +107,36 @@ def _write_users(users: dict[str, dict[str, Any]]) -> None:
     atomic_write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
 
 
+def _canonicalize_users(users: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], bool]:
+    """Normalize persisted records and reject ambiguous admin migrations."""
+    canonical: dict[str, dict[str, Any]] = {}
+    changed = False
+    for index, (username, value) in enumerate(users.items()):
+        default_role: Role = "admin" if index == 0 else "user"
+        raw_role = str(value.get("role") or default_role) if isinstance(value, dict) else default_role
+        record = _canonical_record(str(username), value, default_role=default_role)
+        if record is None:
+            changed = True
+            continue
+        # Only an explicit admin survives role normalization. A legacy or
+        # malformed value is demoted to the ordinary user role.
+        record["role"] = normalize_role(raw_role)
+        canonical[str(username)] = record
+        changed = changed or record != value
+    admins = [username for username, record in canonical.items() if record.get("role") == "admin"]
+    if len(admins) > 1:
+        raise MultipleAdminsError(
+            "User store contains multiple administrator accounts; clean it before continuing: "
+            + ", ".join(admins)
+        )
+    return canonical, changed
+
+
 def _migrate_legacy_users() -> dict[str, dict[str, Any]] | None:
     if USERS_FILE.exists() or not LEGACY_USERS_FILE.exists():
         return None
     legacy = _read_json(LEGACY_USERS_FILE)
-    users: dict[str, dict[str, Any]] = {}
-    for username, value in legacy.items():
-        role: Role = "admin" if not users else "user"
-        if isinstance(value, dict):
-            role = normalize_role(str(value.get("role") or ""), role)  # type: ignore[assignment]
-        record = _canonical_record(username, value, default_role=role)
-        if record is not None:
-            users[str(username)] = record
+    users, _ = _canonicalize_users(legacy)
     if users:
         _write_users(users)
         logger.info("Migrated auth users from %s to %s", LEGACY_USERS_FILE, USERS_FILE)
@@ -188,18 +210,7 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     if users is None:
         users = {}
 
-    canonical: dict[str, dict[str, Any]] = {}
-    changed = False
-    for index, (username, value) in enumerate(users.items()):
-        role: Role = "admin" if index == 0 else "user"
-        if isinstance(value, dict):
-            role = normalize_role(str(value.get("role") or ""), role)  # type: ignore[assignment]
-        record = _canonical_record(str(username), value, default_role=role)
-        if record is None:
-            changed = True
-            continue
-        canonical[str(username)] = record
-        changed = changed or record != value
+    canonical, changed = _canonicalize_users(users)
 
     if USERS_FILE.exists() and changed:
         _write_users(canonical)
@@ -213,6 +224,10 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     # arguments, so the bootstrap hash is never persisted into ``users.json``
     # where a rotation of ``auth.json`` could no longer supersede it.
     if env_username and env_password_hash and env_username not in canonical:
+        if any(record.get("role") == "admin" for record in canonical.values()):
+            raise MultipleAdminsError(
+                "Configured bootstrap administrator conflicts with the stored administrator."
+            )
         merged = {env_username: _env_admin_record(env_password_hash)}
         merged.update(canonical)
         return merged
@@ -234,14 +249,32 @@ def save_user(
         # to disk below, and the bootstrap admin must stay an in-memory overlay.
         users = load_users()
         env_username, _ = _env_bootstrap_admin()
+        if env_username and env_username != username and any(
+            normalize_role(str(item.get("role") or "user")) == "admin"
+            for item in users.values()
+        ):
+            raise MultipleAdminsError(
+                "Configured bootstrap administrator conflicts with the stored administrator."
+            )
         # A configured bootstrap admin counts as an existing account, so the
         # first account an operator creates from /admin/users is not silently
         # promoted — that endpoint documents role="user" (#849). Re-saving the
         # bootstrap admin's own username adopts it into the store instead, and
         # must keep the admin role.
         account_exists = bool(users) or (bool(env_username) and env_username != username)
-        effective_role: Role = role if account_exists else "admin"
         existing = users.get(username) or {}
+        existing_role = normalize_role(str(existing.get("role") or "user"))
+        requested_role = normalize_role(str(role))
+        if username == env_username:
+            effective_role = "admin"
+        elif existing_role == "admin":
+            effective_role = "admin"
+        elif not account_exists:
+            effective_role = "admin"
+        elif requested_role == "admin":
+            raise MultipleAdminsError("Only one administrator account is allowed")
+        else:
+            effective_role = "user"
         effective_preset = str(existing.get("preset") or preset or "standard")
         if effective_preset not in {"standard", "learner", "custom"}:
             effective_preset = preset
@@ -372,6 +405,8 @@ def delete_user(username: str) -> bool:
         record = users.get(username)
         if record is None:
             return False
+        if normalize_role(str(record.get("role") or "user")) == "admin":
+            raise ValueError("The administrator account cannot be deleted")
         user_id = str(record.get("id") or "")
         users.pop(username, None)
         _write_users(users)
@@ -463,11 +498,21 @@ def set_role(username: str, role: Role) -> bool:
         raise ValueError(f"role must be one of {sorted(VALID_ROLES)}")
     if not USERS_FILE.exists():
         return False
-    users = load_users()
-    if username not in users:
-        return False
-    users[username]["role"] = role
-    _write_users(users)
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        record = users.get(username)
+        if record is None:
+            return False
+        current_role = normalize_role(str(record.get("role") or "user"))
+        if current_role == "admin" and role != "admin":
+            raise ValueError("The administrator account cannot be demoted")
+        if role == "admin" and any(
+            name != username and normalize_role(str(item.get("role") or "user")) == "admin"
+            for name, item in users.items()
+        ):
+            raise MultipleAdminsError("Only one administrator account is allowed")
+        users[username]["role"] = role
+        _write_users(users)
     return True
 
 

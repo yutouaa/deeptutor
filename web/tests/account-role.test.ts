@@ -5,19 +5,15 @@ import test from "node:test";
 
 import { accountRoleLabelKey } from "../lib/account-role";
 
-test("all account roles retain distinct display labels", () => {
+test("public account roles expose only administrator and student user", () => {
   assert.equal(accountRoleLabelKey("admin"), "Admin");
-  assert.equal(accountRoleLabelKey("teacher"), "Teacher");
-  assert.equal(accountRoleLabelKey("student"), "Student");
-  assert.equal(accountRoleLabelKey("user"), "User");
+  assert.equal(accountRoleLabelKey("user"), "Student user");
 
   for (const language of ["en", "zh", "de", "fr", "uk", "pl"]) {
     const labels = JSON.parse(
       readFileSync(path.resolve(process.cwd(), `locales/${language}/app.json`), "utf8"),
     ) as Record<string, string>;
-    for (const role of ["Teacher", "Student"]) {
-      assert.ok(labels[role], `${language} is missing ${role}`);
-      assert.notEqual(labels[role], labels.User, `${language} displays ${role} as User`);
-    }
+    assert.ok(labels["Student user"], `${language} is missing Student user`);
+    assert.ok(labels.Admin, `${language} is missing Admin`);
   }
 });

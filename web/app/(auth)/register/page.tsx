@@ -18,6 +18,13 @@ export default function RegisterPage() {
   const [isFirst, setIsFirst] = useState(false);
   const [checkingFirst, setCheckingFirst] = useState(true);
 
+  function readableRegistrationError(message: string | undefined) {
+    const value = (message ?? "").toLowerCase();
+    if (value.includes("already") || value.includes("exist") || value.includes("duplicate")) return t("Account already exists");
+    if (value.includes("reach") || value.includes("network") || value.includes("connect")) return t("Network error. Check your connection and try again.");
+    return message ?? t("Registration failed");
+  }
+
   useEffect(() => {
     // Redirect if already logged in
     fetchAuthStatus().then((status) => {
@@ -44,15 +51,15 @@ export default function RegisterPage() {
     const result = await register(username, password);
 
     if (result.ok) {
-      router.replace("/login?registered=1");
+      router.replace(`/login?registered=1${result.is_first_user ? "&first_admin=1" : ""}`);
     } else {
-      setError(result.error ?? t("Registration failed"));
+      setError(readableRegistrationError(result.error));
       setLoading(false);
     }
   }
 
   return (
-    <div className="w-full max-w-sm">
+    <div className="w-full max-w-[480px]">
       {/* Logo / Title */}
       <div className="text-center mb-8">
         <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
@@ -70,6 +77,12 @@ export default function RegisterPage() {
           {t(
             "You will be granted admin privileges and can manage other users from the admin dashboard.",
           )}
+        </div>
+      )}
+
+      {!checkingFirst && !isFirst && (
+        <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
+          {t("Existing users: contact the administrator to create a student account.")}
         </div>
       )}
 

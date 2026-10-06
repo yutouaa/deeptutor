@@ -9,7 +9,6 @@ import {
   deleteUsers,
   listUsers,
   deleteUser,
-  setUserRole,
   createUser,
   importUsers,
   type UserRecord,
@@ -23,12 +22,8 @@ import { GuardianRelationshipsEditor } from "@/features/multi-user/components/Gu
 import { UserAvatar } from "@/components/UserAvatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { filterUsersByQuery } from "@/lib/admin-users";
-import { accountRoleLabelKey } from "@/lib/account-role";
 import {
   Search,
-  Shield,
-  ShieldCheck,
-  ShieldOff,
   Trash2,
   RefreshCw,
   ArrowLeft,
@@ -70,7 +65,7 @@ export default function AdminUsersPage() {
   const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
   const [batchDeleteBusy, setBatchDeleteBusy] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<{
-    kind: "delete" | "promote" | "demote";
+    kind: "delete";
     user: UserRecord;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -174,19 +169,6 @@ export default function AdminUsersPage() {
       if (kind === "delete") {
         await deleteUser(user.username);
         setUsers((prev) => prev.filter((u) => u.username !== user.username));
-      } else {
-        const newRole = kind === "promote" ? "admin" : "user";
-        await setUserRole(user.username, newRole);
-        setUsers((prev) =>
-          prev.map((u) =>
-            u.username === user.username ? { ...u, role: newRole } : u,
-          ),
-        );
-        if (newRole === "admin") {
-          setExpandedUserId((current) =>
-            current === user.id ? null : current,
-          );
-        }
       }
       setConfirmTarget(null);
     } catch (e) {
@@ -196,7 +178,7 @@ export default function AdminUsersPage() {
           ? e.message
           : confirmTarget.kind === "delete"
             ? t("Failed to delete user")
-            : t("Failed to update role"),
+            : t("Failed to delete user"),
       );
     } finally {
       setConfirmBusy(false);
@@ -285,7 +267,7 @@ export default function AdminUsersPage() {
   }, [users, selectedUsernames]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredUsers = filterUsersByQuery(users, query);
+  const filteredUsers = filterUsersByQuery(users.filter((user) => user.role !== "admin"), query);
   const selectableFilteredUsers = filteredUsers.filter(
     (user) => user.username !== currentUser,
   );
@@ -506,7 +488,8 @@ export default function AdminUsersPage() {
                     />
                   </th>
                   <th className="px-5 py-3 font-medium">{t("Username")}</th>
-                  <th className="px-5 py-3 font-medium">{t("Role")}</th>
+                  <th className="px-5 py-3 font-medium">{t("Status")}</th>
+                  <th className="px-5 py-3 font-medium">{t("Authorization summary")}</th>
                   <th className="px-5 py-3 font-medium">{t("Joined")}</th>
                   <th className="px-5 py-3 font-medium text-right">
                     {t("Actions")}
@@ -516,8 +499,7 @@ export default function AdminUsersPage() {
               <tbody className="divide-y divide-[var(--border)]">
                 {filteredUsers.map((user) => {
                   const isSelf = user.username === currentUser;
-                  const isAdmin = user.role === "admin";
-                  const canManageAssignments = !isAdmin && Boolean(user.id);
+                  const canManageAssignments = Boolean(user.id);
                   return (
                     <Fragment key={user.username}>
                       <tr className="group hover:bg-[var(--background)]/50 transition-colors">
@@ -553,29 +535,18 @@ export default function AdminUsersPage() {
                           </div>
                         </td>
                         <td className="px-5 py-3">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium
-                            ${
-                              isAdmin
-                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                : "bg-[var(--muted)]/50 text-[var(--muted-foreground)]"
-                            }`}
-                          >
-                            {isAdmin && (
-                              <ShieldCheck size={11} strokeWidth={2} />
-                            )}
-                            {t(accountRoleLabelKey(user.role))}
+                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${user.disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)]" : "bg-[var(--accent)] text-[var(--foreground)]"}`}>
+                            {user.disabled ? t("Disabled") : t("Active")}
                           </span>
-                          {!isAdmin && user.preset && (
+                        </td>
+                        <td className="px-5 py-3">
+                          <span className="inline-flex rounded-full bg-[var(--muted)]/50 px-2.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
+                            {user.book_permission ? t("Configured") : t("Not configured")}
+                          </span>
+                          {user.preset && (
                             <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
                               {t("Preset: {{preset}}", {
-                                preset: t(
-                                  user.preset === "learner"
-                                    ? "Learner"
-                                    : user.preset === "custom"
-                                      ? "Custom"
-                                      : "Standard",
-                                ),
+                                preset: t(user.preset === "learner" ? "Learner" : user.preset === "custom" ? "Custom" : "Standard"),
                               })}
                             </span>
                           )}
@@ -602,39 +573,6 @@ export default function AdminUsersPage() {
                                 </button>
                               </Tooltip>
                             )}
-                            <Tooltip label={
-                                isSelf
-                                  ? t("Cannot change your own role")
-                                  : user.role === "admin"
-                                    ? t("Demote to user")
-                                    : t("Promote to admin")
-                              } side="top">
-                              <button
-                                onClick={() =>
-                                  setConfirmTarget({
-                                    kind: isAdmin ? "demote" : "promote",
-                                    user,
-                                  })
-                                }
-                                disabled={isSelf}
-                                aria-label={
-                                  isSelf
-                                    ? t("Cannot change your own role")
-                                    : user.role === "admin"
-                                      ? t("Demote to user")
-                                      : t("Promote to admin")
-                                }
-                                className="rounded-lg p-1.5 text-[var(--muted-foreground)]
-                                         hover:bg-[var(--background)] hover:text-[var(--foreground)]
-                                         disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                              >
-                                {user.role === "admin" ? (
-                                  <ShieldOff size={15} />
-                                ) : (
-                                  <Shield size={15} />
-                                )}
-                              </button>
-                            </Tooltip>
                             <Tooltip label={
                                 isSelf
                                   ? t("Cannot delete your own account")
@@ -666,7 +604,7 @@ export default function AdminUsersPage() {
                       </tr>
                       {canManageAssignments && expandedUserId === user.id && (
                         <tr>
-                          <td colSpan={5} className="p-0">
+                          <td colSpan={6} className="p-0">
                             <GrantEditor
                               key={user.id}
                               userId={user.id}
@@ -706,24 +644,18 @@ export default function AdminUsersPage() {
         title={
           confirmTarget?.kind === "delete"
             ? t("Delete user")
-            : confirmTarget?.kind === "promote"
-              ? t("Promote to admin")
-              : t("Demote to user")
+            : t("Delete student")
         }
         tone={confirmTarget?.kind === "delete" ? "danger" : "default"}
         confirmLabel={
           confirmTarget?.kind === "delete"
             ? t("Delete user")
-            : confirmTarget?.kind === "promote"
-              ? t("Promote")
-              : t("Demote")
+            : t("Delete")
         }
         busyLabel={
           confirmTarget?.kind === "delete"
             ? t("Deleting…")
-            : confirmTarget?.kind === "promote"
-              ? t("Promoting…")
-              : t("Demoting…")
+            : t("Deleting…")
         }
         busy={confirmBusy}
         onConfirm={handleConfirmAction}
@@ -744,25 +676,12 @@ export default function AdminUsersPage() {
                   {confirmTarget.user.username}
                 </p>
                 <p className="text-xs text-[var(--muted-foreground)]">
-                  {t("{{role}} · joined {{date}}", {
-                    role: t(accountRoleLabelKey(confirmTarget.user.role)),
-                    date: formatDate(confirmTarget.user.created_at, lang),
-                  })}
+                  {t("Student user")}{" · "}{t("Joined {{date}}", { date: formatDate(confirmTarget.user.created_at, lang) })}
                 </p>
               </div>
             </div>
             <p className="mt-3">
-              {confirmTarget.kind === "delete"
-                ? t(
-                    "This permanently removes the account and its assignments. This cannot be undone.",
-                  )
-                : confirmTarget.kind === "promote"
-                  ? t(
-                      "Admins can manage users and assignments, and work in the shared main workspace.",
-                    )
-                  : t(
-                      "They will lose access to the admin area and switch to their own assigned workspace.",
-                    )}
+              {t("This permanently removes the student account and its assignments. This cannot be undone.")}
             </p>
           </>
         )}

@@ -6,23 +6,26 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-Role = Literal["admin", "teacher", "student", "user"]
+Role = Literal["admin", "user"]
 AccountPreset = Literal["standard", "learner", "custom"]
 ScopeKind = Literal["admin", "user"]
 
 #: The single source of truth for valid role values. Every role-bearing
 #: store/validator must accept exactly this set; authorization itself stays
 #: least-privilege — only "admin" elevates.
-VALID_ROLES: frozenset[str] = frozenset({"admin", "teacher", "student", "user"})
+VALID_ROLES: frozenset[str] = frozenset({"admin", "user"})
 
 
 def normalize_role(value: str, default: str = "user") -> str:
-    """Return ``value`` when it is a legal role, else ``default``.
+    """Normalize public account roles to the two supported values.
 
-    Least-privilege degrade: an unknown or corrupted role never keeps or
-    gains privileges — it falls back to the given default (usually "user").
+    Historical labels (``teacher``, ``student`` and other legacy values) are
+    deliberately treated as ordinary users. Only an explicit ``admin`` value
+    retains elevated access; corrupted input never gains privileges.
     """
-    return value if value in VALID_ROLES else default
+    if value == "admin":
+        return "admin"
+    return "user"
 
 
 @dataclass(frozen=True, slots=True)

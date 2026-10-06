@@ -52,13 +52,12 @@ def test_first_created_account_is_not_promoted_when_env_admin_exists(env_admin):
     assert record["role"] == "user"
 
 
-def test_admin_can_still_create_an_explicit_admin_when_env_admin_exists(env_admin):
-    """The gate must not clamp an explicitly requested admin role."""
-    from deeptutor.multi_user.identity import save_user
+def test_admin_cannot_create_a_second_admin_when_env_admin_exists(env_admin):
+    """The configured bootstrap account is the sole administrator."""
+    from deeptutor.multi_user.identity import MultipleAdminsError, save_user
 
-    record = save_user("deputy", "$2b$12$placeholder", role="admin")
-
-    assert record["role"] == "admin"
+    with pytest.raises(MultipleAdminsError):
+        save_user("deputy", "$2b$12$placeholder", role="admin")
 
 
 # ---------------------------------------------------------------------------

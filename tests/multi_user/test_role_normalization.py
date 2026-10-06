@@ -22,10 +22,10 @@ from deeptutor.multi_user.models import VALID_ROLES, normalize_role
 
 
 def test_valid_roles_contains_exactly_the_documented_roles():
-    assert VALID_ROLES == frozenset({"admin", "teacher", "student", "user"})
+    assert VALID_ROLES == frozenset({"admin", "user"})
 
 
-@pytest.mark.parametrize("legal", ["admin", "teacher", "student", "user"])
+@pytest.mark.parametrize("legal", ["admin", "user"])
 def test_normalize_role_passes_legal_roles_through(legal):
     assert normalize_role(legal) == legal
 
@@ -36,7 +36,7 @@ def test_normalize_role_degrades_unknown_values_to_user(bogus):
 
 
 def test_normalize_role_honors_custom_default():
-    assert normalize_role("nope", default="admin") == "admin"
+    assert normalize_role("nope", default="admin") == "user"
     assert normalize_role("admin", default="admin") == "admin"
 
 
@@ -64,18 +64,6 @@ def test_set_role_rejects_unknown_roles(mu_isolated_root):
     with pytest.raises(ValueError):
         set_role("alice", "superadmin")
     assert load_users() == {}
-
-
-@pytest.mark.parametrize("role", ["teacher", "student"])
-def test_set_role_accepts_new_roles_and_round_trips(seed_user, role):
-    from deeptutor.multi_user.identity import load_users
-    from deeptutor.services.auth import set_role
-
-    seed_user("carol", "password1234")
-    assert set_role("carol", role) is True
-    # Round-trip through the canonicalization path: the new values persist.
-    roles = {username: record["role"] for username, record in load_users().items()}
-    assert roles["carol"] == role
 
 
 def test_corrupted_stored_role_degrades_to_user_on_load(mu_isolated_root):
@@ -114,11 +102,10 @@ def test_token_payload_degrades_unknown_roles_to_user():
 
 
 @pytest.mark.parametrize("role", ["teacher", "student"])
-def test_new_roles_do_not_elevate(role):
-    # Only "admin" elevates: the new roles carry strictly user-level
-    # capabilities until a deployment explicitly grants more.
+def test_legacy_roles_degrade_to_user(role):
+    # Historical account labels are ordinary users in the public contract.
     current = user_from_token_payload(SimpleNamespace(user_id="u_n", username="n", role=role))
-    assert current.role == role
+    assert current.role == "user"
     assert current.is_admin is False
 
 
@@ -127,8 +114,6 @@ def test_new_roles_do_not_elevate(role):
 
 def test_set_role_request_accepts_legal_roles():
     assert SetRoleRequest(role="admin").role == "admin"
-    assert SetRoleRequest(role="teacher").role == "teacher"
-    assert SetRoleRequest(role="student").role == "student"
     assert SetRoleRequest(role="user").role == "user"
 
 
