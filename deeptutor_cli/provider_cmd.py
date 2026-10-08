@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import webbrowser
 
+import httpx
 import typer
 
 from deeptutor.services.codex_auth import CodexAuthError, get_codex_oauth_service
@@ -20,7 +21,7 @@ def register(app: typer.Typer) -> None:
             ...,
             help=(
                 "Provider: openai-codex (OAuth login) | github-copilot "
-                "(validate existing Copilot auth) | codebuddy (validate CodeBuddy SDK auth)"
+                "(GitHub device login) | codebuddy (validate CodeBuddy SDK auth)"
             ),
         ),
     ) -> None:
@@ -81,30 +82,36 @@ async def _login_openai_codex() -> None:
 
 
 async def _login_github_copilot() -> None:
-    """Validate an existing GitHub Copilot auth session via a lightweight request."""
+    """Authenticate with GitHub device flow and validate Copilot access."""
     try:
-        from openai import AsyncOpenAI
+        from deeptutor.services.github_copilot_auth import (
+            list_github_copilot_models,
+            login_github_copilot,
+        )
+        from deeptutor.services.llm.provider_core.github_copilot_provider import (
+            validate_github_copilot_model,
+        )
     except ImportError:
         typer.echo(
-            "openai is not installed. Install CLI deps from a local checkout: "
+            "GitHub Copilot login dependencies are not installed. Install CLI deps: "
             "python -m pip install -e ./packaging/deeptutor-cli"
         )
         raise typer.Exit(code=1)
     try:
-        client = AsyncOpenAI(
-            api_key="copilot",
-            base_url="https://api.githubcopilot.com",
-            max_retries=0,
-        )
-        await client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": "ping"}],
-            max_tokens=1,
-        )
-    except Exception as exc:
-        typer.echo(f"GitHub Copilot auth validation failed: {exc}")
+        token = await login_github_copilot(print_fn=typer.echo)
+        typer.echo(t("cli.copilot_saved"))
+        models = await list_github_copilot_models()
+        if not models:
+            raise RuntimeError(t("cli.copilot_no_models"))
+        await validate_github_copilot_model(models[0])
+    except (httpx.HTTPError, OSError, RuntimeError, ValueError, KeyError) as exc:
+        typer.echo(t("cli.copilot_login_failed", "GitHub Copilot login failed: {error}", error=exc))
         raise typer.Exit(code=1) from exc
-    typer.echo(t("cli.copilot_auth_ok"))
+    account = getattr(token, "account_id", None) or t("cli.current_account")
+    typer.echo(
+        t("cli.copilot_login_ok", "GitHub Copilot login succeeded for {account}.", account=account)
+    )
+    typer.echo(t("cli.copilot_model_validated", "Validated model access: {model}", model=models[0]))
 
 
 async def _login_codebuddy() -> None:

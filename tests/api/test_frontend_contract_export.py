@@ -56,6 +56,17 @@ def test_openapi_operation_ids_are_unique_for_type_generation() -> None:
     assert len(operation_ids) == len(set(operation_ids))
 
 
+def test_openapi_roles_match_the_identity_contract() -> None:
+    from deeptutor.multi_user.models import VALID_ROLES
+
+    schemas = json.loads(render_contracts()["openapi.json"])["components"]["schemas"]
+    for name in ("SetRoleRequest", "UserInfo"):
+        assert set(schemas[name]["properties"]["role"]["enum"]) == VALID_ROLES
+    assert set(schemas["AuthStatusResponse"]["properties"]["role"]["enum"]) == (
+        VALID_ROLES | {None}
+    )
+
+
 def test_exported_runtime_contract_contains_no_secret_defaults() -> None:
     rendered = render_contracts()
     combined = "\n".join(rendered.values()).lower()

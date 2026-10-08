@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from deeptutor.capabilities.course_study.capability import summarize_course_state
-from deeptutor.capabilities.watching.capability import WatchingCapability
+from deeptutor.capabilities.reading.capability import ReadingCapability
 from deeptutor.core.context import UnifiedContext
 from deeptutor.services.prompt.language import localized_prompt
 
@@ -15,17 +15,18 @@ def test_localized_prompt_selects_chinese_without_touching_inserted_values() -> 
     ) == "Topic: Linear Algebra"
 
 
-def test_watching_empty_mode_block_is_localized() -> None:
+def test_reading_empty_mode_block_is_localized() -> None:
     context = UnifiedContext(
         session_id="s",
         user_message="open a video",
         language="zh",
-        metadata={"immersive_watching_mode": True},
+        metadata={"immersive_reading_mode": True},
     )
-    block = WatchingCapability().system_block(context, language="zh", prompts={})
+    block = ReadingCapability().system_block(context, language="zh", prompts={})
     assert block is not None
-    assert "已选择沉浸式观看" in block.content
-    assert "YouTube URL" in block.content
+    assert block.name == "immersive_reading"
+    assert "沉浸式阅读" in block.content
+    assert "没有任何文档可读" in block.content
 
 
 def test_course_summary_localizes_labels_and_preserves_course_identity() -> None:

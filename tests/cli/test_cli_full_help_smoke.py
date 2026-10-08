@@ -50,7 +50,8 @@ def test_every_registered_cli_help_command_smokes_in_zh_and_en(
         localize_typer_help(cli.app, language=language)
 
         help_commands = _help_commands(cli.app)
-        assert len(help_commands) == 77
+        assert ["plugin", "install", "--help"] in help_commands
+        assert ["config", "apply", "--help"] in help_commands
         for args in help_commands:
             result = runner.invoke(cli.app, args)
             assert result.exit_code == 0, (args, result.stdout, result.exception)

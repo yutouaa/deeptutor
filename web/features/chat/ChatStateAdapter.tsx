@@ -90,7 +90,6 @@ import {
   normalizeReadingMaterialRevision,
   readingTurnFields,
 } from "@/lib/reading-turn-state";
-import { watchingTurnFields } from "@/lib/watching-turn-state";
 import {
   decideIdleTurnRecovery,
   resolveLoadedRunStatus,
@@ -180,7 +179,6 @@ export interface ChatState {
   activeCapability: string | null;
   /** Stable product surface; per-turn capability selection is orthogonal. */
   workspaceMode: WorkspaceMode | null;
-  timedMediaId: string | null;
   knowledgeBases: string[];
   llmSelection: LLMSelection | null;
   /** Persistent mastery state associated with this conversation. */
@@ -227,7 +225,6 @@ export interface ChatState {
 export interface SessionConfiguration {
   capability?: string | null;
   workspaceMode?: WorkspaceMode | null;
-  timedMediaId?: string | null;
   knowledgeBases?: string[];
   masteryPathId?: string | null;
   masterySessionMode?: string | null;
@@ -305,7 +302,7 @@ export interface MessageRequestSnapshot {
   readingSelection?: ReadingSelectionSnapshot;
   /** Complete wire context captured at first send for deterministic retry. */
   readingTurnFields?: ReturnType<typeof readingTurnFields>;
-  watchingTurnFields?: ReturnType<typeof watchingTurnFields>;
+  watchingTurnFields?: { timed_media_id?: string; timed_media_viewport?: { time_seconds: number } };
   /** `capability` ran for this turn only (see SendMessageOptions.capability). */
   capabilityOnce?: boolean;
 }
@@ -369,7 +366,6 @@ interface SessionSnapshot {
   tools?: string[];
   capability?: string | null;
   workspaceMode?: WorkspaceMode | null;
-  timedMediaId?: string | null;
   knowledgeBases?: string[];
   llmSelection?: LLMSelection | null;
   masteryPathId?: string | null;
@@ -490,7 +486,6 @@ function createSessionEntry(
     enabledTools: [],
     activeCapability: null,
     workspaceMode: null,
-    timedMediaId: null,
     knowledgeBases: [],
     llmSelection: null,
     masteryPathId: null,
@@ -586,10 +581,6 @@ function applySessionConfiguration(
       configuration.capability !== undefined
         ? configuration.capability
         : session.activeCapability,
-    timedMediaId:
-      configuration.timedMediaId !== undefined
-        ? configuration.timedMediaId
-        : session.timedMediaId,
     workspaceMode:
       configuration.workspaceMode !== undefined
         ? configuration.workspaceMode
@@ -1171,10 +1162,6 @@ function reducer(state: ProviderState, action: Action): ProviderState {
               action.capability !== undefined
                 ? action.capability
                 : existing.activeCapability,
-            timedMediaId:
-              action.timedMediaId !== undefined
-                ? action.timedMediaId
-                : existing.timedMediaId,
             workspaceMode:
               action.workspaceMode !== undefined
                 ? action.workspaceMode
@@ -1821,6 +1808,12 @@ export function ChatStateAdapterProvider({
     Map<string, { storageKey: string; sourceStorageKey?: string; submissionId: string; visibleSubmissionIds: string[] }>
   >(new Map());
   const resolvingResendRef = useRef<Set<string>>(new Set());
+  // Parked (``waiting_input``) turns already resubscribed to on load, keyed
+  // ``<sessionKey>:<turnId>``. A parked turn keeps the conversation's lease
+  // while it waits, and its ask_user card exists only in the live event
+  // stream (no assistant row is persisted until the turn settles), so opening
+  // the conversation must replay that stream or the card is unreachable.
+  const resumedParkedTurnsRef = useRef<Set<string>>(new Set());
   const traceCacheRef = useRef<TraceCache>(new TraceCache());
   const traceRequestsRef = useRef<Map<string, AbortController>>(new Map());
   // Forward-declared so ``handleRunnerEvent`` (created above
@@ -2515,18 +2508,10 @@ export function ChatStateAdapterProvider({
         // promoted to a workspace mode, that value means the default Chat
         // action rather than a hidden legacy entry in the action picker.
         capability:
-          session.preferences?.capability === loadedWorkspaceMode &&
-          loadedWorkspaceMode !== "immersive_watching"
+          session.preferences?.capability === loadedWorkspaceMode
             ? null
             : session.preferences?.capability || null,
         workspaceMode: loadedWorkspaceMode,
-        timedMediaId:
-          session.preferences?.timed_media_id ||
-          [...messages]
-            .reverse()
-            .find((message) => message.requestSnapshot?.timedMediaId)
-            ?.requestSnapshot?.timedMediaId ||
-          null,
         knowledgeBases: Array.isArray(session.preferences?.knowledge_bases)
           ? session.preferences.knowledge_bases
           : [],
@@ -2563,7 +2548,8 @@ export function ChatStateAdapterProvider({
           session.preferences?.selected_branches,
         ),
       });
-      if (loadedStatus === "running" && (activeTurn?.turn_id || activeTurn?.id)) {
+      const activeTurnId = activeTurn?.turn_id || activeTurn?.id || "";
+      if (activeTurnId && loadedStatus === "running") {
         // Reached on a revalidate too, when the turn is live on the server but
         // not in this tab (started in another tab, or our socket dropped) —
         // that is exactly the case that still needs a subscribe. A turn we
@@ -2571,9 +2557,29 @@ export function ChatStateAdapterProvider({
         // socket for a turn that will never speak again.
         sendThroughRunner(key, {
           type: "subscribe_turn",
-          turn_id: activeTurn.turn_id || activeTurn.id,
+          turn_id: activeTurnId,
           after_seq: 0,
         });
+      } else if (activeTurnId && String(session.status || "") === "waiting_input") {
+        // A parked turn still owns the conversation's lease, and its ask_user
+        // card only lives in the live event stream: nothing about the pause is
+        // persisted as a message until the turn settles. Without a
+        // resubscribe, a reload loses the card while the turn keeps waiting —
+        // the user can neither answer nor send, and only a backend restart
+        // recovers the conversation. Send through the client's durable queue
+        // rather than ``sendThroughRunner``: its retry gate drops a command
+        // for a session that is not streaming, and a parked turn is exactly
+        // that. Once per turn per tab is enough; the reducer de-duplicates a
+        // replayed stream anyway.
+        const resumeKey = `${key}:${activeTurnId}`;
+        if (!resumedParkedTurnsRef.current.has(resumeKey)) {
+          resumedParkedTurnsRef.current.add(resumeKey);
+          ensureRunner(key).client.send({
+            type: "subscribe_turn",
+            turn_id: activeTurnId,
+            after_seq: 0,
+          });
+        }
       }
       return messages;
     },
@@ -2828,16 +2834,9 @@ export function ChatStateAdapterProvider({
         effectiveReadingTurnFields.reading_material_id;
       const effectiveReadingMaterialRevision =
         effectiveReadingTurnFields.reading_material_revision;
-      const liveWatchingFields = exactReplay ? {} : watchingTurnFields(effectiveCapability);
-      const effectiveWatchingTurnFields = exactReplay
-        ? (replaySnapshot?.watchingTurnFields ?? (replaySnapshot?.timedMediaId
-          ? { timed_media_id: replaySnapshot.timedMediaId }
-          : {}))
-        : replaySnapshot?.timedMediaId
-        ? { timed_media_id: replaySnapshot.timedMediaId }
-        : liveWatchingFields;
-      const effectiveTimedMediaId =
-        effectiveWatchingTurnFields.timed_media_id;
+      const effectiveTimedMediaId = replaySnapshot?.timedMediaId;
+      const effectiveWatchingTurnFields = replaySnapshot?.watchingTurnFields ??
+        (effectiveTimedMediaId ? { timed_media_id: effectiveTimedMediaId } : {});
       const requestSnapshot: MessageRequestSnapshot = replaySnapshot ?? {
         resourceSelection: {skills:[...effectiveResources.skills],mcp:[...effectiveResources.mcp]},
         content,
@@ -2934,7 +2933,7 @@ export function ChatStateAdapterProvider({
         options?.displayUserMessage !== false &&
         !options?.masteryAnswer &&
         !options?.masterySkip &&
-        content.trim() !== "";
+        (content.trim() !== "" || Boolean(effectiveAttachments?.length));
       const submissionId = options?.retrySubmissionId ??
         (trackNewSubmission ? randomUuid() : undefined);
       const persistSubmission = Boolean(submissionId) &&
@@ -3070,9 +3069,8 @@ export function ChatStateAdapterProvider({
         readingMaterialRevision:
           effectiveReadingTurnFields.reading_material_revision ?? null,
         readingViewport: effectiveReadingTurnFields.reading_viewport ?? null,
-        timedMediaId: effectiveWatchingTurnFields.timed_media_id ?? null,
-        timedMediaViewport:
-          effectiveWatchingTurnFields.timed_media_viewport ?? null,
+        timedMediaId: effectiveTimedMediaId ?? null,
+        timedMediaViewport: null,
         // Always sent (possibly ""): an explicit key is the backend's signal
         // to persist the value into session.preferences — "" clears back to
         // Default. Omitting the key would make the backend fall back to the
@@ -3352,7 +3350,6 @@ export function ChatStateAdapterProvider({
       enabledTools: current.enabledTools,
       activeCapability: current.activeCapability,
       workspaceMode: current.workspaceMode,
-      timedMediaId: current.timedMediaId,
       knowledgeBases: current.knowledgeBases,
       llmSelection: current.llmSelection,
       masteryPathId: current.masteryPathId,
