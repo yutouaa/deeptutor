@@ -5558,5 +5558,6 @@
   "No student users yet": "Brak uczniów",
   "You may have unsaved authorization changes.": "Możliwe, że masz niezapisane zmiany uprawnień.",
   "Authorization summary": "Authorization summary",
-  "Admin navigation": "Nawigacja administratora"
+  "Admin navigation": "Nawigacja administratora",
+  "an LLM model": "model LLM"
 }

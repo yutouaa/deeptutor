@@ -36,7 +36,7 @@ test("users page wires CSV import and multi-select deletion", () => {
   assert.match(usersPage, /type="checkbox"/);
   assert.match(usersPage, /disabled=\{isSelf\}/);
   assert.match(usersPage, /setShowBatchDeleteConfirm\(true\)/);
-  assert.match(usersPage, /colSpan=\{5\}/);
+  assert.match(usersPage, /colSpan=\{6\}/);
 });
 
 test("batch import cannot provision administrators", () => {
