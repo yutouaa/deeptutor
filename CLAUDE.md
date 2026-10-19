@@ -28,6 +28,8 @@ pre-commit run --all-files
 - CI 在跑测试前会生成 `data/user/settings/main.yaml`，并把 `tests/fixtures/ci_model_catalog.json` 复制为 `data/user/settings/model_catalog.json`；干净检出的仓库可能需要同样的准备。
 - 本机（Windows）系统 Python 没装 pytest，可用 `.venv-06\Scripts\python.exe -m pytest`（该环境没有 ruff）。pytest 默认的 `%TEMP%` basetemp 会报 `PermissionError`，需要加 `--basetemp=<目录> -p no:cacheprovider`。**basetemp 必须是短路径**（如 `C:/dt/x`）：路径过深会触发 Windows MAX_PATH，出现 `WinError 206` / `FileNotFoundError`，看起来像大面积测试失败（实测能把 400 多个失败降到 100 多个）。
 - 本机基线不是全绿：缺 Slack/Telegram SDK（partners 测试收集失败）、`pywin32`（MinerU 进程生命周期测试）、部分 Windows 多进程 SQLite 用例本身不稳定，合计约 110 个失败。判断改动是否引入回归时，在同一环境下对比改动前后的失败集合，不要看绝对数；`pytest-xdist` 在这里会内部崩溃，不要用 `-n`，需要并行时按目录手动分片。
+- `tests/services/test_subagent_backends.py::test_native_partner_consult_stop_and_parent_cancellation` 在功能分支上会无限挂起（合并官方 v1.6.15 之前就如此，疑与计费身份有关，尚未排查）。整目录跑 `tests/services` 时用 `--deselect` 排除它，否则整个分片卡死。
+- 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍，并可能让上面那类挂起用例更难定位。
 - `scripts/check_architecture.py` 目前在 HEAD 上就是失败的：`deeptutor/core/tool_protocol.py` 导入了 `deeptutor.i18n`，而 `core` 不允许这样做。这与未提交的改动无关。
 
 ### 前端（`web/`）
@@ -38,6 +40,8 @@ npm run check          # check:fast + build + 路由体积预算检查（CI 实�
 npx vitest run tests/foo.spec.tsx                 # 单个 vitest 用例文件
 ```
 
+- 本机全量跑 vitest 要加 `--maxWorkers=4`（`npx vitest run --maxWorkers=4`）：默认并发下每次都有 10 多个无关用例因超时随机失败，且每次不同；限制后 869 个全部通过。判断失败是否真实：单独重跑该文件，单独能过就是并发超时。
+- 全新检出的 worktree 里 `npm run contracts:check` 会误报“过期”，因为 Windows 检出把生成文件换成了 CRLF；以 `npm run contracts:generate` 后 `git diff --ignore-space-at-eol` 为空为准。
 - 两套测试运行器并存。`tests/*.spec.ts(x)` 走 vitest（jsdom）；`tests/*.test.ts` 先用 `tsc -p tsconfig.node-tests.json` 编译到 `dist/node-tests/`，再用 `node:test` 运行，`npm run test:node` 会跑全部。单个文件：先编译，再执行 `node -r ./scripts/register-node-test-aliases.cjs --test dist/node-tests/tests/foo.test.js`。
 - **接口契约以后端为准。** 修改 pydantic 契约（`deeptutor/api/contracts/`）后，先运行 `python scripts/export_frontend_contracts.py`，再在 `web/` 下运行 `npm run contracts:generate`。不要手改 `web/contracts/schema/` 和 `web/contracts/generated/`，CI 会检查漂移。
 - 界面文案在 `web/locales/{de,en,fr,pl,uk,zh}`，`npm run i18n:check` 校验各语言对齐。后端提示词按语言放在 `deeptutor/capabilities/prompts/{en,zh}` 的 YAML 中；`tests/i18n/` 负责守住后端消息与内部提示词。
