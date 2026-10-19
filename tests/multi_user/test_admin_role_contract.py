@@ -64,3 +64,59 @@ def test_multiple_persisted_admins_block_loading(mu_isolated_root):
 
     with pytest.raises(MultipleAdminsError, match="multiple administrator"):
         identity.load_users()
+
+
+def test_bootstrap_admin_blocks_student_promotion_without_writing(mu_isolated_root, monkeypatch):
+    from deeptutor.multi_user import identity
+    from deeptutor.services import auth as auth_service
+
+    monkeypatch.setattr(auth_service, "AUTH_USERNAME", "operator")
+    monkeypatch.setattr(auth_service, "AUTH_PASSWORD_HASH", "bootstrap-fixture-hash")
+    identity.save_user("student", "student-fixture-hash", role="user")
+    before = identity.USERS_FILE.read_bytes()
+    writes = []
+    original_write = identity._write_users
+
+    def record_write(users):
+        writes.append(users)
+        original_write(users)
+
+    monkeypatch.setattr(identity, "_write_users", record_write)
+    with pytest.raises(identity.MultipleAdminsError, match="Only one administrator"):
+        identity.set_role("student", "admin")
+
+    assert writes == []
+    assert identity.USERS_FILE.read_bytes() == before
+    assert json.loads(before)["student"]["role"] == "user"
+    users = identity.load_users("operator", "bootstrap-fixture-hash")
+    assert users["operator"]["role"] == "admin"
+    assert users["operator"]["hash"] == "bootstrap-fixture-hash"
+    assert "operator" not in json.loads(identity.USERS_FILE.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("username,password_hash", [("", ""), ("operator", ""), ("", "hash")])
+def test_role_promotion_requires_complete_bootstrap_credentials(
+    mu_isolated_root, monkeypatch, username, password_hash,
+):
+    from deeptutor.multi_user import identity
+    from deeptutor.services import auth as auth_service
+
+    monkeypatch.setattr(auth_service, "AUTH_USERNAME", username)
+    monkeypatch.setattr(auth_service, "AUTH_PASSWORD_HASH", password_hash)
+    identity.USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    identity._write_users({"student": identity._canonical_record("student", "stored-hash")})
+    assert identity.set_role("student", "admin") is True
+    assert identity.load_users()["student"]["role"] == "admin"
+
+
+def test_bootstrap_same_name_keeps_the_stored_account_hash(mu_isolated_root, monkeypatch):
+    from deeptutor.multi_user import identity
+    from deeptutor.services import auth as auth_service
+
+    monkeypatch.setattr(auth_service, "AUTH_USERNAME", "operator")
+    monkeypatch.setattr(auth_service, "AUTH_PASSWORD_HASH", "bootstrap-fixture-hash")
+    identity.save_user("operator", "stored-fixture-hash", role="admin")
+    assert identity.set_role("operator", "admin") is True
+    users = identity.load_users("operator", "bootstrap-fixture-hash")
+    assert users["operator"]["hash"] == "stored-fixture-hash"
+    assert json.loads(identity.USERS_FILE.read_text(encoding="utf-8"))["operator"]["hash"] == "stored-fixture-hash"

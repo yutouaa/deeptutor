@@ -33,12 +33,25 @@ def _shared_store(partner_id: str = "ada") -> PartnerSessionStore:
 
 
 def _msg(content: str = "hello", channel: str = "telegram") -> InboundMessage:
-    return InboundMessage(channel=channel, sender_id="42", chat_id="42", content=content)
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    return InboundMessage(channel=channel, sender_id="42", chat_id="42", content=content,
+                          actor=get_current_user_or_none())
 
 
 def _muted_progress_config() -> PartnerConfig:
     """A partner whose telegram channel carries no live progress messages."""
     return PartnerConfig(name="Ada", channels={"telegram": {"sendProgress": False}})
+
+
+def _included_student_model(monkeypatch):
+    from deeptutor.multi_user import model_access
+
+    selection = {"profile_id": "test", "model_id": "included"}
+    monkeypatch.setattr(model_access, "redacted_model_access", lambda _uid: {
+        "llm": [{**selection, "available": True}],
+    })
+    return selection
 
 
 class TestTurnExecution:
@@ -229,6 +242,7 @@ class TestTurnExecution:
         fake_orchestrator.script = finish("noted")
         runner = _runner(partners_root)
         group = InboundMessage(
+            actor=_msg().actor,
             channel="feishu",
             sender_id="ou_student",
             chat_id="oc_math_group",
@@ -251,6 +265,7 @@ class TestTurnExecution:
         fake_orchestrator.script = finish("noted")
         runner = _runner(partners_root)
         direct = InboundMessage(
+            actor=_msg().actor,
             channel="feishu",
             sender_id="ou_parent",
             chat_id="ou_parent",
@@ -621,6 +636,7 @@ class TestOutboundThreadRouting:
         fake_orchestrator.script = finish("reply text")
         runner = _runner(partners_root)
         msg = InboundMessage(
+            actor=_msg().actor,
             channel="telegram",
             sender_id="42",
             chat_id="42",
@@ -638,6 +654,7 @@ class TestOutboundThreadRouting:
         fake_orchestrator.script = narration_round("c1", "exploring…") + finish("done")
         runner = _runner(partners_root)
         msg = InboundMessage(
+            actor=_msg().actor,
             channel="telegram",
             sender_id="42",
             chat_id="42",
@@ -663,6 +680,7 @@ class TestOutboundThreadRouting:
         ]
         runner = _runner(partners_root)
         msg = InboundMessage(
+            actor=_msg().actor,
             channel="telegram",
             sender_id="42",
             chat_id="42",
@@ -683,6 +701,7 @@ class TestOutboundThreadRouting:
         fake_orchestrator.script = narration_round("c1", "streamed text") + finish("done")
         runner = _runner(partners_root)
         msg = InboundMessage(
+            actor=_msg().actor,
             channel="telegram",
             sender_id="42",
             chat_id="42",
@@ -712,6 +731,7 @@ class TestOutboundThreadRouting:
         fake_orchestrator.script = narration_round("intro", "Checking") + finish("Answer")
         runner = _runner(partners_root)
         msg = InboundMessage(
+            actor=_msg().actor,
             channel="feishu",
             sender_id="ou_user",
             chat_id="oc_group",
@@ -762,6 +782,7 @@ class TestContextAssembly:
 
         await runner.process_message(
             InboundMessage(
+                actor=_msg().actor,
                 channel="telegram",
                 sender_id="42",
                 chat_id="42",
@@ -971,7 +992,7 @@ class TestBuiltinToolsAndMemory:
 
     @pytest.mark.asyncio
     async def test_authenticated_users_get_isolated_session_history(
-        self, partners_root, fake_orchestrator
+        self, partners_root, fake_orchestrator, monkeypatch
     ):
         from deeptutor.multi_user.models import CurrentUser
         from deeptutor.multi_user.paths import scope_for_user
@@ -980,7 +1001,7 @@ class TestBuiltinToolsAndMemory:
         alice = CurrentUser("u_alice", "alice", "user", scope_for_user("u_alice", is_admin=False))
         bob = CurrentUser("u_bob", "bob", "user", scope_for_user("u_bob", is_admin=False))
         fake_orchestrator.script = finish("ok")
-        runner = _runner(partners_root)
+        runner = _runner(partners_root, PartnerConfig(name="Ada", llm_selection=_included_student_model(monkeypatch)))
 
         first = _msg("alice one")
         first.actor = alice
@@ -1190,7 +1211,7 @@ class TestLiveTurn:
                     {"partner_id": "bob", "name": "Bob"},
                 ],
                 public_context="Bob: earlier answer",
-                actor=None,
+                actor=_msg().actor,
                 on_event=on_event,
             )
         finally:
@@ -1320,7 +1341,8 @@ class TestLiveTurn:
         mgr = PartnerManager()
         mgr.save_config("ada", PartnerConfig(name="Ada"), auto_start=True)
         await mgr.start_partner("ada")
-        set_web_continuity("ada", "account-a", enabled=True, session_key="web-current")
+        account_id = _msg().actor.id
+        set_web_continuity("ada", account_id, enabled=True, session_key="web-current")
         seen: list[str] = []
 
         async def reply(_partner_id, content, **_kwargs):
@@ -1331,12 +1353,12 @@ class TestLiveTurn:
         try:
             with pytest.raises(PartnerStaleSessionError) as stale:
                 mgr.start_web_turn(
-                    "ada", "web-old", "question from stale browser", account_id="account-a"
+                    "ada", "web-old", "question from stale browser", account_id=account_id
                 )
             assert stale.value.active_session_key == "web-current"
             assert seen == []
             turn = mgr.start_web_turn(
-                "ada", "web-current", "question on current thread", account_id="account-a"
+                "ada", "web-current", "question on current thread", account_id=account_id
             )
             await asyncio.wait_for(turn.task, timeout=1)
             assert seen == ["question on current thread"]
@@ -1345,7 +1367,7 @@ class TestLiveTurn:
 
     @pytest.mark.asyncio
     async def test_manager_captures_authenticated_actor_for_private_history(
-        self, partners_root, fake_orchestrator
+        self, partners_root, fake_orchestrator, monkeypatch
     ):
         from deeptutor.multi_user.models import CurrentUser
         from deeptutor.multi_user.paths import scope_for_user, user_context
@@ -1354,7 +1376,7 @@ class TestLiveTurn:
 
         fake_orchestrator.script = finish("private reply")
         mgr = PartnerManager()
-        mgr.save_config("ada", PartnerConfig(name="Ada"), auto_start=True)
+        mgr.save_config("ada", PartnerConfig(name="Ada", llm_selection=_included_student_model(monkeypatch)), auto_start=True)
         await mgr.start_partner("ada")
         actor = CurrentUser("u_alice", "alice", "user", scope_for_user("u_alice", is_admin=False))
         try:
@@ -1446,3 +1468,242 @@ class TestPartnerCommands:
 
         assert "Started a new conversation" in reply
         assert len(fake_orchestrator.seen_contexts) == 1
+
+@pytest.mark.asyncio
+async def test_channel_redelivery_is_durable_and_conflicting_body_never_runs_twice(
+    partners_root, fake_orchestrator,
+):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    runner = _runner(partners_root)
+    fake_orchestrator.script = finish("once")
+    message = _msg("question")
+    message.metadata["message_id"] = "transport-id"
+    assert await runner.process_message(message) == "once"
+    assert await _runner(partners_root).process_message(message) == "once"
+    message.content = "changed"
+    with pytest.raises(PlanAccessError) as error:
+        await runner.process_message(message)
+    assert error.value.code == "operation_conflict"
+    assert len(fake_orchestrator.seen_contexts) == 1
+    assert len(_shared_store().messages("telegram:42")) == 2
+
+
+@pytest.mark.asyncio
+async def test_inherited_student_payer_survives_partner_scope_without_new_execution(
+    partners_root, fake_orchestrator, monkeypatch,
+):
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user, user_context
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+    from deeptutor.services.plans.store import get_plan_store
+
+    selection = _included_student_model(monkeypatch)
+    actor = CurrentUser("u_billing", "billing", "user", scope_for_user("u_billing", is_admin=False))
+    identity = BillingIdentity(actor.id, "trusted-parent", "trusted-fence", "cron")
+    ledger = get_plan_store()
+    ledger.begin_execution(identity, {"trusted": "job"})
+    fake_orchestrator.script = finish("paid by student")
+    message = InboundMessage(channel="web", sender_id="cron", chat_id="job", content="question",
+                             metadata={"account_id": "local-admin", "is_admin": True})
+    with user_context(actor), billing_scope(identity):
+        assert await _runner(partners_root, PartnerConfig(name="Ada", llm_selection=selection)).process_message(message)
+    assert fake_orchestrator.seen_contexts[0].metadata["billing_identity"] == identity.to_dict()
+    assert ledger.settlement(identity.operation_id, actor.id)["state"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_backup_outside_student_plan_rejected_before_partner_workspace(
+    partners_root, fake_orchestrator, monkeypatch,
+):
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user
+    from deeptutor.services.plans.access import PlanAccessError
+
+    selection = _included_student_model(monkeypatch)
+    runner = _runner(partners_root, PartnerConfig(name="Ada", llm_selection=selection,
+        backup_llm_selection={"profile_id": "test", "model_id": "not-in-plan"}))
+    message = _msg()
+    message.actor = CurrentUser("u_billing", "billing", "user", scope_for_user("u_billing", is_admin=False))
+    with pytest.raises(PlanAccessError) as error:
+        await runner.process_message(message)
+    assert error.value.code == "model_forbidden"
+    assert fake_orchestrator.seen_contexts == []
+    assert not (partners_root / "ada" / "workspace").exists()
+
+
+@pytest.mark.asyncio
+async def test_web_execution_replays_after_manager_restart_and_before_run_cancel_is_terminal(
+    partners_root, fake_orchestrator,
+):
+    from deeptutor.services.partners.manager import PartnerManager
+    from deeptutor.services.plans.store import get_plan_store
+
+    fake_orchestrator.script = finish("once")
+    manager = PartnerManager()
+    manager.save_config("ada", PartnerConfig(name="Ada"), auto_start=True)
+    await manager.start_partner("ada")
+    try:
+        live = manager.start_web_turn("ada", "web-repeat", "question", operation_id="web-stable")
+        await live.task
+        manager.get_partner("ada").live_turns.clear()
+        replay = manager.start_web_turn("ada", "web-repeat", "question", operation_id="web-stable")
+        assert replay.done and replay.task is None
+        assert replay.terminal[0]["content"] == "once"
+        assert len(fake_orchestrator.seen_contexts) == 1
+        cancelled = manager.start_web_turn("ada", "web-cancel", "question", operation_id="web-cancel")
+        cancelled.task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled.task
+        await asyncio.sleep(0)
+        assert get_plan_store().settlement("web-cancel", _msg().actor.id)["state"] == "cancelled"
+        assert cancelled.terminal == [{"type": "stopped", "operation_id": "web-cancel"}]
+    finally:
+        await manager.stop_partner("ada")
+
+
+@pytest.mark.asyncio
+async def test_web_operation_replay_cannot_return_another_accounts_live_turn(
+    partners_root, fake_orchestrator, monkeypatch,
+):
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user, user_context
+    from deeptutor.services.partners.manager import PartnerManager
+    from deeptutor.services.plans.access import PlanAccessError
+
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_reply(_instance, _context):
+        entered.set()
+        await release.wait()
+        for frame in finish("private answer"):
+            yield frame
+
+    monkeypatch.setattr(fake_orchestrator, "handle", hold_reply)
+    manager = PartnerManager()
+    manager.save_config("ada", PartnerConfig(name="Ada"))
+    await manager.start_partner("ada")
+    try:
+        live = manager.start_web_turn("ada", "web-shared", "question", operation_id="owner-operation")
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        other = CurrentUser("other-admin", "other", "admin", scope_for_user("other-admin", is_admin=True))
+        with user_context(other):
+            with pytest.raises(PlanAccessError) as error:
+                manager.start_web_turn("ada", "web-shared", "question", operation_id="owner-operation")
+            assert manager.subscribe_web_turn("ada", "web-shared") is None
+            assert manager.stop_web_turn("ada", "web-shared") is False
+        assert error.value.code == "operation_forbidden"
+        assert not live.task.done() and not live.task.cancelling()
+        assert manager.subscribe_web_turn("ada", "web-shared") is live
+        release.set()
+        await live.task
+    finally:
+        await manager.stop_partner("ada")
+
+
+@pytest.mark.asyncio
+async def test_native_partner_child_execution_restores_real_student_from_synthetic_scope(
+    partners_root, fake_orchestrator, monkeypatch,
+):
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user, user_context
+    from deeptutor.services.partners.manager import PartnerManager
+    from deeptutor.services.partners.scope import partner_user
+    from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope
+    from deeptutor.services.plans.store import get_plan_store
+    from deeptutor.services.subagent.partner import PartnerBackend
+
+    selection = _included_student_model(monkeypatch)
+    actor = CurrentUser("u_nested", "nested", "user", scope_for_user("u_nested", is_admin=False))
+    monkeypatch.setattr("deeptutor.services.partners.interaction.actor_for_account",
+                        lambda uid: actor if uid == actor.id else None)
+    checked_actors = []
+    monkeypatch.setattr("deeptutor.multi_user.partner_access.assert_partner_allowed",
+                        lambda _pid: checked_actors.append(get_current_user_or_none().id))
+    manager = PartnerManager()
+    manager.save_config("ada", PartnerConfig(name="Ada", llm_selection=selection))
+    monkeypatch.setattr("deeptutor.services.partners.get_partner_manager", lambda: manager)
+    await manager.start_partner("ada")
+    identity = BillingIdentity(actor.id, "native-parent", "native-parent-fence", "chat")
+    ledger = get_plan_store()
+    ledger.begin_execution(identity, {"trusted": "parent"})
+    fake_orchestrator.script = finish("nested answer")
+
+    async def on_event(_event):
+        pass
+
+    try:
+        with user_context(partner_user("outer")), billing_scope(identity):
+            result = await PartnerBackend().consult("question", on_event=on_event, partner_id="ada")
+        assert result.success and result.final_text == "nested answer"
+        assert checked_actors == [actor.id]
+        child = fake_orchestrator.seen_contexts[0].metadata["billing_identity"]
+        assert child["account_id"] == actor.id
+        assert child["is_admin"] is False
+        assert child["parent_operation_id"] == identity.operation_id
+        assert child["operation_id"] != identity.operation_id
+        assert ledger.settlement(child["operation_id"], actor.id)["state"] == "settled"
+        assert ledger.settlement(identity.operation_id, actor.id)["state"] == "running"
+        missing = BillingIdentity("missing-owner", "missing-op", "missing-fence", "chat")
+        with user_context(partner_user("outer")), billing_scope(missing):
+            with pytest.raises(PlanAccessError, match="payer is missing"):
+                await PartnerBackend().consult("again", on_event=on_event, partner_id="ada")
+        assert len(fake_orchestrator.seen_contexts) == 1
+    finally:
+        await manager.stop_partner("ada")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("web_entry", [False, True])
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_failed_sdk_partial_text_remains_unknown_without_backup_or_completed_reply(
+    partners_root, fake_orchestrator, monkeypatch, web_entry, streamed,
+):
+    from deeptutor.services.partners.manager import PartnerManager
+    from deeptutor.services.plans.store import get_plan_store
+
+    failure = RuntimeError("provider request failed")
+    failure.partial_text = "SDK 已取得未完成正文"
+    calls = []
+
+    async def fail_after_text(_instance, context):
+        calls.append(context)
+        if streamed:
+            yield event(StreamEventType.CONTENT, content=failure.partial_text)
+        raise failure
+
+    monkeypatch.setattr(fake_orchestrator, "handle", fail_after_text)
+    config = PartnerConfig(name="Ada", backup_llm_selection={"profile_id": "backup", "model_id": "model"})
+    operation_id = "partial-operation"
+    manager = None
+    if web_entry:
+        manager = PartnerManager()
+        manager.save_config("ada", config)
+        await manager.start_partner("ada")
+    try:
+        if web_entry:
+            live = manager.start_web_turn("ada", "partial-web", "question", operation_id=operation_id)
+            await live.task
+            assert live.terminal[0]["type"] == "error"
+            assert live.terminal[0]["content"] == str(failure)
+            assert all(frame["operation_id"] == operation_id for frame in live.terminal)
+        else:
+            with pytest.raises(RuntimeError) as error:
+                await _runner(partners_root, config).process_message(_msg("question"),
+                    options=PartnerTurnOptions(operation_id=operation_id))
+            assert error.value is failure
+        assert len(calls) == 1
+        receipt = get_plan_store().operation(operation_id, _msg().actor.id)
+        assert receipt["status"] == "unknown" and receipt["result"] is None
+        partial = receipt["partial_result"]
+        if streamed:
+            assert "partial_text" not in partial
+            events = [frame.get("event", frame) for frame in partial["events"]]
+            assert any(raw.get("content") == failure.partial_text for raw in events)
+        else:
+            assert partial["partial_text"] == failure.partial_text
+        assert get_plan_store().settlement(operation_id, _msg().actor.id)["state"] == "failed"
+    finally:
+        if manager is not None:
+            await manager.stop_partner("ada")

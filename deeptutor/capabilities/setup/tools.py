@@ -102,6 +102,8 @@ class InspectSetupTool(BaseTool):
         rows: list[dict[str, Any]] = []
         for spec in specs_for_area(area):
             decision = can_write(spec.scope)
+            if spec.scope == "global" and not decision.allowed:
+                continue
             try:
                 current = spec.read()
                 choices = spec.choices()
@@ -147,7 +149,7 @@ class InspectSetupTool(BaseTool):
                 "runnable": jobs_decision.allowed,
                 "not_runnable_because": jobs_decision.reason,
             }
-            for job in available_jobs()
+            for job in (available_jobs() if jobs_decision.allowed else [])
         ]
 
         payload = {
@@ -243,6 +245,11 @@ class RequestCredentialTool(BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.capabilities.setup.access import can_write
+
+        decision = can_write("global")
+        if not decision.allowed:
+            return _err(decision.reason)
         service = str(kwargs.get("service") or "").strip().lower()
         route = _CREDENTIAL_ROUTES.get(service)
         if route is None:

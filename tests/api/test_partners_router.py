@@ -758,11 +758,13 @@ class TestWebContinuity:
         from deeptutor.multi_user.models import LOCAL_ADMIN_ID
         from deeptutor.services.partners.web_continuity import set_web_continuity
 
+        seen: list[str] = []
         with client:
             _create(client, start=False)
             manager = router_mod.get_partner_manager()
 
             async def reply(_partner_id, _content, **_kwargs):
+                seen.append(_content)
                 return "answer"
 
             monkeypatch.setattr(manager, "send_message", reply)
@@ -775,17 +777,28 @@ class TestWebContinuity:
                     "type": "attach_idle",
                     "session_key": "web-current",
                 }
-                socket.send_json({"content": "stale", "session_key": "web-old"})
+                socket.send_json({"content": "stale", "session_key": "web-old", "operation_id": "stale-send"})
                 stale = socket.receive_json()
                 assert stale["type"] == "stale_session"
                 assert stale["active_session_key"] == "web-current"
-                socket.send_json({"content": "valid", "session_key": "web-current"})
+                message = {"content": "valid", "session_key": "web-current", "operation_id": "stable-send"}
+                socket.send_json(message)
                 assert socket.receive_json() == {
                     "type": "accepted",
                     "session_key": "web-current",
+                    "operation_id": "stable-send",
                 }
-                assert socket.receive_json() == {"type": "content", "content": "answer"}
-                assert socket.receive_json() == {"type": "done"}
+                assert socket.receive_json() == {"type": "content", "content": "answer", "operation_id": "stable-send"}
+                assert socket.receive_json() == {"type": "done", "operation_id": "stable-send"}
+                socket.send_json(message)
+                assert socket.receive_json() == {"type": "accepted", "session_key": "web-current", "operation_id": "stable-send"}
+                assert socket.receive_json() == {"type": "content", "content": "answer", "operation_id": "stable-send"}
+                assert socket.receive_json() == {"type": "done", "operation_id": "stable-send"}
+                socket.send_json({**message, "content": "changed question"})
+                conflict = socket.receive_json()
+                assert conflict["type"] == "error" and conflict["code"] == "operation_conflict"
+                assert conflict["operation_id"] == "stable-send"
+        assert seen == ["valid"]
 
     def test_http_send_rejects_stale_selected_key(self, client, monkeypatch):
         from deeptutor.api.routers import partners as router_mod

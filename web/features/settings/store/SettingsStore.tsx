@@ -25,6 +25,7 @@ import {
 } from "@/context/app-shell-storage";
 import { useAppShell } from "@/context/AppShellContext";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { fetchAuthStatus } from "@/lib/auth";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { setModelReasoningEffort } from "@/lib/reasoning-effort";
 import { applyExtensionPayload } from "@/lib/settings-extensions";
@@ -626,6 +627,8 @@ export function useSettings(): SettingsContextValue {
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const adminSettingsRef = useRef(false);
+  const personalDraftKeyRef = useRef("");
   // Code-block appearance lives in AppShellContext (the single source of truth,
   // also consumed by RichCodeBlock). Read the values from there and delegate
   // writes to its setters; this provider only adds backend persistence on top.
@@ -757,6 +760,33 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSettingsError(null);
     let settingsLoaded = false;
     try {
+      const auth = await fetchAuthStatus();
+      if (!auth || (auth.enabled && !auth.authenticated))
+        throw new Error(t("Unable to confirm account access."));
+      adminSettingsRef.current = !auth.enabled || Boolean(auth.is_admin) || auth.role === "admin";
+      if (!adminSettingsRef.current) {
+        personalDraftKeyRef.current = `dt:settings:personal-draft:${auth.user_id}`;
+        const response = await apiFetch(apiUrl("/api/settings/ui"));
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const ui = (await response.json()) as UiSettings;
+        setCatalogEditable(false);
+        setTheme(ui.theme);
+        setLanguage(ui.language);
+        setResponseLanguage(ui.response_language ?? ui.language);
+        writeStoredLanguage(ui.language);
+        writeStoredResponseLanguage(ui.response_language ?? ui.language);
+        syncLoadedCodeBlockSettingsToAppShell(ui);
+        const raw = browserStorage.readRaw("session", personalDraftKeyRef.current);
+        if (raw) {
+          const extensions = JSON.parse(raw) as Record<string, unknown>;
+          for (const [key, value] of Object.entries(extensions))
+            if (key === "ui" || key === "learner-profile" || key.startsWith("guardian:"))
+              pendingRef.current.set(key, value);
+          syncPendingKeys();
+          setDraftRevision(value => value + 1);
+        }
+        return;
+      }
       const settingsResponse = await apiFetch(apiUrl("/api/settings"));
       if (!settingsResponse.ok) {
         throw new Error(
@@ -1477,6 +1507,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSaving(true);
     const signature = envelopeSignatureRef.current;
     try {
+      if (!adminSettingsRef.current) {
+        if (!personalDraftKeyRef.current) throw new Error(t("Unable to confirm account access."));
+        if (!browserStorage.writeRaw("session", personalDraftKeyRef.current,
+          JSON.stringify(Object.fromEntries(pendingRef.current))))
+          throw new Error(t("The draft could not be saved in this browser."));
+        setSavedSignature(signature);
+        setToast(t("Draft saved — not applied yet"));
+        return true;
+      }
       const response = await apiFetch(apiUrl("/api/settings/draft"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1757,6 +1796,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // Park the current state server-side first so Apply promotes exactly
       // what is on screen, and so credentials typed into a draft never have
       // to round-trip through the browser as placeholders.
+      if (adminSettingsRef.current) {
       const draftResponse = await apiFetch(apiUrl("/api/settings/draft"), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -1764,11 +1804,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       });
 
       if (!draftResponse.ok) throw new Error(`HTTP ${draftResponse.status}`);
+      }
 
       // Pages still on screen save themselves — they refresh their own local
       // state and surface their own errors. Everything else pending is
       // written straight to the endpoint that owns it.
       for (const { key, payload, save } of applyingExtensions) {
+        if (!adminSettingsRef.current && key !== "ui" && key !== "learner-profile" && !key.startsWith("guardian:"))
+          throw new Error(t("Models and services are managed by the administrator."));
         if (save) await save();
         else await applyExtensionPayload(key, payload);
         if (key === "ui") applyUi(payload as UiSettings);
@@ -1793,7 +1836,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         } catch {
           /* Applying succeeded; diagnostics can be retried independently. */
         }
-      } else {
+      } else if (adminSettingsRef.current) {
         const response = await apiFetch(apiUrl("/api/settings/draft"), {
           method: "DELETE",
         });
@@ -1802,6 +1845,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       clearPending(
         new Map(applyingExtensions.map(({ key, payload }) => [key, payload])),
       );
+      if (personalDraftKeyRef.current) browserStorage.removeRaw("session", personalDraftKeyRef.current);
       setStoredDraft(null);
       setSavedSignature(null);
       setDraftRevision((value) => value + 1);
@@ -1875,10 +1919,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const discardDraft = useCallback(async () => {
     setApplying(true);
     try {
+      if (adminSettingsRef.current) {
       const response = await apiFetch(apiUrl("/api/settings/draft"), {
         method: "DELETE",
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      } else if (personalDraftKeyRef.current) {
+        browserStorage.removeRaw("session", personalDraftKeyRef.current);
+      }
       clearPending();
       setStoredDraft(null);
       setSavedSignature(null);

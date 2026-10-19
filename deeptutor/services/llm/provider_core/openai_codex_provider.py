@@ -52,6 +52,8 @@ class OpenAICodexProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None,
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
     ) -> LLMResponse:
+        from deeptutor.services.llm.metrics import require_unmetered_admin
+        require_unmetered_admin("openai_codex")
         model_name = model or self.default_model
         model_slug = _strip_model_prefix(model_name)
         system_prompt, input_items = convert_messages(messages)
@@ -121,6 +123,8 @@ class OpenAICodexProvider(LLMProvider):
                     finish_reason="error",
                 )
             except Exception as exc:
+                if isinstance(exc, PermissionError):
+                    raise
                 if is_transient_transport_error(exc):
                     # Preserve a structured retry signal without exposing the
                     # URL, proxy, response body, or token-bearing request.
@@ -206,22 +210,29 @@ async def _request_codex(
     verify: bool,
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
 ) -> tuple[str, list[ToolCallRequest], str]:
-    async with httpx.AsyncClient(timeout=60.0, verify=verify) as client:
-        async with client.stream("POST", url, headers=headers, json=body) as response:
-            if response.status_code != 200:
-                raw = await response.aread()
-                # Kept out of the reply the learner sees, but an operator cannot
-                # diagnose an upstream rejection without the body.
-                logger.debug(
-                    "Codex API returned HTTP {}: {}",
-                    response.status_code,
-                    raw.decode("utf-8", "ignore")[:500],
-                )
-                raise CodexHTTPError(
-                    response.status_code,
-                    _friendly_error(response.status_code),
-                )
-            return await consume_sse(response, on_content_delta)
+    from deeptutor.services.llm.metrics import begin_plan_attempt, require_unmetered_admin
+    require_unmetered_admin("openai_codex")
+    audit = begin_plan_attempt(None, "responses", body, url)
+    audit.meter_id = "admin_openai_codex_unmetered"
+    try:
+        async with httpx.AsyncClient(timeout=60.0, verify=verify) as client:
+            async with client.stream("POST", url, headers=headers, json=body) as response:
+                if response.status_code != 200:
+                    raw = await response.aread()
+                    # Kept out of the reply the learner sees, but an operator cannot
+                    # diagnose an upstream rejection without the body.
+                    logger.debug(
+                        "Codex API returned HTTP {}: {}",
+                        response.status_code,
+                        raw.decode("utf-8", "ignore")[:500],
+                    )
+                    raise CodexHTTPError(
+                        response.status_code,
+                        _friendly_error(response.status_code),
+                    )
+                return await consume_sse(response, on_content_delta)
+    finally:
+        audit.pending("unmetered_raw_usage_unavailable")
 
 
 def _prompt_cache_key(messages: list[dict[str, Any]]) -> str:

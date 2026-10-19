@@ -499,7 +499,7 @@ class TestRegenerateLastTurn:
         assert remaining[-1]["content"] == "4"
         assert asyncio.run(store.get_active_turn(sid)) is None
 
-    def test_replacement_deletion_failure_keeps_old_answer_and_aborts_launch(
+    def test_replacement_keeps_old_answer_until_new_content_is_saved(
         self,
         store: SQLiteSessionStore,
         monkeypatch: pytest.MonkeyPatch,
@@ -511,8 +511,7 @@ class TestRegenerateLastTurn:
             return False
 
         monkeypatch.setattr(store, "delete_message", refuse_delete)
-        with pytest.raises(RuntimeError, match="Unable to replace the previous assistant"):
-            asyncio.run(runtime.regenerate_last_turn(sid))
+        asyncio.run(runtime.regenerate_last_turn(sid))
 
         assert [message["id"] for message in asyncio.run(store.get_messages(sid))] == [
             user_id,

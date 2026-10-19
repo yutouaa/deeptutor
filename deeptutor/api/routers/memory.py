@@ -38,7 +38,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from deeptutor.services.memory import (
     L3_SLOTS,
@@ -228,6 +228,7 @@ class LLMSelectionPayload(BaseModel):
 
 
 class RunStartRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     layer: str
     key: str
     mode: Literal["update", "audit", "dedup", "merge"]
@@ -312,6 +313,11 @@ async def start_run(req: RunStartRequest):
     The run survives client disconnects; reconnect via
     ``GET /runs/{id}/events?since=N``.
     """
+    from deeptutor.multi_user.context import get_current_user
+    from deeptutor.services.plans.access import PlanAccessError
+
+    if not req.operation_id and not get_current_user().is_admin:
+        raise HTTPException(422, detail="A stable operation_id is required")
     lyr = _validate_layer(req.layer)
     _validate_doc_key(lyr, req.key)
     if lyr == "L3" and req.key == "preferences" and req.mode not in ("dedup", "merge"):
@@ -344,9 +350,12 @@ async def start_run(req: RunStartRequest):
                 "llm_selection": selection,
             },
             language=req.language,
+            operation_id=req.operation_id,
         )
     except RunBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+    except PlanAccessError as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
     return run.to_dict()
 
 
@@ -462,6 +471,8 @@ def _legacy_run_stream(req: RunStartRequest) -> StreamingResponse:
         RunBusyError,
         get_run_manager,
     )
+    if not req.operation_id and not get_current_user().is_admin:
+        raise HTTPException(422, detail="A stable operation_id is required")
 
     async def producer():
         manager = get_run_manager()
@@ -484,6 +495,7 @@ def _legacy_run_stream(req: RunStartRequest) -> StreamingResponse:
                     "llm_selection": selection,
                 },
                 language=req.language,
+                operation_id=req.operation_id,
             )
         except RunBusyError as exc:
             yield (
@@ -509,18 +521,21 @@ def _legacy_run_stream(req: RunStartRequest) -> StreamingResponse:
 
 
 class UpdateRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     language: str = "en"
     budget: int | None = None
     llm_selection: LLMSelectionPayload | None = None
 
 
 class AuditRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     language: str = "en"
     budget: int | None = None
     llm_selection: LLMSelectionPayload | None = None
 
 
 class DedupRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     language: str = "en"
     iterations: int | None = None
     llm_selection: LLMSelectionPayload | None = None
@@ -534,6 +549,7 @@ async def update_doc(layer: str, key: str, payload: UpdateRequest | None = None)
         layer=lyr,
         key=key,
         mode="update",
+        operation_id=payload.operation_id if payload else None,
         language=(payload.language if payload else "en") or "en",
         budget=payload.budget if payload else None,
         llm_selection=payload.llm_selection if payload else None,
@@ -549,6 +565,7 @@ async def audit_doc(layer: str, key: str, payload: AuditRequest | None = None):
         layer=lyr,
         key=key,
         mode="audit",
+        operation_id=payload.operation_id if payload else None,
         language=(payload.language if payload else "en") or "en",
         budget=payload.budget if payload else None,
         llm_selection=payload.llm_selection if payload else None,
@@ -564,6 +581,7 @@ async def dedup_doc(layer: str, key: str, payload: DedupRequest | None = None):
         layer=lyr,
         key=key,
         mode="dedup",
+        operation_id=payload.operation_id if payload else None,
         language=(payload.language if payload else "en") or "en",
         iterations=payload.iterations if payload else None,
         llm_selection=payload.llm_selection if payload else None,

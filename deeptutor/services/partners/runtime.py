@@ -88,6 +88,7 @@ class PartnerTurnOptions:
     persist: bool = True
     allow_commands: bool = True
     capture_events: bool = True
+    operation_id: str = ""
 
 
 def _format_tool_hint(tool_name: str, args: Any) -> str:
@@ -132,6 +133,18 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
         if value is not None:
             meta[key] = value
     return meta
+
+
+def _partial_text_without_events(exc: BaseException, events: list[dict[str, Any]]) -> str:
+    """Keep SDK text without duplicating content already in the event trace."""
+    text = getattr(exc, "partial_text", None)
+    if not isinstance(text, str):
+        return ""
+    for frame in events:
+        event = frame.get("event", frame)
+        if event.get("type") == StreamEventType.CONTENT.value and event.get("content"):
+            return ""
+    return text
 
 
 class PartnerRunner:
@@ -278,7 +291,10 @@ class PartnerRunner:
         per speaker would leave the partner answering each person out of a
         history nobody else in the room can see.
         """
-        if msg.actor is not None or (msg.metadata or {}).get("is_group"):
+        metadata = msg.metadata or {}
+        if msg.actor is not None or metadata.get("is_group") or str(
+            metadata.get("chat_type") or metadata.get("channel_type") or ""
+        ) in {"group", "supergroup", "channel"}:
             return
         user_id = linked_user_id(self.partner_id, msg.channel, msg.sender_id)
         if user_id:
@@ -298,6 +314,101 @@ class PartnerRunner:
         return lock
 
     async def process_message(
+        self,
+        msg: InboundMessage,
+        *,
+        on_event: EventCallback | None = None,
+        delivery_meta: dict[str, Any] | None = None,
+        options: PartnerTurnOptions | None = None,
+    ) -> str:
+        """Bind the human payer before entering any synthetic Partner scope."""
+        from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.plans.access import (
+            PlanAccessError, billing_scope, capture_billing_identity, current_billing_identity,
+        )
+        from deeptutor.services.plans.store import get_plan_store
+
+        self._identify(msg)
+        options = options or PartnerTurnOptions()
+        inherited = current_billing_identity()
+        actor = msg.actor
+        if inherited is not None:
+            if actor is None or actor.id != inherited.account_id:
+                from deeptutor.multi_user.context import get_current_user_or_none
+
+                current_actor = get_current_user_or_none()
+                actor = (
+                    current_actor if current_actor is not None and current_actor.id == inherited.account_id
+                    else actor_for_account(inherited.account_id)
+                )
+            if actor is None or actor.is_admin != inherited.is_admin:
+                raise PlanAccessError("billing_identity_changed", "The Partner payer is unavailable")
+            msg.actor = actor
+        if actor is None:
+            # Linking must remain possible before a channel has an account.
+            command_name = msg.content.strip().split(" ", 1)[0].lower().split("@", 1)[0]
+            if options.allow_commands and command_name in {"/help", "/link"}:
+                command = PartnerCommandHandler(
+                    partner_id=self.partner_id, config=self.config,
+                    store=self._store_for(msg), save_config=self.save_config,
+                ).dispatch(msg)
+                return command.content if command is not None else ""
+            raise PlanAccessError("billing_identity_missing", "Link an account before starting a Partner turn")
+        with user_context(actor):
+            if inherited is not None:
+                return await self._process_message(
+                    msg, on_event=on_event, delivery_meta=delivery_meta, options=options,
+                )
+            transport_id = str((msg.metadata or {}).get("message_id") or "")
+            operation_id = options.operation_id or (
+                "partner:" + hashlib.sha256(
+                    f"{self.partner_id}:{actor.id}:{msg.channel}:{msg.chat_id}:{transport_id}".encode()
+                ).hexdigest() if transport_id else f"partner:{uuid.uuid4().hex}"
+            )
+            identity = capture_billing_identity(operation_id, "partner")
+            ledger = get_plan_store()
+            execution = ledger.begin_execution(identity, {
+                "partner_id": self.partner_id, "session_key": msg.session_key,
+                "content": msg.content, "media": list(msg.media),
+            })
+            if not execution["created"]:
+                if "result" in execution:
+                    saved = execution["result"]
+                    return str(saved.get("content", "")) if isinstance(saved, dict) else str(saved)
+                raise PlanAccessError("operation_in_progress", "This Partner execution has already been admitted")
+            state = "failed"
+            captured_events = []
+            partial_text = ""
+
+            async def capture(event):
+                captured_events.append(event.to_dict())
+                if on_event is not None:
+                    await on_event(event)
+
+            try:
+                with billing_scope(identity):
+                    result = await self._process_message(
+                        msg, on_event=capture, delivery_meta=delivery_meta, options=options,
+                    )
+                ledger.update_execution(identity, result={"kind": "partner", "partner_id": self.partner_id,
+                    "session_key": msg.session_key, "content": result, "events": captured_events})
+                state = "settled"
+                return result
+            except asyncio.CancelledError:
+                state = "cancelled"
+                raise
+            except Exception as exc:
+                partial_text = _partial_text_without_events(exc, captured_events)
+                raise
+            finally:
+                if state != "settled":
+                    ledger.update_execution(identity, partial_result={"kind": "partner",
+                        "partner_id": self.partner_id, "session_key": msg.session_key,
+                        "events": captured_events,
+                        **({"partial_text": partial_text} if partial_text else {})})
+                ledger.finish_execution(identity, state)
+
+    async def _process_message(
         self,
         msg: InboundMessage,
         *,
@@ -337,7 +448,13 @@ class PartnerRunner:
             )
             if options.persist:
                 activity_id = str((msg.metadata or {}).get("_web_activity_id") or "").strip()
-                activity_meta = {"activity_id": activity_id} if activity_id else None
+                from deeptutor.services.plans.access import current_billing_identity
+
+                billing = current_billing_identity()
+                activity_meta = {
+                    **({"activity_id": activity_id} if activity_id else {}),
+                    **({"billing_identity": billing.to_dict()} if billing else {}),
+                } or None
                 inbound_meta = msg.metadata or {}
                 store.append(
                     session_key,
@@ -384,9 +501,14 @@ class PartnerRunner:
         delivery_meta: dict[str, Any] | None = None,
         options: PartnerTurnOptions | None = None,
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
-        ensure_partner_workspace(self.partner_id)
+        from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+
         primary = getattr(self.config, "llm_selection", None) or None
         backup = getattr(self.config, "backup_llm_selection", None) or None
+        primary = apply_allowed_llm_selection(primary)
+        if backup:
+            backup = apply_allowed_llm_selection(backup)
+        ensure_partner_workspace(self.partner_id)
 
         final_text, errors, events, generated_attachments = await self._execute_turn(
             msg,
@@ -464,6 +586,7 @@ class PartnerRunner:
         seen_artifact_urls: set[str] = set()
         wants_stream = False
         context: UnifiedContext | None = None
+        partial_failure: Exception | None = None
 
         # Turn setup (context assembly + LLM-selection resolution) runs INSIDE
         # the try so a setup failure folds into the error list instead of
@@ -487,6 +610,11 @@ class PartnerRunner:
                 content_stack.enter_context(partner_content_context(self.partner_id, self.config))
             options = options or PartnerTurnOptions()
             context = self._build_context(msg, store=store, options=options)
+            from deeptutor.services.plans.access import current_billing_identity
+
+            billing = current_billing_identity()
+            if billing is not None:
+                context.metadata["billing_identity"] = billing.to_dict()
             turn_id = str(context.metadata.get("turn_id") or "")
             send_progress = self._channel_delivery_flag(msg.channel, "send_progress", default=True)
             send_tool_hints = self._channel_delivery_flag(
@@ -621,6 +749,8 @@ class PartnerRunner:
         except Exception as exc:
             logger.exception("Partner %s turn crashed", self.partner_id)
             errors.append(f"{type(exc).__name__}: {exc}")
+            if isinstance(getattr(exc, "partial_text", None), str) and exc.partial_text:
+                partial_failure = exc
         finally:
             if context is not None and context.runtime.model_turn is not None:
                 msg.metadata["_model_turn"] = context.runtime.model_turn
@@ -675,6 +805,8 @@ class PartnerRunner:
                     delivery_meta["_streamed"] = True
                     delivery_meta["_stream_id"] = f"{turn_id}:{call_id}"
 
+        if partial_failure is not None:
+            raise partial_failure
         return final_text, errors, turn_events, generated_attachments
 
     # ── context assembly ──────────────────────────────────────────

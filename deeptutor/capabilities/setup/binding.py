@@ -68,6 +68,10 @@ def setup_gaps() -> tuple[SetupGap, ...]:
     Failures are swallowed: a gap report is advisory, and a settings file that
     cannot be read should not take down the turn that was going to help fix it.
     """
+    from deeptutor.capabilities.setup.access import can_write
+
+    if not can_write("global").allowed:
+        return ()
     from deeptutor.services.config.settings_spec import setting_specs
 
     gaps: list[SetupGap] = []

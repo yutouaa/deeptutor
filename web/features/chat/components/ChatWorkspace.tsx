@@ -123,6 +123,8 @@ import {
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { getSubagentSettings } from "@/lib/subagents-api";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
+import { sameLLMSelection } from "@/lib/llm-options";
+import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
 import {
   getEnabledOptionalTools,
   invalidateEnabledOptionalToolsCache,
@@ -389,6 +391,7 @@ export default function ChatWorkspace() {
     error: llmOptionsError,
     refresh: refreshLLMOptions,
   } = useLLMOptions();
+  const admission = usePlanAdmission();
   // User-toggleable tools the user has enabled in /settings#tools. This is
   // the single source of truth for which optional tools the chat agent may
   // use; the chat composer no longer exposes a picker.
@@ -1870,6 +1873,11 @@ export default function ChatWorkspace() {
         // Fall through and send it as one.
         notify(t(REPLY_SENT_AS_NEW_MESSAGE));
       }
+      if (!admission.allowed || llmOptionsLoading || llmOptionsError || !state.llmSelection || !llmOptions.some(option => sameLLMSelection(option, state.llmSelection))) {
+        prefillInputRef.current?.(content);
+        notify(t("Select a current plan model and confirm available points before starting."), { tone: "error" });
+        return;
+      }
       if (
         (!content &&
           !attachments.length &&
@@ -2010,6 +2018,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
     },
     [
+      admission.allowed, llmOptionsLoading, llmOptionsError, llmOptions, state.llmSelection,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2796,6 +2805,7 @@ export default function ChatWorkspace() {
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
+              <PlanAdmissionStatus operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />
               {/* Starter chips sit between the composer and the spacer, so they
                 ride up with the composer on the empty screen and disappear the
                 moment the conversation has a first message. Clicking one sends

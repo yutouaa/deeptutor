@@ -13,6 +13,13 @@ from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import _TurnExecution
 
 
+async def _events(service, turn_id):
+    async def collect():
+        return [event async for event in service.subscribe_turn(turn_id)]
+
+    return await asyncio.wait_for(collect(), timeout=10)
+
+
 class _FixedStoreProvider:
     def __init__(self, store: SQLiteSessionStore) -> None:
         self.store = store
@@ -40,7 +47,7 @@ def submission_service(monkeypatch, tmp_path):
 
     monkeypatch.setenv("DEEPTUTOR_HOME", str(tmp_path))
     monkeypatch.setattr(PathService, "_instance", PathService(workspace_root=tmp_path / "data"))
-    calls = {"count": 0, "fail": False}
+    calls = {"count": 0, "fail": False, "partial_failure": False}
 
     class Builder:
         def __init__(self, *args, **kwargs):
@@ -58,6 +65,12 @@ def submission_service(monkeypatch, tmp_path):
     class Orchestrator:
         async def handle(self, context):
             calls["count"] += 1
+            if calls["partial_failure"]:
+                from deeptutor.services.plans.access import PlanAccessError
+
+                error = PlanAccessError("ledger_unavailable", "controlled settlement failure")
+                error.partial_text = "Returned SDK body"
+                raise error
             if calls["fail"]:
                 from deeptutor.services.llm.exceptions import LLMProviderTransportError
 
@@ -87,13 +100,28 @@ def submission_service(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_settlement_failure_keeps_nonstream_body_and_original_operation(submission_service):
+    service, store, coordinator, registry, calls = submission_service
+    calls["partial_failure"] = True
+    payload = {"content": "Hello", "client_submission_id": "partial-settlement"}
+    session, turn = await service.start_turn(payload)
+    events = await _events(service, turn["id"])
+    messages = await store.get_messages(session["id"])
+    partial = next(row for row in messages if row["role"] == "assistant")
+    assert partial["content"] == "Returned SDK body" and partial["metadata"]["partial"] is True
+    assert any((e.get("metadata") or {}).get("plan_error_code") == "ledger_unavailable" for e in events)
+    same_session, same_turn = await service.start_turn(payload)
+    assert same_turn["id"] == turn["id"] and calls["count"] == 1
+
+
+@pytest.mark.asyncio
 async def test_lost_first_session_ack_replays_the_same_submission_after_worker_restart(
     submission_service,
 ):
     service, store, coordinator, _registry, calls = submission_service
     payload = {"content": "Hello", "client_submission_id": "lost-first-ack"}
     first_session, first_turn = await service.start_turn(payload)
-    [event async for event in service.subscribe_turn(first_turn["id"])]
+    await _events(service, first_turn["id"])
     restarted_store = SQLiteSessionStore(store.db_path)
     restarted, _ = _service(restarted_store, coordinator, "worker-b")
     second_session, second_turn = await restarted.start_turn(payload)
@@ -108,20 +136,24 @@ async def test_lost_first_session_ack_replays_the_same_submission_after_worker_r
 
 
 @pytest.mark.asyncio
-async def test_failed_first_submission_resends_in_its_original_conversation_without_a_duplicate_user(
+async def test_failed_transmission_replays_original_and_explicit_regenerate_executes_once(
     submission_service,
 ):
     service, store, _coordinator, _registry, calls = submission_service
     payload = {"content": "Hello", "client_submission_id": "failed-first-ack"}
     calls["fail"] = True
     first_session, failed_turn = await service.start_turn(payload)
-    [event async for event in service.subscribe_turn(failed_turn["id"])]
+    await _events(service, failed_turn["id"])
     original_user = await store.get_last_message(first_session["id"], role="user")
     assert original_user is not None
     calls["fail"] = False
     session, retried_turn = await service.start_turn(payload)
-    events = [event async for event in service.subscribe_turn(retried_turn["id"])]
+    events = await _events(service, retried_turn["id"])
     assert session["id"] == first_session["id"]
+    assert retried_turn["id"] == failed_turn["id"]
+    assert calls["count"] == 1
+    session, retried_turn = await service.regenerate_last_turn(session["id"], operation_id="explicit-retry")
+    events = await _events(service, retried_turn["id"])
     assert retried_turn["id"] != failed_turn["id"]
     rows = await store.get_messages(session["id"])
     assert [row["role"] for row in rows] == ["user", "assistant"]
@@ -136,8 +168,8 @@ async def test_submission_key_cannot_be_reused_for_different_content(submission_
     service, store, _coordinator, _registry, calls = submission_service
     payload = {"content": "Hello", "client_submission_id": "same-key"}
     session, turn = await service.start_turn(payload)
-    [event async for event in service.subscribe_turn(turn["id"])]
-    with pytest.raises(RuntimeError, match="different request"):
+    await _events(service, turn["id"])
+    with pytest.raises(PermissionError, match="request changed"):
         await service.start_turn({**payload, "content": "Changed input"})
     assert len(await store.list_sessions()) == 1
     assert calls["count"] == 1

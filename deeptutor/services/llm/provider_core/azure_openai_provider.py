@@ -67,7 +67,7 @@ def normalize_azure_base_url(api_base: str) -> str:
 
 
 class AzureOpenAIProvider(LLMProvider):
-    """Azure OpenAI provider using the Responses API."""
+    """Azure Responses transport; 学生缺可信 deployment 硬界，出站前拒绝，管理员单独审计。"""
 
     def __init__(
         self,
@@ -87,6 +87,7 @@ class AzureOpenAIProvider(LLMProvider):
             raise ValueError("Azure OpenAI api_base is required")
 
         base_url = normalize_azure_base_url(api_base)
+        self._effective_base = base_url
 
         # Azure authenticates API keys through ``api-key``; the SDK only sends
         # ``Authorization: Bearer``, which the service reserves for Entra tokens.
@@ -154,6 +155,8 @@ class AzureOpenAIProvider(LLMProvider):
 
     @staticmethod
     def _handle_error(exc: Exception) -> LLMResponse:
+        if isinstance(exc, PermissionError):
+            raise exc
         response = getattr(exc, "response", None)
         body = getattr(exc, "body", None) or getattr(response, "text", None)
         body_text = str(body).strip() if body is not None else ""
@@ -182,7 +185,9 @@ class AzureOpenAIProvider(LLMProvider):
         )
         body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
         try:
-            return parse_response_output(await self._client.responses.create(**body))
+            from deeptutor.services.llm.metrics import plan_physical_call
+            return parse_response_output(await plan_physical_call(self._client.responses.create,
+                config=getattr(self, "_billing_config", None), kind="responses", endpoint=self._effective_base, body=body))
         except Exception as exc:
             return self._handle_error(exc)
 
@@ -211,9 +216,12 @@ class AzureOpenAIProvider(LLMProvider):
         body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
         body["stream"] = True
         idle_timeout_s = 90
+        stream = None
 
         try:
-            stream = await self._client.responses.create(**body)
+            from deeptutor.services.llm.metrics import plan_physical_call
+            stream = await plan_physical_call(self._client.responses.create,
+                config=getattr(self, "_billing_config", None), kind="responses", endpoint=self._effective_base, body=body)
 
             async def _timed_stream():
                 stream_iter = stream.__aiter__()
@@ -244,6 +252,11 @@ class AzureOpenAIProvider(LLMProvider):
             )
         except Exception as exc:
             return self._handle_error(exc)
+        finally:
+            if stream is not None:
+                from deeptutor.services.llm.metrics import PlanMeteredStream
+                if isinstance(stream, PlanMeteredStream):
+                    await stream.close()
 
     def get_default_model(self) -> str:
         return self.default_model

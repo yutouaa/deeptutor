@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { useCapabilityFilter } from "@/features/capabilities/useCapabilityCatalog";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 import {
   ArrowUpRight,
   BookOpen,
@@ -288,16 +289,18 @@ export default function SpaceDashboard() {
   const [counts, setCounts] = useState<Partial<Record<DashKey, number>>>({});
 
   const capabilityAvailable = useCapabilityFilter();
+  const auth = useAuthStatus();
+  const manager = auth.statusAvailable && (!auth.enabled || auth.isAdmin);
   const groups = useMemo(
-    () => visibleGroups(GROUPS, capabilityAvailable),
-    [capabilityAvailable]
+    () => visibleGroups(GROUPS, capabilityAvailable).map(group => ({ ...group, items: group.items.filter(item => manager || !["mcp", "cli_apps"].includes(item.key)) })).filter(group => group.items.length),
+    [capabilityAvailable, manager]
   );
 
   useEffect(() => {
     let cancelled = false;
     // Each tile loads independently so one slow/failed endpoint never blanks
     // the whole dashboard.
-    for (const item of ALL_ITEMS) {
+    for (const item of groups.flatMap(group => group.items)) {
       if (!item.load) continue;
       item
         .load()
@@ -311,7 +314,7 @@ export default function SpaceDashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [groups]);
 
   return (
     <div>

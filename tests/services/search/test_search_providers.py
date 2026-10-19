@@ -17,6 +17,18 @@ from deeptutor.services.search.providers.jina import JinaProvider
 from deeptutor.services.search.providers.serper import SerperProvider
 from deeptutor.services.search.providers.tavily import TavilyProvider
 
+
+@pytest.fixture(autouse=True)
+def _trusted_admin_execution():
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.paths import local_admin_user
+
+    token = set_current_user(local_admin_user())
+    try:
+        yield
+    finally:
+        reset_current_user(token)
+
 PROXY = "http://127.0.0.1:7890"
 
 

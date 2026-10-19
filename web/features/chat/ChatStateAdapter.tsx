@@ -136,6 +136,7 @@ export interface SendMessageOptions {
   requestSnapshotOverride?: MessageRequestSnapshot;
   /** Internal resend identity: reuse the original server correlation token. */
   retrySubmissionId?: string;
+  replacedSubmissionId?: string;
   bookReferences?: BookReferencePayload[];
   readingReferences?: ReadingReferencePayload[];
   /** Edit-branching: when set, the new user message is inserted as a
@@ -404,7 +405,7 @@ type Action =
       parentMessageId?: number | null;
       failedSubmissionId?: string;
     }
-  | { type: "SET_SUBMISSION_PERSISTENCE"; key: string; submissionId: string; saved: boolean }
+  | { type: "SET_SUBMISSION_PERSISTENCE"; key: string; submissionId: string; replacedSubmissionId?: string; saved: boolean }
   | { type: "POP_LAST_ASSISTANT"; key: string }
   | { type: "RESTORE_ASSISTANT"; key: string; message: MessageItem }
   | { type: "STREAM_START"; key: string; startedAt: number }
@@ -786,8 +787,8 @@ function reducer(state: ProviderState, action: Action): ProviderState {
           [action.key]: {
             ...session,
             messages: session.messages.map((message) =>
-              message.failedSubmissionId === action.submissionId
-                ? { ...message, failedSubmissionNotSaved: !action.saved }
+              message.failedSubmissionId === action.submissionId || (action.replacedSubmissionId !== undefined && message.failedSubmissionId === action.replacedSubmissionId)
+                ? { ...message, failedSubmissionId: action.submissionId, failedSubmissionNotSaved: !action.saved }
                 : message),
           },
         },
@@ -2935,7 +2936,7 @@ export function ChatStateAdapterProvider({
         !options?.masterySkip &&
         (content.trim() !== "" || Boolean(effectiveAttachments?.length));
       const submissionId = options?.retrySubmissionId ??
-        (trackNewSubmission ? randomUuid() : undefined);
+        randomUuid();
       const persistSubmission = Boolean(submissionId) &&
         (trackNewSubmission || Boolean(options?.retrySubmissionId));
       if (options?.displayUserMessage !== false) {
@@ -2979,8 +2980,10 @@ export function ChatStateAdapterProvider({
         });
         dispatch({
           type: "SET_SUBMISSION_PERSISTENCE", key, submissionId,
+          replacedSubmissionId: options?.replacedSubmissionId,
           saved: saved !== null,
         });
+        if (saved && options?.replacedSubmissionId) clearFailedSubmission(submissionStorageKey, options.replacedSubmissionId);
         if (!saved) {
           notify(i18n.t(
             "This unsent message could not be saved in your browser. Copy it before leaving this page.",
@@ -3196,6 +3199,7 @@ export function ChatStateAdapterProvider({
     dispatch({ type: "STREAM_START", key, startedAt: Date.now() / 1000 });
     sendThroughRunner(key, {
       type: "regenerate",
+      operation_id: randomUuid(),
       session_id: session.sessionId,
       overrides: replaySnapshot
         ? { replay_snapshot: true }
@@ -3256,7 +3260,8 @@ export function ChatStateAdapterProvider({
         {
           displayUserMessage: false,
           requestSnapshotOverride: snapshot,
-          retrySubmissionId: liveLastUser.failedSubmissionId,
+          retrySubmissionId: randomUuid(),
+          replacedSubmissionId: liveLastUser.failedSubmissionId,
           parentMessageId:
             typeof liveLastUser.parentMessageId === "number" &&
             liveLastUser.parentMessageId <= 0

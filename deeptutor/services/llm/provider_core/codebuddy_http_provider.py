@@ -119,6 +119,8 @@ class CodeBuddyHTTPProvider(OpenAICompatProvider):
     ) -> LLMResponse:
         # Session affinity is SDK-only; strip it so OpenAI client kwargs stay clean.
         kwargs.pop("deeptutor_session_id", None)
+        from deeptutor.services.llm.metrics import require_unmetered_admin
+        require_unmetered_admin("codebuddy_http")
         await self._ensure_auth()
         try:
             return await super().chat_stream(

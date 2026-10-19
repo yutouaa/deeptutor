@@ -784,7 +784,9 @@ async def put_user_grants(
 ) -> dict[str, Any]:
     user_record = _require_assignable_user(user_id)
     try:
-        grant = normalize_grant(user_id, payload.grant)
+        from deeptutor.multi_user.grants import preserve_historical_models
+
+        grant = normalize_grant(user_id, preserve_historical_models(user_id, payload.grant))
         if (
             str(user_record[1].get("preset") or "standard") == "learner"
             and grant.get("learning_policy") is None

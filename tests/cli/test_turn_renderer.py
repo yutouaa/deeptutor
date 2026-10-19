@@ -14,6 +14,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+from deeptutor.multi_user.context import reset_current_user, set_current_user
+from deeptutor.multi_user.paths import local_admin_user
+
 from typer.testing import CliRunner
 
 from deeptutor.app import TurnRequest
@@ -93,7 +97,7 @@ def _agent_loop_turn_events() -> list[dict[str, Any]]:
                 "tool_steps": 1,
                 "metadata": {
                     "cost_summary": {
-                        "total_cost_usd": 0.0042,
+                        "total_cost_cny": "0.0042",
                         "total_tokens": 12345,
                         "total_calls": 2,
                     }
@@ -181,7 +185,7 @@ def test_done_summary_line_includes_rounds_tools_tokens_cost(monkeypatch) -> Non
     assert "rounds=2" in result.output
     assert "tools=1" in result.output
     assert "tokens=12.3k" in result.output
-    assert "cost=$0.0042" in result.output
+    assert "人民币估算：0.0042元（非供应商账单）" in result.output
 
 
 def test_empty_call_status_markers_print_nothing(monkeypatch) -> None:
@@ -375,3 +379,12 @@ def test_sources_render_compact_list(monkeypatch) -> None:
     assert "sources (2):" in result.output
     assert "Paper A" in result.output
     assert "notes.pdf" in result.output
+
+
+@pytest.fixture(autouse=True)
+def _explicit_management_diagnostics():
+    token = set_current_user(local_admin_user())
+    try:
+        yield
+    finally:
+        reset_current_user(token)

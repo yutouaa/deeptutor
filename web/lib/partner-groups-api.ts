@@ -4,6 +4,38 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { browserStorage } from "@/shared/storage";
 import type { PartnerInfo } from "@/lib/partners-api";
 import type { StreamEvent } from "@/features/chat/model/protocol";
+import { randomUuid } from "@/lib/random-uuid";
+
+export interface PendingGroupOperation {
+  operation_id: string;
+  group_id: string;
+  session_key: string;
+  body: Record<string, unknown>;
+  frames: Array<Record<string, unknown>>;
+}
+
+export function groupOperationStorageKey(accountId: string, groupId: string, sessionKey: string) {
+  return `dt:partner-group:operation:${encodeURIComponent(accountId)}:${encodeURIComponent(groupId)}:${encodeURIComponent(sessionKey)}`;
+}
+
+/** Persist the original command before sending; restoration never executes it. */
+export function createGroupOperation(groupId: string, sessionKey: string, body: Record<string, unknown>): PendingGroupOperation {
+  const operation_id = randomUuid();
+  return { operation_id, group_id: groupId, session_key: sessionKey, body: { ...body, session_key: sessionKey, operation_id }, frames: [] };
+}
+
+export function readGroupOperation(key: string): PendingGroupOperation | null {
+  const raw = browserStorage.readRaw("session", key);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as PendingGroupOperation;
+    return typeof value.operation_id === "string" && value.operation_id && typeof value.group_id === "string" && typeof value.session_key === "string" && value.body?.operation_id === value.operation_id && Array.isArray(value.frames) ? value : null;
+  } catch { return null; }
+}
+
+export function saveGroupOperation(key: string, operation: PendingGroupOperation | null) {
+  return operation ? browserStorage.writeRaw("session", key, JSON.stringify(operation)) : browserStorage.removeRaw("session", key);
+}
 
 export interface PartnerGroupMember extends Pick<
   PartnerInfo,

@@ -71,7 +71,7 @@ def _install(app_id: str = REAL_APP) -> None:
 # ── reading ───────────────────────────────────────────────────────────────
 
 
-def test_the_catalog_is_readable_without_being_an_admin(client: TestClient) -> None:
+def test_administrator_catalog_is_readable(client: TestClient) -> None:
     body = client.get("/api/space/cli-apps/catalog").json()
 
     assert body["total"] > 0
@@ -100,18 +100,13 @@ def test_a_catalog_row_says_whether_the_install_is_pinned(client: TestClient) ->
     assert row["trust"] == "first-party"
 
 
-def test_an_ungranted_account_sees_the_app_but_not_as_usable(
+def test_an_ungranted_account_does_not_receive_the_complete_directory(
     client: TestClient, caller: dict[str, Any]
 ) -> None:
     """Hiding it would leave the reader unable to ask their admin for it by name."""
     _install()
     body = client.get("/api/space/cli-apps/apps").json()
-    row = body["apps"][0]
-
-    assert row["id"] == REAL_APP
-    assert row["granted"] is False
-    assert row["enabled"] is False
-    assert row["tool_name"] == f"cli_{REAL_APP}"
+    assert body["apps"] == []
 
 
 def test_an_account_denied_code_execution_is_told_so_once(
@@ -209,7 +204,8 @@ def test_installing_and_removing_require_an_administrator() -> None:
     assert ("/apps/{app_id}", "DELETE") in gated
     # And the read/choose routes are not gated, or a learner could not use the page.
     assert not any(path == "/apps" and method == "GET" for path, method in gated)
-    assert not any("enabled" in path for path, _method in gated)
+    assert ("/apps/{app_id}/enabled", "PUT") in gated
+    assert ("/catalog", "GET") in gated
 
 
 def test_installing_something_not_in_the_catalog_is_a_404(client: TestClient) -> None:

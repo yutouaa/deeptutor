@@ -8,7 +8,7 @@ test("extractMathAnimatorResult ignores generic response-only payloads", () => {
       response: "Hello! I'm DeepTutor.",
       metadata: {
         cost_summary: {
-          total_cost_usd: 0,
+          total_cost_cny: null,
           total_tokens: 1043,
           total_calls: 3,
         },

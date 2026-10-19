@@ -90,6 +90,7 @@ def test_sqlite_store_migrates_legacy_chat_history_db(tmp_path: Path) -> None:
         with sqlite3.connect(legacy_db) as conn:
             conn.execute("CREATE TABLE legacy (id INTEGER PRIMARY KEY)")
             conn.commit()
+        conn.close()
 
         store = SQLiteSessionStore()
 

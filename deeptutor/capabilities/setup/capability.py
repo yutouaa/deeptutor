@@ -59,6 +59,16 @@ class SetupCapability:
         override = _prompt_text(prompts, ("setup", "system"))
         content = override or _load_system_prompt(language)
 
+        from deeptutor.capabilities.setup.access import can_write
+
+        if not can_write("global").allowed:
+            content = localized_prompt(
+                language,
+                en="Help with personal theme and interface/reply language preferences only. Service configuration is managed by an administrator; do not request credentials or offer setup jobs.",
+                zh="仅帮助设置个人主题、界面语言和回复语言。服务配置由管理员管理，不请求凭据或提供安装任务。",
+            )
+            return PromptBlock(SETUP_CAPABILITY_NAME, content)
+
         gaps = cached_gaps(context)
         missing_heading = localized_prompt(
             language,

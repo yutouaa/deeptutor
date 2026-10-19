@@ -237,10 +237,10 @@ export default function SettingsPageContent({ section }: { section: string }) {
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">
-          {t("This settings page is unavailable.")}
+          {t("Models and services are managed by the administrator.")}
         </h1>
-        <Link href="/settings/general" className="text-sm underline">
-          {t("Back to settings")}
+        <Link href="/settings/usage" className="text-sm underline">
+          {t("My plan")}
         </Link>
       </div>
     );

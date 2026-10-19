@@ -54,14 +54,14 @@ class SubagentMessageRequest(BaseModel):
     message: str
 
 
-@router.get("/detect")
+@router.get("/detect", dependencies=[Depends(require_admin)])
 async def detect_subagents():
     """Report which local and remote agent backends are usable."""
     detections = await detect_all()
     return {"backends": [d.to_dict() for d in detections]}
 
 
-@router.get("/backends/options")
+@router.get("/backends/options", dependencies=[Depends(require_admin)])
 async def backend_options():
     """Synced model + reasoning-effort options per backend (settings page sync)."""
     from deeptutor.services.subagent.models import list_backend_options
@@ -70,7 +70,7 @@ async def backend_options():
     return {"backends": [o.to_dict() for o in options]}
 
 
-@router.post("/backends/{kind}/sync")
+@router.post("/backends/{kind}/sync", dependencies=[Depends(require_admin)])
 async def sync_backend(kind: str):
     """Re-pull one backend's model catalog (the settings "sync" button).
 
@@ -88,7 +88,7 @@ async def sync_backend(kind: str):
     return options.to_dict()
 
 
-@router.get("/connections")
+@router.get("/connections", dependencies=[Depends(require_admin)])
 async def list_connections():
     """List the current user's connected subagents."""
     manager = account_kb_manager()
@@ -113,7 +113,7 @@ async def list_connections():
     return {"connections": connections}
 
 
-@router.post("/connections")
+@router.post("/connections", dependencies=[Depends(require_admin)])
 async def create_connection(payload: ConnectSubagentRequest):
     """Connect a local or remote subagent as a selectable KB."""
     name = (payload.name or "").strip()
@@ -152,7 +152,7 @@ async def create_connection(payload: ConnectSubagentRequest):
     }
 
 
-@router.delete("/connections/{name}")
+@router.delete("/connections/{name}", dependencies=[Depends(require_admin)])
 async def delete_connection(name: str):
     """Disconnect a subagent (removes the pointer KB; touches no files)."""
     manager = account_kb_manager()
@@ -185,6 +185,12 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     native run as newline-delimited JSON, in the same channel shape the chat WS
     uses, so the sidebar transcript renders it identically.
     """
+    from deeptutor.services.plans.access import PlanAccessError, require_student_llm_path
+
+    try:
+        require_student_llm_path("subagent_direct")
+    except PlanAccessError as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from None
     message = (payload.message or "").strip()
     if not message:
         raise HTTPException(status_code=400, detail="A non-empty 'message' is required.")
@@ -261,7 +267,7 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
 
-@router.get("/settings")
+@router.get("/settings", dependencies=[Depends(require_admin)])
 async def get_settings():
     """Read the consult budget and per-backend run config."""
     return load_subagent_settings().to_dict()

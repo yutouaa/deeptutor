@@ -33,6 +33,8 @@ from typing import Any, Awaitable, Callable, Literal
 import uuid
 
 from deeptutor.services.file_io import atomic_write_text as _atomic_write
+from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope, capture_billing_identity, current_billing_identity
+from deeptutor.services.plans.store import get_plan_store
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +75,8 @@ class Run:
     params: dict[str, Any]
     language: str
     user_label: str
+    billing: BillingIdentity | None = field(default=None, repr=False)
+    account_id: str | None = field(default=None, repr=False)
     status: RunStatus = "queued"
     started_at: str = ""
     ended_at: str | None = None
@@ -91,6 +95,7 @@ class Run:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
+            "operation_id": self.billing.operation_id if self.billing else self.id,
             "layer": self.layer,
             "key": self.key,
             "mode": self.mode,
@@ -127,13 +132,46 @@ class RunManager:
         self._active: dict[tuple[str, str], str] = {}
         self._lock = asyncio.Lock()
 
+    @staticmethod
+    def _account() -> str:
+        from deeptutor.multi_user.context import get_current_user_or_none
+        billing = current_billing_identity()
+        user = get_current_user_or_none()
+        return billing.account_id if billing else user.id if user else ""
+
     # ── Lookup ─────────────────────────────────────────────────────────
 
     def get(self, run_id: str) -> Run | None:
-        return self._runs.get(run_id)
+        from deeptutor.multi_user.context import get_current_user_or_none
+
+        user = get_current_user_or_none()
+        billing = current_billing_identity()
+        account_id = billing.account_id if billing else user.id if user else None
+        run = self._runs.get(run_id)
+        if run is not None:
+            owner = run.billing.account_id if run.billing else run.account_id
+            return run if owner is None or owner == account_id else None
+        if account_id is None:
+            return None
+        saved = get_plan_store().operation(run_id, account_id)
+        data = saved.get("result")
+        if not data or "mode" not in data:
+            return None
+        run = Run(id=data["id"], layer=data["layer"], key=data["key"], mode=data["mode"],
+            params=data["params"], language=data["language"], user_label=account_id,
+            account_id=account_id,
+            status=data["status"] if data["status"] not in ("queued", "running") else "error",
+            started_at=data["started_at"], ended_at=data.get("ended_at"),
+            error=data.get("error") or ("The interrupted run is retained for reconciliation; it will not be rerun"
+                                       if data["status"] in ("queued", "running") else None))
+        run.events = [RunEvent(**event) for event in data.get("events", [])]
+        run._next_seq = max((event.seq for event in run.events), default=-1) + 1
+        self._runs[run_id] = run
+        self._order.append(run_id)
+        return run
 
     def active_for(self, layer: str, key: str) -> Run | None:
-        run_id = self._active.get((layer, key))
+        run_id = self._active.get((self._account(), layer, key))
         if run_id is None:
             return None
         run = self._runs.get(run_id)
@@ -142,7 +180,7 @@ class RunManager:
     def list_for(self, layer: str | None = None, key: str | None = None) -> list[Run]:
         out: list[Run] = []
         for rid in self._order:
-            run = self._runs.get(rid)
+            run = self.get(rid)
             if run is None:
                 continue
             if layer is not None and run.layer != layer:
@@ -164,6 +202,7 @@ class RunManager:
         params: dict[str, Any] | None = None,
         language: str = "en",
         user_label: str = "anonymous",
+        operation_id: str | None = None,
     ) -> Run:
         """Register and kick off a new run.
 
@@ -171,11 +210,24 @@ class RunManager:
         and runs the consolidator mode. The manager wires the callback to
         the event buffer + waiter machinery.
         """
+        identity = capture_billing_identity(operation_id or uuid.uuid4().hex, "memory")
+        ledger = get_plan_store()
+        claim = await asyncio.to_thread(ledger.begin_execution, identity,
+            {"layer": layer, "key": key, "mode": mode, "params": params, "language": language})
+        if not claim["created"]:
+            old = self.get(identity.operation_id)
+            if old is not None:
+                return old
+            raise PlanAccessError("operation_result_pending", "Recover the original memory operation")
+        if mode != "merge":
+            from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+            apply_allowed_llm_selection((params or {}).get("llm_selection"))
         async with self._lock:
             if self.active_for(layer, key) is not None:
                 raise RunBusyError(f"a run is already in progress for {layer}/{key}")
             run = Run(
-                id=uuid.uuid4().hex,
+                id=identity.operation_id,
+                billing=identity,
                 layer=layer,
                 key=key,
                 mode=mode,
@@ -187,10 +239,12 @@ class RunManager:
             )
             self._runs[run.id] = run
             self._order.append(run.id)
-            self._active[(layer, key)] = run.id
+            self._active[(identity.account_id, layer, key)] = run.id
             self._evict_if_needed()
 
-        run._task = asyncio.create_task(self._drive(run, runner))
+        await self._persist(run)
+        with billing_scope(identity):
+            run._task = asyncio.create_task(self._drive(run, runner))
         return run
 
     async def cancel(self, run_id: str) -> bool:
@@ -266,8 +320,8 @@ class RunManager:
     ) -> None:
         token = _current_run.set(run)
         run.status = "running"
-        await self._emit(run, {"stage": "run_started", "run_id": run.id, "mode": run.mode})
         try:
+            await self._emit(run, {"stage": "run_started", "run_id": run.id, "mode": run.mode})
 
             async def on_event(evt: dict[str, Any]) -> None:
                 await self._emit(run, evt)
@@ -293,12 +347,16 @@ class RunManager:
             await self._emit(run, {"stage": "error", "message": str(exc)})
         finally:
             run.ended_at = _now_iso()
-            await self._emit(run, {"stage": "run_ended", "status": run.status})
-            self._active.pop((run.layer, run.key), None)
-            # Wake any remaining waiters so they observe the terminal state.
-            for w in list(run._waiters):
-                w.set()
-            _current_run.reset(token)
+            try:
+                await self._emit(run, {"stage": "run_ended", "status": run.status})
+                if run.billing:
+                    await asyncio.to_thread(get_plan_store().finish_execution, run.billing,
+                                            "settled" if run.status == "done" else "failed")
+            finally:
+                self._active.pop((run.billing.account_id if run.billing else self._account(), run.layer, run.key), None)
+                for w in list(run._waiters):
+                    w.set()
+                _current_run.reset(token)
 
     async def _emit(self, run: Run, payload: dict[str, Any]) -> RunEvent:
         event = RunEvent(seq=run._next_seq, ts=_now_iso(), payload=payload)
@@ -308,9 +366,15 @@ class RunManager:
             # Cursors are absolute. Never renumber retained events: a client
             # may reconnect with a cursor issued before this ring wrapped.
             run.events.pop(0)
+        await self._persist(run)
         for w in list(run._waiters):
             w.set()
         return event
+
+    async def _persist(self, run: Run) -> None:
+        if run.billing is not None:
+            await asyncio.to_thread(get_plan_store().update_execution, run.billing,
+                result={**run.to_dict(), "events": [{"seq": e.seq, "ts": e.ts, "payload": e.payload} for e in run.events]})
 
     def _evict_if_needed(self) -> None:
         while len(self._order) > _MAX_HISTORY:

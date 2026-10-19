@@ -110,3 +110,5 @@ it('uploads real audio and displays its transcript', async () => {
   await screen.findByText('Hello from the recording')
   expect(JSON.parse(mock.fetch.mock.calls[0][1].body).audio).toBe(btoa('spoken audio'))
 })
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

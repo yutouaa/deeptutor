@@ -460,6 +460,7 @@ def test_edit_action_forwards_request_fields_to_agent(client, agent):
     response = client.post(
         "/documents/actions/edit",
         json={
+            "operation_id": "op-edit-0001",
             "text": "draft text",
             "instruction": "make it shorter",
             "action": "shorten",
@@ -491,8 +492,38 @@ def test_edit_action_maps_agent_exception_to_500(client, agent):
     assert "boom" in response.json()["detail"]
 
 
+def test_edit_replay_uses_client_operation_without_second_model_call(client, agent):
+    request = {"operation_id": "same-edit", "text": "draft", "instruction": "shorten"}
+    first = client.post("/documents/actions/edit", json=request)
+    second = client.post("/documents/actions/edit", json=request)
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
+    assert len([call for call in agent.calls if call[0] == "process"]) == 1
+    assert client.post("/documents/actions/edit", json={**request, "text": "changed"}).status_code == 403
+
+
+def test_failed_stream_keeps_partial_body_and_unknown_operation_never_resends(client, agent, monkeypatch):
+    from deeptutor.services.plans.store import get_plan_store
+
+    sent = []
+    async def failed_stream(**kwargs):
+        sent.append(1)
+        yield "unfinished body"
+        raise RuntimeError("response lost")
+
+    monkeypatch.setattr(agent, "stream_llm", failed_stream)
+    request = {"operation_id": "partial-edit", "selected_text": "original draft", "instruction": "rewrite"}
+    first = client.post("/documents/actions/edit-react/stream", json=request)
+    assert first.status_code == 200 and "response lost" in first.text
+    original = get_plan_store().operation("partial-edit", "local-admin")
+    assert original["status"] == "unknown"
+    assert original["partial_result"]["edited_text"] == "unfinished body"
+    assert client.post("/documents/actions/edit-react/stream", json=request).status_code == 403
+    assert sent == [1]
+
+
 def test_automark_forwards_text_and_returns_payload(client, agent):
-    response = client.post("/documents/actions/automark", json={"text": "mark me"})
+    response = client.post("/documents/actions/automark", json={"text": "mark me", "operation_id": "op-mark-0001"})
     assert response.status_code == 200, response.text
     assert response.json() == {
         "marked_text": "marked::mark me",
@@ -511,14 +542,14 @@ def test_automark_maps_agent_exception_to_500(client, agent):
 def test_react_edit_strips_output_fence_and_reports_tools_used(client, agent):
     response = client.post(
         "/documents/actions/edit-react",
-        json={"selected_text": "source text", "instruction": "shorten", "tools": ["web"]},
+        json={"operation_id": "react-edit-request", "selected_text": "source text", "instruction": "shorten", "tools": ["web"]},
     )
     assert response.status_code == 200, response.text
     payload = response.json()
     assert set(payload) == {"edited_text", "operation_id", "tools_used"}
     assert payload["edited_text"] == "Edited body"
     assert payload["tools_used"] == ["web"]
-    assert _DOC_ID_RE_OR_TIMESTAMP(payload["operation_id"])
+    assert payload["operation_id"] == "react-edit-request"
     gathered = [call for call in agent.calls if call[0] == "gather_context"]
     assert gathered == [("gather_context", "web", None, "shorten")]
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from deeptutor.services.session.protocol import TurnRepository
@@ -46,12 +47,29 @@ class TurnRecoveryService:
         turn = await self.repository.get_turn(turn_id)
         if turn is None:
             return None
-        if turn.get("status") not in {
+        if await self.coordinator.get_lease(turn_id) is not None:
+            return None
+        from deeptutor.services.plans.store import get_plan_store
+
+        live = turn.get("status") in {
             TurnStatus.QUEUED.value,
             TurnStatus.RUNNING.value,
             TurnStatus.WAITING_INPUT.value,
-        }:
+        }
+        if not live and turn.get("failure_code") != TurnFailureCode.WORKER_LOST.value:
             return False
+        if live:
+            changed = await self.repository.transition_turn(
+                turn_id, TurnStatus.FAILED.value, expected_status=str(turn["status"]),
+                fencing_token=int(turn.get("fencing_token") or 0),
+                error="The worker executing this turn was lost; regenerate to retry",
+                failure_code=TurnFailureCode.WORKER_LOST.value, retryable=True,
+            )
+            if not changed:
+                return None
+        if await self.coordinator.get_lease(turn_id) is not None:
+            return None
+        await asyncio.to_thread(get_plan_store().reconcile_lost_turn, turn_id)
         await self.coordinator.publish_event(
             turn_id,
             {
@@ -90,15 +108,7 @@ class TurnRecoveryService:
                 events,
                 fencing_token=int(turn.get("fencing_token") or 0),
             )
-        return await self.repository.transition_turn(
-            turn_id,
-            TurnStatus.FAILED.value,
-            expected_status=str(turn["status"]),
-            fencing_token=int(turn.get("fencing_token") or 0),
-            error="The worker executing this turn was lost; regenerate to retry",
-            failure_code=TurnFailureCode.WORKER_LOST.value,
-            retryable=True,
-        )
+        return True
 
 
 __all__ = ["TurnRecoveryService"]

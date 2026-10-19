@@ -302,6 +302,7 @@ class BaseAgent(ABC):
         user_prompt: str,
         response: str,
         stage: str | None = None,
+        measurements: list[dict] | None = None,
     ):
         """
         Track token usage using available tracker.
@@ -335,6 +336,18 @@ class BaseAgent(ABC):
 
         # 2. Always use shared LLMStats
         stats = self.get_stats(self.module_name)
+        if measurements:
+            for measurement in measurements:
+                quote = measurement.get("cost_quote") or {}
+                stats.add_call(
+                    model=measurement["model"],
+                    provider=measurement["provider"],
+                    prompt_tokens=measurement["prompt_tokens"],
+                    completion_tokens=measurement["completion_tokens"],
+                    price_cny=(quote.get("estimate") or {}).get("price_cny"),
+                    billable_tokens=quote.get("billable_tokens"),
+                )
+            return
         stats.add_call(
             model=model,
             system_prompt=system_prompt,
@@ -457,6 +470,10 @@ class BaseAgent(ABC):
         )
 
         # Call LLM via factory (routes to cloud or local provider)
+        from deeptutor.services.llm.metrics import call_observer
+
+        measurements: list[dict] = []
+        observation = call_observer.set(measurements)
         response = None
         try:
             response = await llm_complete(
@@ -480,6 +497,8 @@ class BaseAgent(ABC):
             )
             self.logger.error(f"LLM call failed: {e}")
             raise
+        finally:
+            call_observer.reset(observation)
 
         # Calculate duration
         call_duration = time.time() - start_time
@@ -491,6 +510,7 @@ class BaseAgent(ABC):
             user_prompt=user_prompt,
             response=response,
             stage=stage_label,
+            measurements=measurements,
         )
 
         # Log output
@@ -629,6 +649,11 @@ class BaseAgent(ABC):
         start_time = time.time()
         full_response = ""
 
+        from deeptutor.services.llm.metrics import call_observer
+
+        measurements: list[dict] = []
+        observation = call_observer.set(measurements)
+
         try:
             # Stream via factory (routes to cloud or local provider)
             async for chunk in llm_stream(
@@ -661,6 +686,7 @@ class BaseAgent(ABC):
                 user_prompt=user_prompt,
                 response=full_response,
                 stage=stage_label,
+                measurements=measurements,
             )
 
             # Log output
@@ -691,6 +717,8 @@ class BaseAgent(ABC):
             )
             self.logger.error(f"LLM streaming failed: {e}")
             raise
+        finally:
+            call_observer.reset(observation)
 
     # -------------------------------------------------------------------------
     # Prompt Helpers

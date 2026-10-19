@@ -137,3 +137,247 @@ def test_cache_only_anthropic_usage_and_malformed_counts():
         == 100
     )
     assert usage_breakdown({"prompt_tokens": float("inf")}) == {}
+
+
+@pytest.fixture
+def saved_cash_runtime(monkeypatch, tmp_path):
+    """Real isolated saved ready versions; all prices/protocols are fixtures."""
+    import json
+    from copy import deepcopy
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from deeptutor.multi_user import model_access
+    from deeptutor.services.llm.config import LLMConfig
+    from deeptutor.services.plans.store import PlanStore
+
+    config = LLMConfig(
+        model="gpt-4o-mini-2024-07-18", api_key="fixture-not-a-key",
+        base_url="https://api.openai.com/v1", provider_name="openai", binding="openai",
+        profile_id="cash-profile", model_id="cash-model", wire_api="chat_completions",
+    )
+    # Saved before both live-clock calls and the explicit 2026-10-14 band call.
+    store = PlanStore(tmp_path / "cash" / "plans.sqlite3",
+                      clock=lambda: datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp())
+    catalog = {"services": {"llm": {"profiles": [{
+        "id": config.profile_id, "models": [{"id": config.model_id}],
+    }]}}}
+    monkeypatch.setattr(metrics, "_catalog_binding", lambda *_: config)
+    monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
+    monkeypatch.setattr("deeptutor.services.plans.store.get_plan_store", lambda: store)
+    document = {"schema_version": 1, "currency": "CNY", "unit": "1M_tokens", "entries": [{
+        "provider_name": "openai", "profile_id": config.profile_id,
+        "model_id": config.model_id, "supplier_model": config.model,
+        "source_url": "https://fixture.invalid/native-cny", "checked_at": "2026-10-01T00:00:00Z",
+        "effective_from": "2020-01-01T00:00:00Z", "effective_until": None,
+        "billing_time_basis": "request_start", "billing_time_basis_source": "fixture protocol",
+        "pricing": {"kind": "flat", "categories": {
+            "input": {"status": "priced", "price_cny": "0.123456"},
+            "cache_read": {"status": "priced", "price_cny": "0.010001"},
+            "output": {"status": "priced", "price_cny": "0.200000"},
+            "cache_write": {"status": "not_applicable", "contract_evidence": "fixture no write"},
+            "reasoning": {"status": "included", "included_in": "output", "contract_evidence": "fixture subset"},
+        }},
+    }]}
+
+    def save_document(value=None):
+        state = store.pricing_state()
+        payload = {"document": json.dumps(value or document), "base_price_version": state["latest_price_version"],
+                   "expected_revision": state["price_revision"]}
+        preview = store.pricing_preview(payload)
+        assert not preview["blockers"]
+        return store.save_price_version("admin", {
+            **payload, "operation_id": uuid4().hex, "preview_digest": preview["preview_digest"], "save_as": "ready",
+        })
+
+    def client(usage=None, *, streaming=False):
+        raw_usage = usage or {
+            "prompt_tokens": 4, "completion_tokens": 5, "total_tokens": 9,
+            "prompt_tokens_details": {"cached_tokens": 1},
+            "completion_tokens_details": {"reasoning_tokens": 2},
+        }
+
+        async def chunks():
+            yield NS(choices=[NS(delta=NS(content="fixture"))], usage=None)
+            yield NS(choices=[], usage=deepcopy(raw_usage))
+
+        async def create(**_):
+            if streaming:
+                return chunks()
+            return NS(model=config.model, usage=deepcopy(raw_usage), finish_reason="stop")
+
+        sdk = NS(base_url=config.base_url, chat=NS(completions=NS(create=create)))
+        metrics.instrument_plan_client(sdk, config=config, endpoint=config.base_url)
+        return metrics.instrument_client(sdk, model=config.model, provider=config.provider_name)
+
+    return store, config, document, save_document, client
+
+
+@pytest.mark.asyncio
+async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_result(saved_cash_runtime):
+    from deeptutor.agents._shared.capability_result import emit_capability_result
+    from deeptutor.agents.base_agent import BaseAgent
+    from deeptutor.logging.stats.llm_stats import LLMStats
+    from deeptutor.runtime.agentic.usage import UsageTracker
+
+    store, config, _, save, client = saved_cash_runtime
+    saved = save()
+    assert store.pricing_state()["current_conversion_version"] is None
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        tracker = UsageTracker()
+        response = await client().chat.completions.create(model=config.model)
+        tracker.add_from_response(response)
+        assert tracker.summary()["total_cost_cny"] == "0.000001380369"
+        assert collector.summary()["total_cost_cny"] == "0.000001380369"
+        call = collector.calls[0]
+        assert call["cost_quote"]["price_version"] == saved["version"]
+        assert call["cost_quote"]["billable_tokens"] == {
+            "input": 3, "cache_read": 1, "cache_write": 0, "output": 5, "reasoning": 0,
+        }
+        stats = LLMStats()
+        agent = NS(token_tracker=None, module_name="fixture", agent_name="fixture", get_stats=lambda _: stats)
+        BaseAgent._track_tokens(agent, config.model, "", "", "", measurements=collector.calls)
+        assert stats.get_summary()["total_cost_cny"] == "0.000001380369"
+        payloads = []
+
+        async def result(payload, **_):
+            payloads.append(payload)
+
+        await emit_capability_result(NS(result=result), {"response": "answer"}, source="fixture", usage=tracker)
+        assert payloads[0]["metadata"]["cost_summary"]["total_cost_cny"] == "0.000001380369"
+        assert len(payloads[0]["metadata"]["usage_summary"]["call_details"]) == 1
+        from deeptutor.services.llm import usage_ledger
+
+        ledger = usage_ledger.usage_records(0, 9999999999)
+        assert ledger[0]["summaries"][0]["total_tokens"] == 9
+        raw_ledger = usage_ledger.ledger_path().read_bytes()
+        assert b"cost_cny" not in raw_ledger and b"binding_proof" not in raw_ledger
+    finally:
+        metrics.current_usage.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_cash_source_update_freezes_old_calls_and_mixed_unknown_propagates(saved_cash_runtime):
+    from copy import deepcopy
+    store, config, document, save, client = saved_cash_runtime
+    old_version = save()["version"]
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        await client().chat.completions.create(model=config.model)
+        next_document = deepcopy(document)
+        next_document["entries"][0]["pricing"]["categories"]["output"]["price_cny"] = "2.000000"
+        new_version = save(next_document)["version"]
+        await client().chat.completions.create(model=config.model)
+        assert collector.calls[0]["cost_quote"]["price_version"] == old_version
+        assert collector.calls[0]["cost_cny"] == "0.000001380369"
+        assert collector.calls[1]["cost_quote"]["price_version"] == new_version
+        assert collector.calls[1]["cost_cny"] == "0.000010380369"
+        assert collector.summary()["total_cost_cny"] == "0.000011760738"
+        unknown = deepcopy(document)
+        unknown["entries"][0]["billing_time_basis"] = "provider_billed"
+        save(unknown)
+        await client().chat.completions.create(model=config.model)
+        assert collector.calls[-1]["cost_cny"] is None
+        assert collector.summary()["total_cost_cny"] is None
+        assert store.pricing_state()["current_conversion_version"] is None
+    finally:
+        metrics.current_usage.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_saved_explicit_daily_band_and_streaming_native_cash(saved_cash_runtime, monkeypatch):
+    from copy import deepcopy
+    from datetime import datetime, timezone
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 10, 14, 19, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(metrics, "datetime", FrozenDateTime)
+    _, config, document, save, client = saved_cash_runtime
+    entry = document["entries"][0]
+    categories = entry["pricing"]["categories"]
+    discounted = deepcopy(categories)
+    discounted["input"]["price_cny"] = "0.010000"
+    entry["pricing"] = {
+        "kind": "daily_bands", "timezone": "Asia/Shanghai", "bands": [
+            {"start": "00:00", "end": "02:00", "categories": deepcopy(categories)},
+            {"start": "02:00", "end": "08:00", "categories": discounted},
+            {"start": "08:00", "end": "24:00", "categories": deepcopy(categories)},
+        ],
+    }
+    save()
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        stream = await client(streaming=True).chat.completions.create(model=config.model, stream=True)
+        async for _ in stream:
+            pass
+        assert collector.summary()["total_cost_cny"] == "0.000001040001"
+        assert collector.calls[0]["cost_quote"]["estimate"]["band"]["start"] == "02:00"
+    finally:
+        metrics.current_usage.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["student", "missing"])
+async def test_supplier_costs_are_not_in_student_or_unknown_result(saved_cash_runtime, monkeypatch, role):
+    import json
+    from deeptutor.agents._shared.capability_result import emit_capability_result
+    from deeptutor.runtime.agentic.usage import UsageTracker
+
+    _, config, _, save, client = saved_cash_runtime
+    save()
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        tracker = UsageTracker()
+        response = await client().chat.completions.create(model=config.model)
+        tracker.add_from_response(response)
+        assert collector.calls[0]["cost_cny"] == "0.000001380369"
+        # An active student wins over the inherited management billing identity.
+        monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none",
+                            lambda: NS(is_admin=False) if role == "student" else None)
+        if role == "missing":
+            monkeypatch.setattr("deeptutor.services.plans.access.current_billing_identity", lambda: None)
+        payloads = []
+
+        async def result(payload, **_):
+            payloads.append(payload)
+
+        await emit_capability_result(NS(result=result), {"response": "answer"}, source="fixture", usage=tracker)
+        raw = json.dumps(payloads[0], ensure_ascii=False)
+        for field in ("cost_cny", "cost_quote", "price_cny", "price_version", "binding_proof", "source_url",
+                      "points_per_cny", "endpoint_fingerprint"):
+            assert field not in raw
+        assert payloads[0]["metadata"]["cost_summary"]["total_tokens"] == 9
+        assert payloads[0]["metadata"]["usage_summary"]["total_calls"] == 1
+    finally:
+        metrics.current_usage.reset(token)
+
+
+def test_cash_usage_rejects_conflicting_subsets_and_preserves_known_zero(saved_cash_runtime):
+    _, _, document, _, _ = saved_cash_runtime
+    categories = document["entries"][0]["pricing"]["categories"]
+    raw = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+           "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 0}}
+    assert metrics._cash_usage(raw, "chat", categories) == dict.fromkeys(metrics._CATEGORIES, 0)
+    raw["cached_tokens"] = 1
+    with pytest.raises(ValueError):
+        metrics._cash_usage(raw, "chat", categories)
+
+
+def test_student_cost_projection_cannot_carry_nested_payloads_in_token_fields(monkeypatch):
+    from deeptutor.logging.stats.llm_stats import project_cost_summary
+
+    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", lambda: NS(is_admin=False))
+    secret = {"source_url": "https://fixture.invalid/private", "points_per_cny": "7"}
+    assert project_cost_summary({"total_tokens": secret, "total_calls": 1, "total_cost_cny": "1"}) == {"total_calls": 1}
+    assert metrics.project_usage_summary({
+        "total_tokens": secret, "total_calls": 1,
+        "call_details": [{"call_id": "safe", "model": secret, "cost_quote": secret}],
+    }) == {"total_calls": 1, "call_details": [{"call_id": "safe"}]}

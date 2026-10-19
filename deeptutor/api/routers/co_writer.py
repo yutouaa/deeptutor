@@ -103,22 +103,7 @@ def _validated_llm_selection(payload: LLMSelectionPayload | None) -> dict[str, s
     try:
         selection = LLMSelection.from_payload(raw)
         if selection is None and not get_current_user().is_admin:
-            if not has_capability_access("llm"):
-                raise PermissionError(
-                    "No LLM model is assigned to your account. Please contact an administrator."
-                )
-            assigned = next(
-                (item for item in redacted_model_access().get("llm", []) if item.get("available")),
-                None,
-            )
-            if assigned is None:
-                raise PermissionError(
-                    "No LLM model is assigned to your account. Please contact an administrator."
-                )
-            selection = LLMSelection(
-                profile_id=str(assigned["profile_id"]),
-                model_id=str(assigned["model_id"]),
-            )
+            raise PermissionError("Select a model included in the active plan before editing.")
 
         if selection is None:
             return None
@@ -162,6 +147,7 @@ _DOCX_UPLOAD_CHUNK = 1024 * 1024
 
 
 class EditRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str = Field(max_length=_MAX_DOC_CHARS)
     instruction: str = Field(max_length=_MAX_INSTRUCTION_CHARS)
     action: Literal["rewrite", "shorten", "expand"] = "rewrite"
@@ -176,6 +162,7 @@ class EditResponse(BaseModel):
 
 
 class ReactEditRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     selected_text: str = Field(max_length=_MAX_SELECTION_CHARS)
     instruction: str = Field(default="", max_length=_MAX_INSTRUCTION_CHARS)
     mode: Literal["rewrite", "shorten", "expand", "none"] = "rewrite"
@@ -191,6 +178,7 @@ class ReactEditResponse(BaseModel):
 
 
 class AutoMarkRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str = Field(max_length=_MAX_DOC_CHARS)
     llm_selection: LLMSelectionPayload | None = None
 
@@ -338,7 +326,9 @@ async def _run_react_edit(
     from deeptutor.co_writer.edit_agent import append_history, print_stats
 
     selected_text, instruction, tools = _prepare_react_edit_request(request, language)
-    operation_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
+    from deeptutor.services.plans.access import current_billing_identity
+    billing = current_billing_identity()
+    operation_id = billing.operation_id if billing else uuid.uuid4().hex
 
     with _selected_edit_agent(llm_selection, language=language) as agent:
         # Optional reference retrieval before the edit. Each tool degrades to a
@@ -436,11 +426,20 @@ async def _run_react_edit(
                         stage="responding",
                     )
 
-        if stream is not None:
-            async with stream.stage("responding", source="co_writer_react_edit"):
+        try:
+            if stream is not None:
+                async with stream.stage("responding", source="co_writer_react_edit"):
+                    await _consume()
+            else:
                 await _consume()
-        else:
-            await _consume()
+        except BaseException as exc:
+            partial = "".join(response_chunks) or getattr(exc, "partial_text", "")
+            if billing is not None and partial:
+                from deeptutor.services.plans.store import get_plan_store
+                await asyncio.shield(asyncio.to_thread(get_plan_store().update_execution, billing,
+                    partial_result={"edited_text": partial,
+                                    "operation_id": operation_id, "unfinished": True}))
+            raise
 
         edited_text = _clean_react_edit_output(
             "".join(response_chunks),
@@ -472,6 +471,9 @@ async def _run_react_edit(
             "operation_id": operation_id,
             "tools_used": tools_used,
         }
+        if billing is not None:
+            from deeptutor.services.plans.store import get_plan_store
+            await asyncio.to_thread(get_plan_store().update_execution, billing, result=result)
         if stream is not None:
             await stream.result(result, source="co_writer_react_edit")
         return result
@@ -496,6 +498,8 @@ async def _stream_react_edit(
                 llm_selection=llm_selection,
                 stream=bus,
             )
+        except PermissionError as exc:
+            error_holder.update(detail=str(exc), code=getattr(exc, "code", "plan_access_denied"))
         except HTTPException as exc:
             error_holder["detail"] = str(exc.detail)
         except Exception as exc:
@@ -518,7 +522,64 @@ async def _stream_react_edit(
             task.cancel()
 
 
+
+def _edit_operation(handler):
+    from functools import wraps
+    from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+    from deeptutor.services.plans.store import get_plan_store
+
+    @wraps(handler)
+    async def run(request):
+        from deeptutor.multi_user.context import get_current_user_or_none
+
+        user = get_current_user_or_none()
+        if not request.operation_id and (user is None or not user.is_admin):
+            raise HTTPException(422, detail="A stable operation_id is required")
+        identity = capture_billing_identity(request.operation_id or uuid.uuid4().hex, "co_writer")
+        ledger = get_plan_store()
+        claim = None
+        try:
+            claim = await asyncio.to_thread(ledger.begin_execution, identity, request.model_dump())
+            if not claim["created"]:
+                saved = ledger.operation(identity.operation_id, identity.account_id, is_admin=identity.is_admin)
+                if saved["status"] == "complete":
+                    if handler.__name__ == "edit_text_react_stream":
+                        return StreamingResponse(iter([f"event: result\ndata: {json.dumps(saved['result'])}\n\n"]),
+                                                 media_type="text/event-stream")
+                    return saved["result"]
+                raise PlanAccessError("operation_result_pending", "Recover the original edit operation")
+            with billing_scope(identity):
+                result = await handler(request)
+            if isinstance(result, StreamingResponse):
+                iterator = result.body_iterator
+
+                async def scoped_stream():
+                    with billing_scope(identity):
+                        try:
+                            async for chunk in iterator:
+                                yield chunk
+                        finally:
+                            await asyncio.shield(asyncio.to_thread(ledger.finish_execution, identity))
+
+                result.body_iterator = scoped_stream()
+                return result
+            result["operation_id"] = identity.operation_id
+            await asyncio.to_thread(ledger.update_execution, identity, result=result)
+            await asyncio.to_thread(ledger.finish_execution, identity)
+            return result
+        except PlanAccessError as exc:
+            if claim and claim["created"]:
+                await asyncio.to_thread(ledger.finish_execution, identity, "failed")
+            raise HTTPException(403, detail=exc.detail) from exc
+        except BaseException:
+            if claim and claim["created"]:
+                await asyncio.shield(asyncio.to_thread(ledger.finish_execution, identity, "failed"))
+            raise
+
+    return run
+
 @router.post("/documents/actions/edit", response_model=EditResponse)
+@_edit_operation
 async def edit_text(request: EditRequest):
     from deeptutor.co_writer.edit_agent import print_stats
 
@@ -541,12 +602,17 @@ async def edit_text(request: EditRequest):
 
         return result
 
+    except HTTPException:
+        raise
+    except PermissionError:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/documents/actions/edit-react", response_model=ReactEditResponse)
+@_edit_operation
 async def edit_text_react(request: ReactEditRequest):
     try:
         return await _run_react_edit(
@@ -556,12 +622,15 @@ async def edit_text_react(request: ReactEditRequest):
         )
     except HTTPException:
         raise
+    except PermissionError:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/documents/actions/edit-react/stream")
+@_edit_operation
 async def edit_text_react_stream(request: ReactEditRequest):
     try:
         llm_selection = _validated_llm_selection(request.llm_selection)
@@ -576,6 +645,7 @@ async def edit_text_react_stream(request: ReactEditRequest):
 
 
 @router.post("/documents/actions/automark", response_model=AutoMarkResponse)
+@_edit_operation
 async def auto_mark_text(request: AutoMarkRequest):
     """AI auto-mark text"""
     from deeptutor.co_writer.edit_agent import print_stats
@@ -592,6 +662,10 @@ async def auto_mark_text(request: AutoMarkRequest):
         print_stats()
 
         return result
+    except HTTPException:
+        raise
+    except PermissionError:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
@@ -711,6 +785,8 @@ async def list_documents() -> dict[str, list[DocumentSummaryResponse]]:
         storage = get_co_writer_storage()
         summaries = storage.list_documents()
         return {"documents": [DocumentSummaryResponse.from_summary(s) for s in summaries]}
+    except HTTPException:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
@@ -723,6 +799,8 @@ async def create_document(request: CreateDocumentRequest) -> DocumentResponse:
         storage = get_co_writer_storage()
         document = storage.create_document(title=request.title, content=request.content)
         return DocumentResponse.from_model(document)
+    except HTTPException:
+        raise
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))

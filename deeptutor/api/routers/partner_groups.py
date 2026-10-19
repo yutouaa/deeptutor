@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -39,6 +40,7 @@ class UpdatePartnerGroupRequest(BaseModel):
 
 
 class PartnerGroupMessageRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     content: str = Field(..., min_length=1)
     session_key: str = Field(default="default", min_length=1, max_length=120)
     # ``None`` means parse @mentions from content; [] deliberately means no
@@ -47,6 +49,7 @@ class PartnerGroupMessageRequest(BaseModel):
 
 
 class PartnerInvocationActionRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     session_key: str = Field(default="default", min_length=1, max_length=120)
 
 
@@ -62,10 +65,12 @@ class WhiteboardPinRequest(BaseModel):
 
 
 class PartnerSeatRetryRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     session_key: str = Field(..., min_length=1, max_length=120)
 
 
 class RoundSummaryRequest(BaseModel):
+    operation_id: str | None = Field(default=None, min_length=1, max_length=128)
     session_key: str = Field(..., min_length=1, max_length=120)
     partner_id: str = Field(..., min_length=1, max_length=80)
 
@@ -75,6 +80,45 @@ def _group_or_404(group_id: str):
     if group is None:
         raise HTTPException(status_code=404, detail="Partner Group not found")
     return group
+
+
+def _charged_operation_id(value: str | None) -> str:
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.plans.access import PlanAccessError
+
+    actor = get_current_user_or_none()
+    if actor is None:
+        raise PlanAccessError("billing_identity_missing", "The authenticated Group payer is missing")
+    value = str(value or "").strip()
+    if value and len(value) <= 128:
+        return value
+    if actor.is_admin and not value:
+        return f"group-maintenance:{uuid4().hex}"
+    raise PlanAccessError("operation_id_required", "A stable operation_id is required for this action")
+
+
+def _execution_http_error(exc: PermissionError):
+    code = getattr(exc, "code", "operation_forbidden")
+    status = 409 if code in {"operation_conflict", "operation_in_progress"} else 403
+    return HTTPException(status_code=status, detail=getattr(exc, "detail", str(exc)))
+
+
+def _ws_error(exc, operation_id=None):
+    return {"type": "error", "content": str(exc),
+            **({"code": exc.code} if hasattr(exc, "code") else {}),
+            **({"operation_id": operation_id} if operation_id else {})}
+
+
+async def _live_result(live):
+    if live.task is not None:
+        await live.task
+    failure = next((frame for frame in reversed(live.frames) if frame.get("type") == "error"), None)
+    if failure is not None:
+        raise HTTPException(status_code=500, detail=str(failure.get("content") or "Group execution failed"))
+    done = next((frame for frame in reversed(live.frames) if frame.get("type") == "done"), None)
+    if done is None:
+        raise HTTPException(status_code=409, detail="Group execution has no completed result")
+    return done["result"]
 
 
 @router.get("")
@@ -221,15 +265,18 @@ async def create_partner_invocation(
 async def send_partner_group_message(group_id: str, payload: PartnerGroupMessageRequest):
     _group_or_404(group_id)
     try:
-        result = await get_partner_group_manager().send_message(
+        live = get_partner_group_manager().start_live_turn(
             group_id,
             content=payload.content,
             session_key=payload.session_key,
             mentions=payload.mentions,
+            operation_id=_charged_operation_id(payload.operation_id),
         )
+    except PermissionError as exc:
+        raise _execution_http_error(exc) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return result.to_dict()
+    return await _live_result(live)
 
 
 @router.post("/{group_id}/turns/{turn_id}/partners/{partner_id}/retry")
@@ -246,20 +293,15 @@ async def retry_partner_group_seat(
             turn_id=turn_id,
             partner_id=partner_id,
             session_key=payload.session_key,
+            operation_id=_charged_operation_id(payload.operation_id),
         )
+    except PermissionError as exc:
+        raise _execution_http_error(exc) from None
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    assert live.task is not None
-    await live.task
-    failure = next((frame for frame in reversed(live.frames) if frame.get("type") == "error"), None)
-    if failure is not None:
-        raise HTTPException(status_code=500, detail=str(failure.get("content") or "Retry failed"))
-    done = next((frame for frame in reversed(live.frames) if frame.get("type") == "done"), None)
-    if done is None:
-        raise HTTPException(status_code=500, detail="Retry ended without a result")
-    return done["result"]
+    return await _live_result(live)
 
 
 @router.post("/{group_id}/rounds/{turn_id}/summary")
@@ -275,24 +317,16 @@ async def summarize_partner_group_round(
             turn_id=turn_id,
             partner_id=payload.partner_id,
             session_key=payload.session_key,
+            operation_id=_charged_operation_id(payload.operation_id),
         )
+    except PermissionError as exc:
+        raise _execution_http_error(exc) from None
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         status_code = 409 if "still in progress" in str(exc) else 422
         raise HTTPException(status_code=status_code, detail=str(exc)) from None
-    assert live.task is not None
-    await live.task
-    failure = next((frame for frame in reversed(live.frames) if frame.get("type") == "error"), None)
-    if failure is not None:
-        raise HTTPException(
-            status_code=500,
-            detail=str(failure.get("content") or "Round summary failed"),
-        )
-    done = next((frame for frame in reversed(live.frames) if frame.get("type") == "done"), None)
-    if done is None:
-        raise HTTPException(status_code=500, detail="Round summary ended without a result")
-    return done["result"]
+    return await _live_result(live)
 
 
 @router.post("/{group_id}/invocations/{invocation_id}/approve")
@@ -303,16 +337,20 @@ async def approve_partner_invocation(
 ):
     _group_or_404(group_id)
     try:
-        reply = await get_partner_group_manager().approve_invocation(
+        live = get_partner_group_manager().start_live_invocation(
             group_id,
-            invocation_id,
+            invocation_id=invocation_id,
             session_key=payload.session_key,
+            operation_id=_charged_operation_id(payload.operation_id),
         )
+    except PermissionError as exc:
+        raise _execution_http_error(exc) from None
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    return reply.to_dict()
+    result = await _live_result(live)
+    return result["reply"]
 
 
 @router.post("/{group_id}/invocations/{invocation_id}/reject")
@@ -430,8 +468,8 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         target_partner_id=str(data.get("target_partner_id") or ""),
                         question=str(data.get("question") or ""),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
                 await send({"type": "invocation_updated", "invocation": invocation.to_dict()})
                 continue
@@ -441,9 +479,10 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         group_id,
                         invocation_id=str(data.get("invocation_id") or ""),
                         session_key=session_key,
+                        operation_id=_charged_operation_id(data.get("operation_id")),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
             elif action == "reject_invocation":
                 try:
@@ -452,8 +491,8 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         str(data.get("invocation_id") or ""),
                         session_key=session_key,
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
                 await send({"type": "invocation_updated", "invocation": invocation.to_dict()})
                 continue
@@ -464,9 +503,10 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         turn_id=str(data.get("turn_id") or ""),
                         partner_id=str(data.get("partner_id") or ""),
                         session_key=session_key,
+                        operation_id=_charged_operation_id(data.get("operation_id")),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
             elif action == "summarize_round":
                 try:
@@ -475,9 +515,10 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         turn_id=str(data.get("turn_id") or ""),
                         partner_id=str(data.get("partner_id") or ""),
                         session_key=session_key,
+                        operation_id=_charged_operation_id(data.get("operation_id")),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
             elif action == "cancel":
                 try:
@@ -486,8 +527,8 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         session_key,
                         invocation_id=str(data.get("invocation_id") or ""),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
                 attach(live)
                 await send(
@@ -510,9 +551,10 @@ async def partner_group_ws(ws: WebSocket, group_id: str):
                         content=payload.content,
                         session_key=payload.session_key,
                         mentions=payload.mentions,
+                        operation_id=_charged_operation_id(payload.operation_id),
                     )
-                except (LookupError, ValueError) as exc:
-                    await send({"type": "error", "content": str(exc)})
+                except (LookupError, ValueError, PermissionError) as exc:
+                    await send(_ws_error(exc, data.get("operation_id")))
                     continue
             # Push frames in a separate task so this receive loop remains able
             # to approve/reject/cancel while Partners are still running.

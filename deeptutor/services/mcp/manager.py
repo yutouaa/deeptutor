@@ -58,6 +58,27 @@ _NAME_SANITIZE_RE = re.compile(r"[^a-zA-Z0-9_-]")
 #: tenant's live session.
 SHARED_OWNER = "_shared"
 
+
+def _admin_owner(owner: str) -> bool:
+    """Personal service overlays belong only to administrator accounts."""
+    from deeptutor.multi_user.identity import get_user_by_id
+    from deeptutor.multi_user.models import LOCAL_ADMIN_ID
+
+    if owner == LOCAL_ADMIN_ID:
+        return True
+    record = get_user_by_id(owner)
+    return bool(record and record[1].get("role") == "admin" and not record[1].get("disabled"))
+
+
+def _admin_scope_allowed(owner: str) -> bool:
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.plans.access import current_billing_identity
+
+    payer = current_billing_identity()
+    user = get_current_user_or_none()
+    allowed = payer.is_admin if payer is not None else user is not None and user.is_admin
+    return allowed and _admin_owner(owner)
+
 #: Matches the MCP SDK's ``ProgressFnT``: ``(progress, total, message)``. Spelled
 #: out here rather than imported so this module keeps its lazy ``mcp`` import —
 #: the package is an optional dependency.
@@ -303,6 +324,8 @@ class MCPConnectionManager:
         """
         if owner == SHARED_OWNER:
             return self.adapters_for(SHARED_OWNER)
+        if not _admin_scope_allowed(owner):
+            return []
         from deeptutor.services.mcp.user_config import load_user_mcp_config
 
         async with self._lock_for(owner):
@@ -325,6 +348,8 @@ class MCPConnectionManager:
         if owner == SHARED_OWNER:
             await self.reload()
             return
+        if not _admin_scope_allowed(owner):
+            raise PermissionError("MCP configuration is managed by an administrator.")
         from deeptutor.services.mcp.user_config import load_user_mcp_config
 
         async with self._lock_for(owner):
@@ -431,6 +456,8 @@ class MCPConnectionManager:
         on_progress: "ProgressCallback | None" = None,
     ) -> str:
         """Invoke a tool on a connected server; one retry on transient errors."""
+        if owner != SHARED_OWNER and not _admin_scope_allowed(owner):
+            return "(Personal MCP services require an administrator; no tool was invoked)"
         conn = self._connections.get((owner, server_name))
         if conn is None or conn.session is None or conn.status != "connected":
             return f"(MCP server {server_name!r} is not connected)"

@@ -383,6 +383,8 @@ class LLMProvider(ABC):
                 )
             except asyncio.CancelledError:
                 raise
+            except PermissionError:
+                raise
             except Exception as exc:
                 status_code = self._status_code_from_exception(exc)
                 caught_exception = exc

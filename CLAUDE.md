@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+> 语言约定：与用户的沟通、新写的文档、注释说明、提交信息一律使用中文；代码标识符、命令、文件路径保持原样。
+
+## 仓库概览
+
+这是 DeepTutor 学习伴侣的一个 fork（`origin` = yutouaa/deeptutor，`upstream` = HKUDS/DeepTutor）：Python 3.11–3.14 的 FastAPI 后端（`deeptutor/`）、Typer 命令行（`deeptutor_cli/`）、Next.js 16 / React 19 的 Web 前端（`web/`）。该 fork 增加了完整中文本地化、多用户管理，以及（在 `feature/plan-based-model-access-and-quotas` 分支上）套餐与额度计费；并定期合并上游发布（`sync/upstream-*` 分支、`openspec/changes/sync-upstream-*`）。
+
+`AGENTS.md` 里有 capability / tool 清单和 CLI 用法，可以读，但已有偏差：SDK 门面是 `deeptutor/app/facade.py`（不存在 `deeptutor/app.py`）；`emit_capability_result()` 在 `deeptutor/agents/_shared/capability_result.py`；`audio_overview` 是已注册的 capability，但 AGENTS.md 没列（见 `deeptutor/runtime/bootstrap/builtin_capabilities.py`）。
+
+## 常用命令
+
+安装：`pip install -e ".[all]"` 与 `cd web && npm ci --legacy-peer-deps`。`deeptutor start --dev` 同时启动后端（`:8001`）和 Next.js（`:3782`）；`deeptutor serve --port 8001` 只启动后端。
+
+### 后端
+
+```bash
+pytest -q tests deeptutor/learning/tests          # 完整测试，与 CI 一致
+pytest tests/services/plans/test_x.py::test_name -q   # 单个测试
+ruff check . && ruff format --check .             # CI 固定 ruff 0.16.0，行宽 100
+lint-imports && python scripts/check_architecture.py  # 分层边界（见下文）
+pre-commit run --all-files
+```
+
+- pytest 带 `--strict-markers` 与 `--import-mode=importlib`。可用 marker：`integration`、`redis_integration`（需要 `DEEPTUTOR_TEST_REDIS_URL`）、`real_llm_resolver`。
+- CI 在跑测试前会生成 `data/user/settings/main.yaml`，并把 `tests/fixtures/ci_model_catalog.json` 复制为 `data/user/settings/model_catalog.json`；干净检出的仓库可能需要同样的准备。
+- 本机（Windows）系统 Python 没装 pytest，可用 `.venv-06\Scripts\python.exe -m pytest`（该环境没有 ruff）。pytest 默认的 `%TEMP%` basetemp 会报 `PermissionError`，需要加 `--basetemp=<目录> -p no:cacheprovider`。**basetemp 必须是短路径**（如 `C:/dt/x`）：路径过深会触发 Windows MAX_PATH，出现 `WinError 206` / `FileNotFoundError`，看起来像大面积测试失败（实测能把 400 多个失败降到 100 多个）。
+- 本机基线不是全绿：缺 Slack/Telegram SDK（partners 测试收集失败）、`pywin32`（MinerU 进程生命周期测试）、部分 Windows 多进程 SQLite 用例本身不稳定，合计约 110 个失败。判断改动是否引入回归时，在同一环境下对比改动前后的失败集合，不要看绝对数；`pytest-xdist` 在这里会内部崩溃，不要用 `-n`，需要并行时按目录手动分片。
+- `scripts/check_architecture.py` 目前在 HEAD 上就是失败的：`deeptutor/core/tool_protocol.py` 导入了 `deeptutor.i18n`，而 `core` 不允许这样做。这与未提交的改动无关。
+
+### 前端（`web/`）
+
+```bash
+npm run check:fast     # contracts:check、architecture:check、typecheck、test:node、test:unit、lint、i18n:check
+npm run check          # check:fast + build + 路由体积预算检查（CI 实际执行）
+npx vitest run tests/foo.spec.tsx                 # 单个 vitest 用例文件
+```
+
+- 两套测试运行器并存。`tests/*.spec.ts(x)` 走 vitest（jsdom）；`tests/*.test.ts` 先用 `tsc -p tsconfig.node-tests.json` 编译到 `dist/node-tests/`，再用 `node:test` 运行，`npm run test:node` 会跑全部。单个文件：先编译，再执行 `node -r ./scripts/register-node-test-aliases.cjs --test dist/node-tests/tests/foo.test.js`。
+- **接口契约以后端为准。** 修改 pydantic 契约（`deeptutor/api/contracts/`）后，先运行 `python scripts/export_frontend_contracts.py`，再在 `web/` 下运行 `npm run contracts:generate`。不要手改 `web/contracts/schema/` 和 `web/contracts/generated/`，CI 会检查漂移。
+- 界面文案在 `web/locales/{de,en,fr,pl,uk,zh}`，`npm run i18n:check` 校验各语言对齐。后端提示词按语言放在 `deeptutor/capabilities/prompts/{en,zh}` 的 YAML 中；`tests/i18n/` 负责守住后端消息与内部提示词。
+
+## 架构
+
+### 一轮对话（turn）的流转
+
+CLI、WebSocket（`api/routers/unified_ws.py`）和 Python SDK 都先进入 `TurnApplicationService`（`deeptutor/app/service.py`），由它持久化本轮、协调并支持事件回放（`services/session/turns/{request_preparer,executor,lifecycle}.py`，存储在 `services/session/sqlite_store.py`）。它把组装好的 `UnifiedContext` 交给 `TurnEngine`（`runtime/turn_engine.py`）→ `ChatOrchestrator`（`runtime/orchestrator.py`）→ 选中的 capability，capability 通过每轮独立的 `StreamBus` 输出 `StreamEvent`。跨 worker 协调（租约、事件日志、崩溃恢复）在 `runtime/coordination/`，有内存与 Redis 两种实现；系统支持多 worker（CI 有四 worker 浏览器验收任务），所以 turn 状态不能只存在单个进程里。
+
+capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册，tool 在 `tools/builtin/`；两个注册表都是惰性导入，CI 还会断言导入 tool registry 不会带出 `deeptutor.agents.chat.agentic_pipeline`。重量级导入请放在函数内部。
+
+### 强制分层
+
+`core`（只放值对象与协议）← 领域/运行时包（`runtime`、`services`、`agents`、`capabilities`、`knowledge`、`multi_user` 等）← `app`（门面）← `api`（适配层）。`core` 不得导入 `app`/`api`/`runtime`/`services`；领域代码不得导入 `api` 或 `app`；`app` 不得导入 `api`。这条规则被检查两次：`.importlinter`，以及 `scripts/check_architecture.py`——后者解析 AST，因此函数内部的导入也会被抓到，把导入推迟到函数里并不能绕过。Web 端用 dependency-cruiser（`web/.dependency-cruiser.cjs`）做对应约束：`contracts/` 是叶子；`shared/` 与 `lib/` 不依赖 UI；`features/*/{model,store,transport}` 不导入 `app/components/context`；不得导入 `page.tsx`；不允许循环依赖。
+
+### 运行时目录与设置
+
+状态都在运行时目录（`DEEPTUTOR_HOME`，或 `--home`，否则为当前目录）下：设置在 `data/user/settings/*.json`；项目根目录的 `.env` 会被有意忽略。`data/` 已被 git 忽略。目录布局见 `deeptutor/multi_user/paths.py`：`data/user` 是管理员工作区，`data/users/<uid>` 是每个用户一份，`data/partners/<id>` 是伙伴（合成用户），`data/system` 存账号、授权、审计和各 owner 的密钥（不会挂载进沙箱 runner）。路径一律通过 `multi_user.paths` / `PathService` 解析，不要硬编码 `data/`。
+
+### 多用户
+
+`deeptutor/multi_user/` 里有当前用户的 `ContextVar`（认证关闭时 `get_current_user()` 回落为本地管理员）、每用户工作区，以及模型、知识库、技能、伙伴、工具、书籍的授权/访问模块。`tests/conftest.py` 有 autouse 守卫：测试若写入真实的 `data/system/user-secrets`、`user-mcp`、`user-cli-apps` 目录会直接失败，并且会阻止旧版 `multi-user/` 目录迁移；凡是触及账号级状态的测试，都要把 `paths.SYSTEM_ROOT` 和 `paths.ADMIN_WORKSPACE_ROOT` 重定向到 `tmp_path`。
+
+### 套餐、点数与计费（本 fork 的功能）
+
+学生能用哪些模型由其有效套餐决定（`deeptutor/services/plans/`，路由 `api/routers/plans.py`，界面 `web/features/plans/` 与 `web/app/(admin)/admin/plans/`）；旧的逐用户模型授权和个人 OAuth 不再扩大权限。每一次真实的 LLM 调用尝试，在请求离开进程之前，都要先在私有 SQLite 账本（`plans/store.py`）里预占整数点数（总点数池、周额度、加油包），之后再按可信用量结算。
+
+- 付费主体是一个 `BillingIdentity` `ContextVar`（`plans/access.py`：`billing_scope`、`capture_billing_identity`），刻意独立于凭据 owner 和工作区 owner。新增的任何后台、辅助、cron、记忆、伙伴或 MCP 路径只要会调用 LLM，就必须运行在 billing scope 内：否则 `begin_plan_attempt` 会在发送前抛出 `PlanAccessError("billing_identity_missing")`。根 conftest 会给遗留的 LLM 测试目录套上维护用身份。
+- `services/llm/metrics.py` 决定哪些 provider/模型组合有可信计量器（meter）。没有 meter 的模型不能计费给学生；只有管理员可以走不计量路径。
+- 货币只用人民币（CNY）。未知成本就是未知，不能当成 `0`，也不能用未换算的美元数字。
+- 规格与设计依据：`openspec/changes/plan-based-model-access-and-quotas/`（`design.md`、`tasks.md`，以及各 capability 的 `specs/`）。
+
+### 前端
+
+Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (workspace)`。`web/proxy.ts` 在请求时把 `/api/*` 和 `/ws/*` 重写到后端，浏览器只和前端同源通信。业务代码按 `web/features/<name>/{model,store,transport}` 组织；API、WebSocket 与流式客户端的公共封装在 `web/lib/`（`api.ts`、`reconnecting-websocket.ts`、`stream.ts`）。
+
+## 约定
+
+- 提交信息格式 `<type>: <描述>`（`feat|fix|docs|style|refactor|test|chore`），描述用中文，这也与本 fork 近期历史一致。设置 `git config core.hooksPath scripts/hooks` 后，`scripts/hooks/pre-commit` 会拦截直接提交到 `main`。上游 `CONTRIBUTING.md` 里的 `dev` 分支约定不适用于本 fork。
+
+### Git 工作流（本 fork）
+
+- 远端：`upstream` = HKUDS/DeepTutor，只用来拉取官方更新；`origin` = yutouaa/deeptutor（私有），保存二开代码与发布历史。不要把产品改动推到 upstream。
+- 长期分支：`main` 是官方同步基线，不写产品业务，只用 `git fetch upstream main:main`（只允许快进）更新；`develop` 是产品集成分支；`production` 是验收后的稳定发布分支。
+- 做功能：从最新 `develop` 建 `feature/*`、`fix/*` 任务分支，验收后合入 `develop`。不自行合入 `production`，不自行部署。
+- 吸收官方更新：先更新 `main`；再从 `develop` 建 `sync/upstream-vX.Y.Z`，**放在独立 worktree 里**（主工作区可能有大量未提交改动）；在其中合并 `main`，解决冲突，重新生成契约并回归；验收后才合入 `develop`。官方更新靠合并进入，绝不用 `reset --hard` 覆盖二开分支。
+- 安全：默认保留本地修改；未经明确授权不执行强制重置、强制推送或清理未跟踪文件，不推送任何分支。
+- 解冲突要点：保留 `localized_prompt` 的中英双语文案，官方新增的英文串要补 zh；`web/locales/*/app.json` 常见冲突是双方都在文件末尾追加键，取并集并校验 JSON 与重复键；合并后必须重新执行 `npm run contracts:generate`，随后跑 `export_frontend_contracts.py --check`、`contracts:check`、`i18n:parity`、`typecheck`、`lint`、vitest 与 node 测试。官方依赖有变化时（如 v1.6.15 新增 `tzdata`、`bm25s>=0.3.14`、`pywin32`），要同步更新本机 venv。
+- Ruff 的 isort 启用了 `force-sort-within-sections`，所以 `import x` 与 `from x import y` 会按模块名混排。函数签名要有类型注解，路径用 `pathlib.Path`，子进程用 `shell=False`。
+- 较大的改动先在 `openspec/changes/<name>/` 里做规划（proposal、design、tasks、specs，内容以中文为主），由 `/opsx:*` 技能驱动。任务清单的复选框只有在记录了证据之后才能勾选。

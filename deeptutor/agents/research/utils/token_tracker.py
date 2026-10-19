@@ -4,10 +4,13 @@ Token Tracker - LLM Token usage and cost tracking system (DR-in-KG version)
 References student_TA/solve_agents/utils/token_tracker.py, with minor trimming and added global singleton getter method.
 """
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 from typing import Any
+
+from deeptutor.logging.stats.llm_stats import calculate_cost_cny, format_cost_cny, sum_costs_cny
 
 # Try importing tiktoken (if available)
 try:
@@ -19,19 +22,6 @@ except ImportError:
     tiktoken = None  # type: ignore
 
 LITELLM_AVAILABLE = False
-
-# Model pricing table (USD per 1K tokens)
-MODEL_PRICING = {
-    "gpt-4o": {"input": 0.0025, "output": 0.010},
-    "gpt-4o-mini": {"input": 0.00015, "output": 0.0006},
-    "gpt-4-turbo": {"input": 0.01, "output": 0.03},
-    "gpt-4": {"input": 0.03, "output": 0.06},
-    "gpt-3.5-turbo": {"input": 0.0005, "output": 0.0015},
-    "deepseek-chat": {"input": 0.00014, "output": 0.00028},
-    "deepseek-coder": {"input": 0.00014, "output": 0.00028},
-    "deepseek-v4-flash": {"input": 0.00014, "output": 0.00028},
-    "deepseek-v4-pro": {"input": 0.000435, "output": 0.00087},
-}
 
 
 def get_tiktoken_encoding(model_name: str):
@@ -68,24 +58,6 @@ def count_tokens_with_litellm(messages: list[dict], model_name: str) -> dict[str
         return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
-def get_model_pricing(model_name: str) -> dict[str, float]:
-    if model_name in MODEL_PRICING:
-        return MODEL_PRICING[model_name]
-    # Fuzzy matching
-    lower = model_name.lower()
-    for key, val in MODEL_PRICING.items():
-        if key in lower or lower in key:
-            return val
-    return MODEL_PRICING["gpt-4o-mini"]
-
-
-def calculate_cost(model_name: str, prompt_tokens: int, completion_tokens: int) -> float:
-    pricing = get_model_pricing(model_name)
-    return (prompt_tokens / 1000.0) * pricing["input"] + (completion_tokens / 1000.0) * pricing[
-        "output"
-    ]
-
-
 @dataclass
 class TokenUsage:
     agent_name: str
@@ -94,7 +66,9 @@ class TokenUsage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
-    cost_usd: float = 0.0
+    cost_cny: str | None = None
+    provider: str | None = None
+    price_version: str | None = None
     timestamp: str = field(default_factory=lambda: datetime.now().isoformat())
     calculation_method: str = "api"  # "api"|"tiktoken"|"litellm"|"estimated"
 
@@ -108,7 +82,7 @@ class TokenTracker:
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_tokens = 0
-        self.total_cost_usd = 0.0
+        self.total_cost_cny: str | None = "0"
         self.prefer_tiktoken = prefer_tiktoken and TIKTOKEN_AVAILABLE
         self.prefer_litellm = prefer_litellm and LITELLM_AVAILABLE
 
@@ -117,19 +91,27 @@ class TokenTracker:
         agent_name: str,
         stage: str,
         model: str,
-        prompt_tokens: int = 0,
-        completion_tokens: int = 0,
+        prompt_tokens: int | None = None,
+        completion_tokens: int | None = None,
         token_counts: dict[str, int] | None = None,
         system_prompt: str | None = None,
         user_prompt: str | None = None,
         response_text: str | None = None,
         messages: list[dict] | None = None,
+        *,
+        provider: str | None = None,
+        price_cny: Mapping[str, Any] | None = None,
+        billable_tokens: Mapping[str, int] | None = None,
     ):
         method = "api"
-        if token_counts:
+        measured = prompt_tokens is not None and completion_tokens is not None
+        if token_counts is not None:
             prompt_tokens = token_counts.get("prompt_tokens", prompt_tokens)
             completion_tokens = token_counts.get("completion_tokens", completion_tokens)
+            measured = prompt_tokens is not None and completion_tokens is not None
             method = "api"
+        elif measured:
+            pass
         elif self.prefer_tiktoken and (system_prompt or user_prompt):
             prompt_text = (system_prompt or "") + "\n" + (user_prompt or "")
             prompt_tokens = count_tokens_with_tiktoken(prompt_text, model)
@@ -149,8 +131,21 @@ class TokenTracker:
             completion_tokens = int(((response_text or "").split().__len__()) * 1.3)
             method = "estimated"
 
+        prompt_tokens = 0 if prompt_tokens is None else prompt_tokens
+        completion_tokens = 0 if completion_tokens is None else completion_tokens
         total = prompt_tokens + completion_tokens
-        cost = calculate_cost(model, prompt_tokens, completion_tokens)
+        cost = (
+            calculate_cost_cny(
+                provider=provider,
+                model=model,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                price_cny=price_cny,
+                billable_tokens=billable_tokens,
+            )
+            if measured
+            else None
+        )
 
         usage = TokenUsage(
             agent_name=agent_name,
@@ -159,14 +154,16 @@ class TokenTracker:
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total,
-            cost_usd=cost,
+            cost_cny=cost,
+            provider=provider,
+            price_version=price_cny.get("version") if cost is not None else None,
             calculation_method=method,
         )
         self.usage_records.append(usage)
         self.total_prompt_tokens += prompt_tokens
         self.total_completion_tokens += completion_tokens
         self.total_tokens += total
-        self.total_cost_usd += cost
+        self.total_cost_cny = sum_costs_cny((self.total_cost_cny, cost))
 
     def get_summary(self) -> dict[str, Any]:
         by_agent: dict[str, dict[str, Any]] = {}
@@ -179,7 +176,7 @@ class TokenTracker:
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
-                    "cost_usd": 0.0,
+                    "cost_cny": "0",
                     "calls": 0,
                 },
             )
@@ -189,7 +186,7 @@ class TokenTracker:
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
-                    "cost_usd": 0.0,
+                    "cost_cny": "0",
                     "calls": 0,
                 },
             )
@@ -199,7 +196,7 @@ class TokenTracker:
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
-                    "cost_usd": 0.0,
+                    "cost_cny": "0",
                     "calls": 0,
                 },
             )
@@ -207,13 +204,13 @@ class TokenTracker:
                 bucket["prompt_tokens"] += u.prompt_tokens
                 bucket["completion_tokens"] += u.completion_tokens
                 bucket["total_tokens"] += u.total_tokens
-                bucket["cost_usd"] += u.cost_usd
+                bucket["cost_cny"] = sum_costs_cny((bucket["cost_cny"], u.cost_cny))
                 bucket["calls"] += 1
         return {
             "total_prompt_tokens": self.total_prompt_tokens,
             "total_completion_tokens": self.total_completion_tokens,
             "total_tokens": self.total_tokens,
-            "total_cost_usd": self.total_cost_usd,
+            "total_cost_cny": self.total_cost_cny,
             "total_calls": len(self.usage_records),
             "by_agent": by_agent,
             "by_model": by_model,
@@ -232,7 +229,7 @@ class TokenTracker:
             f"Total Tokens: {s['total_tokens']:,}",
             f"  - Input: {s['total_prompt_tokens']:,}",
             f"  - Output: {s['total_completion_tokens']:,}",
-            f"Total Cost: ${s['total_cost_usd']:.6f} USD",
+            format_cost_cny(s["total_cost_cny"]),
             "",
             "By Agent:",
             "-" * 70,
@@ -242,7 +239,7 @@ class TokenTracker:
                 f"  {agent}:",
                 f"    Calls: {stats['calls']}",
                 f"    Tokens: {stats['total_tokens']:,} (Input: {stats['prompt_tokens']:,}, Output: {stats['completion_tokens']:,})",
-                f"    Cost: ${stats['cost_usd']:.6f} USD",
+                f"    {format_cost_cny(stats['cost_cny'])}",
                 "",
             ]
         lines += ["By Model:", "-" * 70]
@@ -251,7 +248,7 @@ class TokenTracker:
                 f"  {model}:",
                 f"    Calls: {stats['calls']}",
                 f"    Tokens: {stats['total_tokens']:,} (Input: {stats['prompt_tokens']:,}, Output: {stats['completion_tokens']:,})",
-                f"    Cost: ${stats['cost_usd']:.6f} USD",
+                f"    {format_cost_cny(stats['cost_cny'])}",
                 "",
             ]
         lines.append("=" * 70)
@@ -262,7 +259,7 @@ class TokenTracker:
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_tokens = 0
-        self.total_cost_usd = 0.0
+        self.total_cost_cny = "0"
 
     def save(self, filepath: str):
         data = {"summary": self.get_summary(), "records": [u.to_dict() for u in self.usage_records]}

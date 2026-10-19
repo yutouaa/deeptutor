@@ -571,20 +571,8 @@ def _require_settings_admin() -> None:
 
 
 def _require_codex_oauth_actor() -> None:
-    """Gate the Codex OAuth lifecycle: personal, not administrative.
-
-    Every one of these endpoints acts on the *caller's own* credentials —
-    ``get_codex_oauth_service()`` resolves the store, the model catalog, and
-    the callback route from owner scope — so requiring an administrator was
-    what left ordinary users unable to use Codex at all: an owner-bound
-    profile is (correctly) never grantable, and they could not sign in for
-    themselves either (#781).
-
-    A partner is refused: it is a synthetic user whose owner is a real
-    account, so letting one in would mean acting on that person's login —
-    including signing them out. Partners inherit the owner's login at call
-    time and need no lifecycle of their own.
-    """
+    """Credential lifecycle is deployment configuration, including OAuth."""
+    _require_settings_admin()
     from deeptutor.services.partners.scope import is_partner_user_id
 
     if is_partner_user_id(get_current_user().id):
@@ -1874,6 +1862,8 @@ async def get_settings_draft():
     between saving a draft and applying it.
     """
     draft = get_settings_draft_service().load()
+    if not get_current_user().is_admin:
+        draft = _personal_ui_draft(draft)
     if is_empty_draft(draft):
         return {"draft": None}
     return {"draft": redact_draft(draft)}
@@ -1881,8 +1871,17 @@ async def get_settings_draft():
 
 @router.put("/draft")
 async def update_settings_draft(payload: SettingsDraftPayload):
-    if payload.catalog is not None:
-        _require_settings_admin()
+    if not get_current_user().is_admin:
+        extensions = payload.extensions or {}
+        ui = extensions.get("ui", {})
+        if payload.catalog is not None or set(extensions) - {"ui"} or not isinstance(ui, dict) or set(ui) - set(PERSONAL_UI_FIELDS):
+            _require_settings_admin()
+        service = get_settings_draft_service()
+        if not ui:
+            service.clear()
+            return {"draft": None}
+        validated = UISettingsUpdate.model_validate(ui).model_dump(exclude_unset=True)
+        return {"draft": service.save({"extensions": {"ui": validated}})}
     service = get_settings_draft_service()
     stored = service.load()
     merged = merge_draft_secrets(
@@ -2115,10 +2114,20 @@ async def update_chat_response_timeout(update: ChatResponseTimeoutUpdate):
 # describe the person's own presentation and output choices; none of them say
 # anything about how the deployment is configured.
 PRESESSION_UI_FIELDS = ("theme", "language", "response_language")
+PERSONAL_UI_FIELDS = PRESESSION_UI_FIELDS + (
+    "code_block_theme", "code_block_show_line_numbers", "code_block_wrap_long_lines",
+)
+
+
+def _personal_ui_draft(draft: dict[str, Any]) -> dict[str, Any]:
+    ui = (draft.get("extensions") or {}).get("ui")
+    safe = {key: value for key, value in (ui or {}).items() if key in PERSONAL_UI_FIELDS} if isinstance(ui, dict) else {}
+    return {"version": draft.get("version", 1), "updated_at": draft.get("updated_at", ""),
+            "catalog": None, "extensions": {"ui": safe} if safe else {}}
 
 
 @public_router.get("/ui")
-async def get_ui_settings():
+async def get_ui_settings(request: Request = None):
     """Return the pre-session UI preferences: theme and the two languages.
 
     Public by design, which is why it is a narrow projection rather than the
@@ -2131,8 +2140,17 @@ async def get_ui_settings():
     chat_response_timeout, …) describes what the deployment has turned on, so
     it stays behind auth: read it from the ``ui`` key of GET /settings.
     """
+    fields = PRESESSION_UI_FIELDS
+    if request is not None:
+        from deeptutor.api.routers import auth
+
+        authorization = request.headers.get("authorization")
+        cookie = request.cookies.get(auth._COOKIE_NAME)
+        if authorization or cookie:
+            await auth.require_auth(authorization=authorization, dt_token=cookie, request=request)
+            fields = PERSONAL_UI_FIELDS
     settings = load_ui_settings()
-    return {field: settings.get(field) for field in PRESESSION_UI_FIELDS}
+    return {field: settings.get(field) for field in fields}
 
 
 @router.put("/ui")

@@ -1574,7 +1574,7 @@ def test_provider_choices_advertise_wire_api_support_from_backend_metadata() -> 
 
 
 @pytest.mark.asyncio
-async def test_codex_oauth_status_is_reachable_by_an_ordinary_user(
+async def test_codex_oauth_status_requires_an_administrator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Codex OAuth is personal, not administrative (#781).
@@ -1600,7 +1600,11 @@ async def test_codex_oauth_status_is_reachable_by_an_ordinary_user(
         raising=False,
     )
 
-    assert await settings_router.get_openai_codex_oauth_status() == fake.public_status()
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        await settings_router.get_openai_codex_oauth_status()
+    assert error.value.status_code == 403
 
 
 @pytest.mark.asyncio

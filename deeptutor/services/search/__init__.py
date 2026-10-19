@@ -122,6 +122,10 @@ def _run_provider(
     provider_kwargs: dict[str, Any],
 ) -> tuple[WebSearchResponse, bool]:
     """Run one query through *provider_name*, also reporting answer support."""
+    if provider_name in {"perplexity", "doubao"}:
+        from deeptutor.services.plans.access import require_student_llm_path
+
+        require_student_llm_path(f"search_{provider_name}")
     search_provider = get_provider(provider_name, **provider_kwargs)
     _logger.info(f"[{search_provider.name}] Searching: {query[:50]}...")
     response = search_provider.search(query, **provider_kwargs)
@@ -143,6 +147,17 @@ def web_search(
     (``supports_answer=False``).  Pass ``consolidation_llm_model`` to
     upgrade from template formatting to LLM synthesis.
     """
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
+
+    payer = current_billing_identity()
+    actor = get_current_user_or_none()
+    admin = payer.is_admin if payer is not None else actor is not None and actor.is_admin
+    if not admin and (
+        provider is not None or consolidation_llm_model is not None
+        or set(provider_kwargs) & {"api_key", "base_url", "proxy", "model", "headers"}
+    ):
+        raise PlanAccessError("admin_required", "Search configuration requires an administrator.")
     config = _get_web_search_config()
     if not config.get("enabled", True):
         _logger.warning("Web search is disabled in config")
@@ -210,6 +225,8 @@ def web_search(
                 candidate_kwargs["base_url"] = candidate_base_url
         try:
             response, supports_answer = _run_provider(candidate, query, candidate_kwargs)
+        except PlanAccessError:
+            raise
         except Exception as exc:
             _logger.error(f"[{candidate}] Search failed: {exc}")
             failures.append(f"{candidate}: {exc}")

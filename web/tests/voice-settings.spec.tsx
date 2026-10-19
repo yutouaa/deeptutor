@@ -280,3 +280,5 @@ it('shows a playback timeout instead of silently returning to idle', async () =>
   expect(screen.queryByText('Auto-play replies in this conversation?')).toBeNull()
   expect(screen.getByRole('button', { name: 'Play aloud' }).hasAttribute('disabled')).toBe(false)
 })
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

@@ -108,6 +108,7 @@ const extraPages: SettingsLeaf[] = [
   },
   {
     key: 'status',
+    adminOnly: true,
     label: { en: 'Runtime status', zh: '运行状态' },
     blurb: {
       en: 'Service readiness, diagnostics, and memory usage',
@@ -121,7 +122,7 @@ const extraPages: SettingsLeaf[] = [
 
 export function visibleSettingsPages(access: SettingsAccess): SettingsLeaf[] {
   return [
-    ...extraPages,
+    ...extraPages.filter(leaf => isSettingsLeafVisible(leaf, access)),
     ...SETTINGS_CATEGORIES.filter(category => isSettingsCategoryVisible(category, access))
       .flatMap(category => category.children ?? [{ ...category, tile: '' }])
       .filter(

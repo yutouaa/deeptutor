@@ -452,6 +452,8 @@ async def run_labeled_step(
     async def _create_response_stream() -> Any:
         try:
             return await client.chat.completions.create(**kwargs)
+        except PermissionError:
+            raise
         except Exception as exc:
             if auto_stream_options_added and is_stream_options_unsupported(exc):
                 retry_kwargs = dict(kwargs)

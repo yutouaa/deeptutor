@@ -3,10 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import StarterSuggestions from '@/components/chat/home/StarterSuggestions'
 
 const fetcher = vi.hoisted(() => vi.fn())
+const query = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ loading: false, statusAvailable: true, enabled: true, isAdmin: false, userId: 'student' }) }))
+vi.mock('@/features/plans/MyPlanSection', () => ({ usePlanAdmission: () => ({ allowed: true }) }))
+vi.mock('@/features/plans/api', () => ({ fetchPlanOperation: query }))
 vi.mock('@/lib/api', () => ({ apiFetch: fetcher, apiUrl: (path: string) => path }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 const response = (payload: object) => ({ ok: true, json: async () => payload })
-beforeEach(() => fetcher.mockReset())
+beforeEach(() => { fetcher.mockReset(); query.mockReset() })
 afterEach(() => vi.useRealTimers())
 
 it('distinguishes missing learning material from a provider failure and allows retry', async () => {
@@ -32,8 +36,32 @@ it('leaves the spinner after a manual request times out', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Suggest what to explore next' }))
   expect(screen.getByRole('button', { name: 'Finding what to explore next...' })).toBeDisabled()
   await act(async () => deadline.abort())
-  expect(screen.getByRole('button', { name: 'Suggest what to explore next' })).toBeEnabled()
-  expect(screen.getByRole('status')).toHaveTextContent('Suggestions could not be generated')
+  expect(screen.getByRole('button', { name: 'Suggest what to explore next' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Confirm original result' })).toBeEnabled()
+  expect(screen.getAllByRole('status').some(node => node.textContent?.includes('Query the original operation'))).toBe(true)
+})
+
+it('retains prior suggestions and restores unknown requests through GET before a new explicit refresh', async () => {
+  fetcher.mockResolvedValueOnce(response({ suggestions: [{ label: 'Original idea', prompt: 'Original question' }], stale: false }))
+  render(<StarterSuggestions onPick={vi.fn()} workspaceId="ws_a" />)
+  await screen.findByText('Original idea')
+  fetcher.mockRejectedValueOnce(new TypeError('lost response'))
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest something else' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm original result' })).toBeEnabled())
+  const original = JSON.parse(fetcher.mock.calls[1][1].body)
+  expect(original.operation_id).toEqual(expect.any(String))
+  expect(screen.getByText('Original idea')).toBeInTheDocument()
+  query.mockResolvedValueOnce({ operation_id: original.operation_id, status: 'unknown', result: null })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm original result' }))
+  await waitFor(() => expect(query).toHaveBeenCalledWith(original.operation_id))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  query.mockResolvedValueOnce({ operation_id: original.operation_id, status: 'complete', result: { suggestions: [], stale: false, status: 'error' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm original result' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Suggest what to explore next' })).toBeEnabled())
+  fetcher.mockResolvedValueOnce(response({ suggestions: [], stale: false, status: 'no-material' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest what to explore next' }))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
+  expect(JSON.parse(fetcher.mock.calls[2][1].body).operation_id).not.toBe(original.operation_id)
 })
 
 it('cancels a stale response when the task workspace changes', async () => {

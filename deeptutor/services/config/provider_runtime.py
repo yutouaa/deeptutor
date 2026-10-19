@@ -609,6 +609,8 @@ class ResolvedLLMConfig:
     context_window: int | None = None
     # The active model's explicit capability overrides (see MODEL_CAPABILITY_KEYS).
     capabilities: dict[str, bool] = field(default_factory=dict)
+    profile_id: str = ""
+    model_id: str = ""
 
 
 @dataclass(slots=True)
@@ -929,6 +931,8 @@ def resolve_llm_runtime_config(
         model=resolved_model,
         provider_name=spec.name,
         provider_mode=spec.mode,
+        profile_id=_as_str((profile or {}).get("id")),
+        model_id=_as_str((model or {}).get("id")),
         binding_hint=binding_hint,
         binding=spec.name,
         api_key=api_key,

@@ -15,6 +15,8 @@ def llm_config_from_resolved(resolved: ResolvedLLMConfig) -> LLMConfig:
     return LLMConfig(
         model=resolved.model,
         api_key=resolved.api_key,
+        profile_id=resolved.profile_id,
+        model_id=resolved.model_id,
         base_url=resolved.base_url,
         effective_url=resolved.effective_url,
         binding=resolved.binding,
@@ -39,6 +41,11 @@ def resolve_llm_config_for_selection(selection: Any) -> LLMConfig:
 def activate_llm_selection(selection: Any) -> tuple[LLMConfig, Token[LLMConfig | None]]:
     """Resolve and install a scoped LLM config for the current async context."""
     config = resolve_llm_config_for_selection(selection)
+    from deeptutor.services.plans.access import current_billing_identity
+    identity = current_billing_identity()
+    if identity is not None and not identity.is_admin:
+        from deeptutor.services.plans.store import get_plan_store
+        get_plan_store().model_rate(identity.account_id, config.profile_id, config.model_id)
     token = llm_config_module.set_scoped_llm_config(config)
     return config, token
 

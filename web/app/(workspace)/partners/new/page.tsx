@@ -35,12 +35,15 @@ import PartnerModelPicker from "@/components/partners/PartnerModelPicker";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
 import SoulPicker from "@/components/partners/SoulPicker";
 import ToolPicker from "@/components/partners/ToolPicker";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 type StepKey = "identity" | "soul" | "mind" | "library" | "review";
 
 export default function NewPartnerPage() {
   const router = useRouter();
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const manager = !auth.loading && auth.statusAvailable && (!auth.enabled || auth.isAdmin);
 
   const steps: { key: StepKey; label: string }[] = [
     { key: "identity", label: t("Identity") },
@@ -91,19 +94,23 @@ export default function NewPartnerPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (auth.loading || !auth.statusAvailable) return;
+    let alive = true;
     void (async () => {
       try {
         const payload = await listLLMOptions();
+        if (!alive) return;
         setLLMOptions(payload.options);
         setActiveLLMDefault(payload.active);
       } catch {
-        setLLMError(true);
+        if (alive) setLLMError(true);
       } finally {
-        setLLMLoading(false);
+        if (alive) setLLMLoading(false);
       }
     })();
     void getToolOptions()
       .then((options) => {
+        if (!alive) return;
         setToolOptions(options);
         setEnabledTools(options.tools.map((tool) => tool.name));
         setBuiltinTools(options.builtin_tools.map((tool) => tool.name));
@@ -112,9 +119,14 @@ export default function NewPartnerPage() {
         setMcpTools([]);
       })
       .catch(() => {});
-  }, []);
+    return () => { alive = false; };
+  }, [auth.loading, auth.statusAvailable]);
 
-  const canContinue = step !== "identity" || Boolean(name.trim());
+  const modelValid = !auth.loading && auth.statusAvailable && !llmLoading && !llmError &&
+    (selection ? llmOptions.some(option => sameLLMSelection(option, selection)) : manager && Boolean(activeLLMDefault));
+  const backupValid = !backupSelection || llmOptions.some(option => sameLLMSelection(option, backupSelection));
+  const canContinue = (step !== "identity" || Boolean(name.trim())) &&
+    (step !== "mind" && step !== "review" || modelValid && backupValid);
 
   const goNext = () => {
     if (!canContinue) return;
@@ -123,10 +135,22 @@ export default function NewPartnerPage() {
   const goBack = () => setStepIndex((index) => Math.max(index - 1, 0));
 
   const submit = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || !modelValid || !backupValid || creating) return;
     setCreating(true);
     setError("");
     try {
+      // Re-check the current plan list immediately before create/start.
+      const current = await listLLMOptions({ force: true });
+      setLLMOptions(current.options);
+      setActiveLLMDefault(current.active);
+      setLLMError(false);
+      if ((!selection && (!manager || !current.active)) ||
+        (selection && !current.options.some(option => sameLLMSelection(option, selection))) ||
+        (backupSelection && !current.options.some(option => sameLLMSelection(option, backupSelection)))) {
+        setError(t("The saved model is unavailable. Select a current plan model."));
+        setCreating(false);
+        return;
+      }
       const allTools = toolOptions?.tools.map((tool) => tool.name) ?? [];
       const allBuiltin =
         toolOptions?.builtin_tools.map((tool) => tool.name) ?? [];
@@ -193,7 +217,7 @@ export default function NewPartnerPage() {
       },
     [llmOptions],
   );
-  const modelSummary = describeSelection(selection, t("System default"));
+  const modelSummary = describeSelection(selection, manager ? t("System default") : t("Select a current plan model before sending."));
   const backupSummary = describeSelection(backupSelection, t("No backup"));
 
   const assetCount =
@@ -378,6 +402,7 @@ export default function NewPartnerPage() {
                   value={backupSelection}
                   loading={llmLoading}
                   error={llmError}
+                  optional
                   noneLabel={t("No backup")}
                   noneDetail={t("Failed turns are not retried.")}
                   onChange={setBackupSelection}
@@ -403,6 +428,8 @@ export default function NewPartnerPage() {
               />
             </div>
           )}
+
+          {step === "mind" && (!modelValid || !backupValid) && !llmLoading && <p role="status" className="mt-3 text-sm text-muted-foreground">{t("The saved model is unavailable. Select a current plan model.")}</p>}
 
           {step === "library" && (
             <div className="space-y-6">
@@ -505,7 +532,7 @@ export default function NewPartnerPage() {
             <button
               type="button"
               onClick={() => void submit()}
-              disabled={creating || !name.trim()}
+              disabled={creating || !name.trim() || !canContinue}
               className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-5 py-2.5 text-[13.5px] font-medium text-[var(--primary-foreground)] shadow-sm transition-all duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-40"
             >
               {creating ? (

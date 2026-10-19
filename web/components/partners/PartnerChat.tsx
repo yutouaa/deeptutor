@@ -51,6 +51,11 @@ import {
   type PartnerPendingAttachment,
 } from "@/components/partners/PartnerComposer";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { fetchPlanOperation, fetchSettlement } from "@/features/plans/api";
+import { browserStorage } from "@/shared/storage";
+import { randomUuid } from "@/lib/random-uuid";
 
 const AssistantResponse = dynamic(
   () => import("@/components/common/AssistantResponse"),
@@ -67,6 +72,31 @@ interface ChatMsg {
   events?: StreamEvent[];
   error?: boolean;
   optimisticId?: number;
+  operationId?: string;
+}
+
+interface PendingPartnerOperation {
+  operation_id: string;
+  partner_id: string;
+  session_key: string;
+  body: Record<string, unknown>;
+  draft: { id: number; content: string; attachments: PartnerPendingAttachment[] };
+  frames: Array<Record<string, unknown>>;
+}
+
+function readPartnerOperation(key: string): PendingPartnerOperation | null {
+  const raw = browserStorage.readRaw("session", key);
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as PendingPartnerOperation;
+    return typeof value.operation_id === "string" && value.operation_id && value.body?.operation_id === value.operation_id && typeof value.partner_id === "string" && typeof value.session_key === "string" && typeof value.draft?.content === "string" && Array.isArray(value.draft.attachments) && Array.isArray(value.frames) ? value : null;
+  } catch { return null; }
+}
+
+function partnerReceiptAnswer(frames: Array<Record<string, unknown>>) {
+  const events = frames.filter(frame => frame.type === "stream_event" && frame.event).map(frame => frame.event as StreamEvent);
+  const final = frames.findLast(frame => frame.type === "content" && typeof frame.content === "string");
+  return { events, content: typeof final?.content === "string" ? final.content : recomputeAnswerContent(events) };
 }
 
 interface ExternalDraft {
@@ -220,6 +250,7 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
           ? message.metadata.activity_id
           : undefined,
       channel: message.channel,
+      operationId: typeof message.metadata?.operation_id === "string" ? message.metadata.operation_id : undefined,
       attachments: normalizeHistoryAttachments(message.attachments),
       events: normalizeHistoryEvents(message.events),
     }));
@@ -340,6 +371,15 @@ export default function PartnerChat({
   onSelectionStale?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
+  const operationKey = `dt:partner:operation:${encodeURIComponent(auth.userId ?? "local")}:${encodeURIComponent(partnerId)}:${encodeURIComponent(sessionKey)}`;
+  const operationKeyRef = useRef(operationKey);
+  operationKeyRef.current = operationKey;
+  const operationRef = useRef<PendingPartnerOperation | null>(null);
+  const [pendingOperation, setPendingOperation] = useState<PendingPartnerOperation | null>(null);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const [confirmingOperation, setConfirmingOperation] = useState(false);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -384,6 +424,53 @@ export default function PartnerChat({
   const loadedTotalRef = useRef(0);
   const oldestIndexRef = useRef(0);
   const refreshInFlightRef = useRef(false);
+  const rememberOperation = useCallback((operation: PendingPartnerOperation | null) => {
+    const saved = operation ? browserStorage.writeRaw("session", operationKey, JSON.stringify(operation)) : browserStorage.removeRaw("session", operationKey);
+    if (!saved && operation) return false;
+    operationRef.current = operation;
+    setPendingOperation(operation);
+    return true;
+  }, [operationKey]);
+  const confirmOperation = useCallback(async () => {
+    const pending = operationRef.current;
+    if (!pending || confirmingOperation) return;
+    const key = operationKey;
+    setConfirmingOperation(true);
+    try {
+      const receipt = await fetchPlanOperation(pending.operation_id);
+      if (operationKeyRef.current !== key) return;
+      if (receipt.operation_id !== pending.operation_id) return;
+      const result = receipt.status === "complete" ? receipt.result : receipt.partial_result;
+      if (result?.kind !== "partner" || result.partner_id !== partnerId || result.session_key !== sessionKey) return;
+      const terminal = (Array.isArray(result.terminal) ? result.terminal : []) as Array<Record<string, unknown>>;
+      const events = (Array.isArray(result.events) ? result.events : []) as Array<Record<string, unknown>>;
+      const frames = [...(receipt.status === "unknown" && !events.length ? pending.frames.filter(frame => frame.type === "stream_event") : events), ...terminal];
+      if (receipt.status === "unknown" && typeof result.partial_text === "string" && result.partial_text) frames.push({ type: "content", content: result.partial_text, unfinished: true, operation_id: pending.operation_id });
+      const answer = partnerReceiptAnswer(frames);
+      if (!answer.content && typeof result.partial_text === "string") answer.content = result.partial_text;
+      rememberOperation({ ...pending, frames });
+      if (answer.content || answer.events.length) {
+        setMessages(current => [...current.filter(item => !(item.role === "assistant" && item.operationId === pending.operation_id)), { role: "assistant", ...answer, operationId: pending.operation_id }]);
+      }
+      setDraft(null);
+      setStreaming(false);
+      setReconciling(false);
+      const failedTerminal = terminal.some(frame => frame.type === "stopped") || terminal.some(frame => frame.type === "error") && terminal.some(frame => frame.type === "done");
+      const settled = receipt.status === "unknown" && failedTerminal ? await fetchSettlement(pending.operation_id) : null;
+      if (operationKeyRef.current !== key) return;
+      if (receipt.status === "complete" || settled?.state === "failed") {
+        rememberOperation(null);
+        pendingSendRef.current = null;
+        acceptedRef.current = false;
+        orphanPendingRef.current = false;
+        if (settled?.state === "failed") setRestoreDraft(pending.draft);
+      }
+    } catch {
+      onToast?.(t("The result is still being confirmed. Query the original operation."));
+    } finally {
+      if (operationKeyRef.current === key) setConfirmingOperation(false);
+    }
+  }, [confirmingOperation, operationKey, partnerId, sessionKey, rememberOperation, onToast, t]);
   const downloadGeneratedAttachment = useCallback(
     (attachment: MessageAttachment) => {
       if (!attachment.url) return;
@@ -449,7 +536,7 @@ export default function PartnerChat({
   // arrives live over the activity feed, but must not leak into a resumed or
   // archived web session after refresh.
   useEffect(() => {
-    if (!sessionKey) return;
+    if (!sessionKey || auth.loading || !auth.statusAvailable) return;
     let cancelled = false;
     historyReadyRef.current = false;
     attachedRef.current = false;
@@ -461,11 +548,30 @@ export default function PartnerChat({
     setLoadingOlder(false);
     setHistoryLoadedKey("");
     setHistoryLoadError(false);
+    const restored = readPartnerOperation(operationKey);
+    const scoped = restored?.partner_id === partnerId && restored.session_key === sessionKey ? restored : null;
+    operationRef.current = scoped;
+    setPendingOperation(scoped);
+    setOperationId(scoped?.operation_id ?? null);
+    pendingSendRef.current = null;
+    orphanPendingRef.current = !!scoped;
+    setReconciling(false);
+    setStreaming(false);
+    setDraft(null);
+    setRestoreDraft(scoped?.draft ?? null);
+    setConfirmingOperation(false);
     void getPartnerHistoryPage(partnerId, sessionKey, { limit: 60 })
       .then((page) => {
         if (cancelled) return;
         shouldAutoScrollRef.current = true;
-        setMessages(normalizeHistoryMessages(page.messages));
+        const restoredMessages = normalizeHistoryMessages(page.messages);
+        if (scoped) {
+          const visibleContent = String(scoped.body.content ?? scoped.draft.content);
+          if (!restoredMessages.some(item => item.operationId === scoped.operation_id || item.role === "user" && item.content === visibleContent)) restoredMessages.push({ role: "user", content: visibleContent, attachments: sentAttachmentsForMessage(scoped.draft.attachments), operationId: scoped.operation_id });
+          const answer = partnerReceiptAnswer(scoped.frames);
+          if ((answer.content || answer.events.length) && !restoredMessages.some(item => item.role === "assistant" && item.operationId === scoped.operation_id)) restoredMessages.push({ role: "assistant", ...answer, operationId: scoped.operation_id });
+        }
+        setMessages(restoredMessages);
         setOlderBefore(page.next_before);
         loadedTotalRef.current = page.total;
         oldestIndexRef.current = page.start;
@@ -483,7 +589,7 @@ export default function PartnerChat({
     return () => {
       cancelled = true;
     };
-  }, [partnerId, sessionKey, historyRetry, scrollToBottom, shouldAutoScrollRef, tryAttach]);
+  }, [partnerId, sessionKey, historyRetry, auth.loading, auth.statusAvailable, operationKey, scrollToBottom, shouldAutoScrollRef, tryAttach]);
 
   const loadOlder = useCallback(async () => {
     if (olderBefore === null || loadingOlder) return;
@@ -515,7 +621,7 @@ export default function PartnerChat({
 
   const refreshSharedHistory = useCallback(async () => {
     if (
-      !sharedAcrossBrowsers ||
+      !sharedAcrossBrowsers || operationRef.current ||
       streaming ||
       draft ||
       externalDrafts.length > 0 ||
@@ -582,6 +688,7 @@ export default function PartnerChat({
   }, [sharedAcrossBrowsers, refreshSharedHistory]);
 
   useEffect(() => {
+    if (auth.loading || !auth.statusAvailable) return;
     attachedRef.current = false;
     // Authoritative live-turn accumulator. Lives in the effect scope so
     // connection handlers can mutate it cheaply; renders see snapshots only.
@@ -612,6 +719,8 @@ export default function PartnerChat({
         activity_id?: string;
         channel?: string;
         external?: boolean;
+        operation_id?: string;
+        code?: string;
       };
       try {
         data = JSON.parse(String(message.data));
@@ -693,6 +802,11 @@ export default function PartnerChat({
         }
         return;
       }
+      const original = operationRef.current;
+      if (data.operation_id && original && data.operation_id !== original.operation_id) return;
+      if (original && ["stream_event", "content", "error", "done", "stopped"].includes(data.type)) {
+        rememberOperation({ ...original, frames: [...original.frames, data as Record<string, unknown>] });
+      }
       if (data.type === "resuming") {
         // Server is about to replay an in-flight turn (after a refresh).
         orphanPendingRef.current = false;
@@ -706,6 +820,7 @@ export default function PartnerChat({
       if (data.type === "turn_busy" || data.type === "stale_session") {
         const rejected = pendingSendRef.current;
         pendingSendRef.current = null;
+        rememberOperation(null);
         acceptedRef.current = false;
         if (rejected) {
           setMessages((current) =>
@@ -741,6 +856,11 @@ export default function PartnerChat({
       }
       if (data.type === "attach_idle" && data.session_key === sessionKeyRef.current) {
         if (!orphanPendingRef.current) return;
+        if (operationRef.current) {
+          setReconciling(false);
+          setStreaming(false);
+          return;
+        }
         const key = data.session_key;
         const pending = pendingSendRef.current;
         void getPartnerHistoryPage(partnerId, key, { limit: 60 })
@@ -807,10 +927,13 @@ export default function PartnerChat({
             role: "assistant",
             content: data.content || finished?.content || "",
             events: finished?.events.length ? finished.events : undefined,
+            operationId: operationRef.current?.operation_id,
           },
         ]);
         publishNow();
       } else if (data.type === "done") {
+        const pending = operationRef.current;
+        if (pending && !pending.frames.some(frame => frame.type === "error" || frame.type === "stopped")) rememberOperation(null);
         pendingSendRef.current = null;
         acceptedRef.current = false;
         orphanPendingRef.current = false;
@@ -830,6 +953,7 @@ export default function PartnerChat({
               role: "assistant",
               content: finished.content,
               events: finished.events.length ? finished.events : undefined,
+              operationId: operationRef.current?.operation_id,
             },
           ]);
         }
@@ -845,15 +969,19 @@ export default function PartnerChat({
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
-        const rejected = !acceptedRef.current ? pendingSendRef.current : null;
+        const knownRejection = !!data.code && !["operation_in_progress", "operation_conflict", "internal_error"].includes(data.code);
+        const rejected = !acceptedRef.current && knownRejection ? pendingSendRef.current : null;
         if (rejected) {
           pendingSendRef.current = null;
+          rememberOperation(null);
           setMessages((current) =>
             current.filter((item) => item.optimisticId !== rejected.id),
           );
           setRestoreDraft(rejected);
           onToast?.(data.content ?? t("Action failed"));
         } else {
+          const finished = live;
+          if (finished && (finished.content || finished.events.length)) setMessages(msgs => [...msgs, { role: "assistant", content: finished.content, events: finished.events, operationId: operationRef.current?.operation_id }]);
           setMessages((msgs) => [
             ...msgs,
             { role: "assistant", content: data.content ?? "Error", error: true },
@@ -878,7 +1006,7 @@ export default function PartnerChat({
         onMessage: handleMessage,
         onDisconnect: () => {
           setConnected(false);
-          orphanPendingRef.current = Boolean(pendingSendRef.current || streamingRef.current);
+          orphanPendingRef.current = Boolean(operationRef.current || pendingSendRef.current || streamingRef.current);
           if (orphanPendingRef.current) setReconciling(true);
           setStreaming(false);
           externalLive.clear();
@@ -915,7 +1043,7 @@ export default function PartnerChat({
       connection.stop();
       if (connectionRef.current === connection) connectionRef.current = null;
     };
-  }, [onRuntimeReady, onSelectionStale, onToast, partnerId, t, tryAttach]);
+  }, [auth.loading, auth.statusAvailable, auth.userId, onRuntimeReady, onSelectionStale, onToast, partnerId, t, tryAttach, rememberOperation]);
 
   // Report the settled transcript to the parent for header export controls.
   useEffect(() => {
@@ -1121,14 +1249,20 @@ export default function PartnerChat({
         });
         return "handled";
       }
+      if (!admission.allowed || operationRef.current || readPartnerOperation(operationKey)) return false;
 
       const visibleContent =
         content ||
         (attachments.every((item) => item.type === "image")
           ? t("Please analyze the attached image(s).")
           : t("Please use the attached file(s)."));
-      const sent = connectionRef.current?.send(
-        JSON.stringify({
+      const operation_id = randomUuid();
+      const optimisticId = ++nextSendIdRef.current;
+      const pending: PendingPartnerOperation = {
+        operation_id, partner_id: partnerId, session_key: sessionKey,
+        draft: { id: optimisticId, content, attachments: [...attachments] }, frames: [],
+        body: {
+          operation_id,
           content: visibleContent,
           session_key: sessionKey,
           attachments: attachments.map((item) => ({
@@ -1137,10 +1271,13 @@ export default function PartnerChat({
             base64: item.base64,
             mime_type: item.mimeType,
           })),
-        }),
-      );
-      if (!sent) return false;
-      const optimisticId = ++nextSendIdRef.current;
+        },
+      };
+      if (!rememberOperation(pending)) {
+        onToast?.(t("The operation could not be saved in this browser. No request was sent."));
+        return false;
+      }
+      setOperationId(operation_id);
       acceptedRef.current = false;
       pendingSendRef.current = {
         id: optimisticId,
@@ -1149,6 +1286,8 @@ export default function PartnerChat({
         visibleContent,
         baselineTotal: loadedTotalRef.current,
       };
+      const sent = connectionRef.current?.send(JSON.stringify(pending.body));
+      if (!sent) { setReconciling(false); return false; }
       setMessages((msgs) => [
         ...msgs,
         {
@@ -1156,6 +1295,7 @@ export default function PartnerChat({
           content: visibleContent,
           attachments: sentAttachmentsForMessage(attachments),
           optimisticId,
+          operationId: operation_id,
         },
       ]);
       setDraft({ events: [], content: "" });
@@ -1165,6 +1305,11 @@ export default function PartnerChat({
     },
     [
       sessionKey,
+      partnerId,
+      operationKey,
+      admission.allowed,
+      rememberOperation,
+      onToast,
       connected,
       streaming,
       reconciling,
@@ -1359,6 +1504,8 @@ export default function PartnerChat({
       </div>
 
       <div className="mx-auto w-full max-w-2xl px-1 pb-4">
+        {pendingOperation && !streaming && <div className="mb-2 text-xs text-[var(--muted-foreground)]" role="status"><p>{t("The result is still being confirmed. Query the original operation.")}</p><button type="button" className="underline" disabled={confirmingOperation} onClick={() => void confirmOperation()}>{t("Confirm original result")}</button></div>}
+        <PlanAdmissionStatus operationId={operationId} replyComplete={!streaming} refreshKey={messages.length} />
         {!connected ? (
           <p className="mb-1 text-center text-[11px] text-[var(--muted-foreground)]">
             {t("Connecting…")}
@@ -1368,7 +1515,7 @@ export default function PartnerChat({
           onSend={handleSend}
           onStop={sendStop}
           streaming={streaming}
-          disabled={!connected || reconciling || commandBusy || switchingSession || historyLoadedKey !== sessionKey}
+          disabled={!connected || reconciling || commandBusy || switchingSession || historyLoadedKey !== sessionKey || !!pendingOperation || !admission.allowed}
           restoreDraft={restoreDraft ?? undefined}
         />
       </div>

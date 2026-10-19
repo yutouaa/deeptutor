@@ -56,6 +56,7 @@ def _message(content: str, *, actor=None, chat_type: str = "p2p") -> InboundMess
 def _handler(monkeypatch, *, config: PartnerConfig | None = None, save=None):
     service = SimpleNamespace(load=MagicMock(return_value=_catalog()), refresh_models=MagicMock())
     monkeypatch.setattr(commands_mod, "get_model_catalog_service", lambda: service)
+    monkeypatch.setattr(commands_mod, "admin_catalog", service.load)
     monkeypatch.setattr(commands_mod, "can_manage_partner", lambda _partner_id, _actor: True)
     handler = PartnerCommandHandler(
         partner_id="ada",

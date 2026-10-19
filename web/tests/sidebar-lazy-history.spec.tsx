@@ -145,3 +145,5 @@ it("resizes with the keyboard, persists across mounts, and resets on double clic
   fireEvent.doubleClick(restored);
   expect(restored).toHaveAttribute("aria-valuenow", "220");
 });
+
+vi.mock("@/components/access/CapabilityAccessContext", () => ({ useCapabilityAccess: () => ({ loading: false, isAdmin: true, hasLlm: true, has: () => true, refresh: async () => {} }) }));

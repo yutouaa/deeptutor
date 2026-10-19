@@ -89,14 +89,10 @@ async def run_audit(
 
     settings = load_memory_settings()
     token = None
-    if llm_selection:
-        try:
-            _config, token = activate_llm_selection(llm_selection)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "memory audit: ignoring unresolvable llm_selection %s: %s", llm_selection, exc
-            )
-            token = None
+    from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+    selection = apply_allowed_llm_selection(llm_selection)
+    if selection:
+        _config, token = activate_llm_selection(selection)
     try:
         if layer == "L2":
             return await _run_audit_l2(

@@ -16,7 +16,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { wsUrl } from "@/lib/api";
+import { useTranslation } from "react-i18next";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { fetchPlanOperation } from "@/features/plans/api";
+import { usePlanAdmission } from "@/features/plans/MyPlanSection";
 import {
+  createGroupOperation,
+  groupOperationStorageKey,
+  readGroupOperation,
+  saveGroupOperation,
+  type PendingGroupOperation,
   getPartnerGroupHistory,
   type PartnerGroup,
   type PartnerGroupMessage,
@@ -68,6 +77,8 @@ export interface Round {
 }
 
 interface LiveTurn {
+  accountId: string | null;
+  stopped?: boolean;
   turnId: string;
   /** The session that started this turn; a thread switch retires it. */
   sessionKey: string;
@@ -76,7 +87,7 @@ interface LiveTurn {
   followup: boolean;
 }
 
-type GroupFrame =
+type GroupFrame = { operation_id?: string } & (
   | { type: "user_message"; message: PartnerGroupMessage }
   | { type: "partner_started"; partner_id: string; invocation_id?: string }
   | {
@@ -90,7 +101,7 @@ type GroupFrame =
   | { type: "invocation_updated"; invocation: PartnerInvocation }
   | { type: "done"; result?: Record<string, unknown> }
   | { type: "cancelled"; content?: string }
-  | { type: "error"; content: string };
+  | { type: "error"; content: string; code?: string });
 
 /**
  * Grow a seat's visible body from one trace event.
@@ -115,11 +126,19 @@ function emptySeat(partnerId: string): Seat {
 }
 
 export function useGroupSession(group: PartnerGroup, sessionKey: string) {
+  const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
+  const operationKey = groupOperationStorageKey(auth.userId ?? "local", group.group_id, sessionKey);
+  const [pendingOperation, setPendingOperation] = useState<PendingGroupOperation | null>(null);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const pendingOperationRef = useRef<PendingGroupOperation | null>(null);
   const [messages, setMessages] = useState<PartnerGroupMessage[]>([]);
   const [rawLive, setLive] = useState<LiveTurn | null>(null);
   // Switching threads retires a turn started by the previous one, declaratively
   // rather than by resetting state inside an effect.
-  const live = rawLive && rawLive.sessionKey === sessionKey ? rawLive : null;
+  const live = rawLive && rawLive.sessionKey === sessionKey && rawLive.accountId === auth.userId ? rawLive : null;
+  const historyKey = `${auth.userId ?? "local"}:${sessionKey}`;
   const [stoppedTurns, setStoppedTurns] = useState<Set<string>>(new Set());
   const [connected, setConnected] = useState(false);
   /** Which session's history has landed. Deriving ``loading`` from it means
@@ -131,8 +150,31 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
 
   const socketRef = useRef<ReconnectingWebSocket | null>(null);
   /** A user-initiated invocation runs immediately: they *are* the approval. */
-  const autoRunRef = useRef<{ requester: string; target: string } | null>(null);
+  const autoRunRef = useRef<{ requester: string; target: string; operation: PendingGroupOperation } | null>(null);
   const historyReadyRef = useRef(false);
+
+  const rememberOperation = useCallback((operation: PendingGroupOperation | null) => {
+    if (!saveGroupOperation(operationKey, operation)) return false;
+    pendingOperationRef.current = operation;
+    setPendingOperation(operation);
+    if (operation) setOperationId(operation.operation_id);
+    return true;
+  }, [operationKey]);
+
+  const startOperation = useCallback((body: Record<string, unknown>, existing?: PendingGroupOperation) => {
+    const socket = socketRef.current;
+    if (!socket?.connected || pendingOperationRef.current || readGroupOperation(operationKey)) return false;
+    if (auth.loading || !auth.statusAvailable || !admission.allowed) {
+      setError(t("Select a current plan model and confirm available points before starting.")); return false;
+    }
+    const operation = existing ?? createGroupOperation(group.group_id, sessionKey, body);
+    if (!rememberOperation(operation)) {
+      setError(t("The operation could not be saved in this browser. No request was sent.")); return false;
+    }
+    const ok = socket.send(JSON.stringify(operation.body));
+    if (!ok) setError(t("Confirm the original request before starting another attempt."));
+    return ok;
+  }, [operationKey, auth.loading, auth.statusAvailable, admission.allowed, group.group_id, sessionKey, rememberOperation, t]);
 
   const attach = useCallback(
     (socket: ReconnectingWebSocket | null) => {
@@ -156,7 +198,7 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
       })
       .finally(() => {
         if (cancelled) return;
-        setLoadedKey(sessionKey);
+        setLoadedKey(historyKey);
         historyReadyRef.current = true;
         // Re-attaching after history lands lets an in-flight turn started
         // before this mount (or before a refresh) replay into the new socket.
@@ -165,10 +207,16 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
     return () => {
       cancelled = true;
     };
-  }, [attach, group.group_id, sessionKey]);
+  }, [attach, group.group_id, sessionKey, historyKey]);
 
   const handleFrame = useCallback(
     (frame: GroupFrame) => {
+      const pending = pendingOperationRef.current;
+      if (frame.operation_id && pending && frame.operation_id !== pending.operation_id) return;
+      if (pending && frame.operation_id === pending.operation_id) {
+        const next = { ...pending, frames: [...pending.frames, frame as unknown as Record<string, unknown>] };
+        rememberOperation(next);
+      }
       switch (frame.type) {
         case "user_message": {
           const message = frame.message;
@@ -183,6 +231,7 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
             ? message.mentions
             : group.member_ids;
           setLive({
+            accountId: auth.userId,
             sessionKey,
             turnId: message.turn_id,
             targets,
@@ -197,6 +246,7 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
             // A follow-up round has no user message to open it, so the first
             // signal that it exists is the invoked partner starting.
             const base: LiveTurn = current ?? {
+              accountId: auth.userId,
               turnId: "",
               sessionKey,
               targets: [frame.partner_id],
@@ -261,13 +311,8 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
             invocation.target_partner_id === wanted.target
           ) {
             autoRunRef.current = null;
-            socketRef.current?.send(
-              JSON.stringify({
-                action: "approve_invocation",
-                invocation_id: invocation.invocation_id,
-                session_key: sessionKey,
-              }),
-            );
+            const operation = { ...wanted.operation, body: { ...wanted.operation.body, invocation_id: invocation.invocation_id } };
+            startOperation(operation.body, operation);
           }
           setMessages((current) =>
             current.map((message) =>
@@ -285,17 +330,19 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
           return;
         }
         case "cancelled": {
-          setLive(null);
+          setLive(current => current ? { ...current, stopped: true, seats: new Map([...current.seats].map(([id, seat]) => [id, { ...seat, status: "error" }])) } : null);
           setPendingActions(new Set());
           return;
         }
         case "done": {
+          if (!pending || !frame.operation_id || frame.operation_id === pending.operation_id) rememberOperation(null);
           setLive(null);
           setPendingActions(new Set());
           return;
         }
         case "error": {
-          setLive(null);
+          setLive(current => current ? { ...current, stopped: true, seats: new Map([...current.seats].map(([id, seat]) => [id, { ...seat, status: "error" }])) } : null);
+          if (pending && pending.frames.length === 0 && frame.code && !["operation_unknown", "operation_conflict", "internal_error"].includes(frame.code)) rememberOperation(null);
           setPendingActions(new Set());
           setError(frame.content);
           return;
@@ -304,7 +351,7 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
     },
     // ``sessionKey`` only stamps new turns; the handler is reached through a
     // ref below, so widening this does not touch the socket's lifetime.
-    [group.member_ids, sessionKey],
+    [group.member_ids, sessionKey, auth.userId, rememberOperation, startOperation],
   );
 
   // The socket outlives roster edits, so the handler is reached through a ref
@@ -316,6 +363,46 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
   }, [handleFrame]);
 
   useEffect(() => {
+    if (auth.loading || !auth.statusAvailable) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      const restored = readGroupOperation(operationKey);
+      setLive(null);
+      pendingOperationRef.current = null;
+      setPendingOperation(restored);
+      setOperationId(restored?.operation_id ?? null);
+      if (restored) {
+        // Replay saved body/trace for display only. No execution command is sent.
+        for (const frame of restored.frames) handleFrameRef.current(frame as unknown as GroupFrame);
+        pendingOperationRef.current = restored;
+        setError(t("Confirm the original request before starting another attempt."));
+      }
+    });
+    return () => { cancelled = true; };
+  }, [operationKey, auth.loading, auth.statusAvailable, t]);
+
+  const confirmOperation = useCallback(async () => {
+    const pending = pendingOperationRef.current;
+    if (!pending) return;
+    try {
+      const receipt = await fetchPlanOperation(pending.operation_id);
+      const result = receipt.status === "complete" ? receipt.result : receipt.partial_result;
+      const matches = result?.kind === "partner_group" && result.group_id === group.group_id && result.session_key === sessionKey && Array.isArray(result.frames);
+      if (matches && result) {
+        pendingOperationRef.current = null;
+        setLive(null);
+        for (const frame of result.frames as Record<string, unknown>[]) handleFrameRef.current(frame as GroupFrame);
+        if (receipt.status !== "complete") rememberOperation(pending);
+      }
+      if (receipt.status === "complete" && matches) {
+        rememberOperation(null); setError("");
+      } else setError(t("The result is still being confirmed. Query the original operation."));
+      attach(socketRef.current);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t("Unable to confirm operation")); }
+  }, [group.group_id, sessionKey, rememberOperation, attach, t]);
+
+  useEffect(() => {
     const socket = new ReconnectingWebSocket(
       wsUrl(`/ws/partner-groups/${encodeURIComponent(group.group_id)}`),
       {
@@ -323,8 +410,8 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
           setConnected(true);
           if (historyReadyRef.current) attach(socket);
         },
-        onDisconnect: () => setConnected(false),
-        onError: () => setConnected(false),
+        onDisconnect: () => { setConnected(false); if (pendingOperationRef.current) setError(t("Confirm the original request before starting another attempt.")); },
+        onError: () => { setConnected(false); if (pendingOperationRef.current) setError(t("Confirm the original request before starting another attempt.")); },
         onMessage: (event) => {
           try {
             handleFrameRef.current(
@@ -342,7 +429,7 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
       socket.stop();
       socketRef.current = null;
     };
-  }, [attach, group.group_id]);
+  }, [attach, group.group_id, auth.userId, t]);
 
   /** Rounds derived from persisted messages, merged with the live turn. */
   const rounds = useMemo<Round[]>(() => {
@@ -393,7 +480,8 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
           byTurn.set(created.turnId, created);
           return created;
         })();
-      round.live = true;
+      round.live = !live.stopped;
+      if (live.stopped) round.stopped = true;
       round.seats = [...round.seats, ...live.seats.values()];
     }
 
@@ -445,13 +533,9 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
 
   const send = useCallback(
     (content: string, mentions: string[] | null) => {
-      const socket = socketRef.current;
-      if (!socket?.connected) return false;
-      return socket.send(
-        JSON.stringify({ content, session_key: sessionKey, mentions }),
-      );
+      return startOperation({ content, mentions });
     },
-    [sessionKey],
+    [startOperation],
   );
 
   const actOnInvocation = useCallback(
@@ -459,14 +543,13 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
       const socket = socketRef.current;
       if (!socket?.connected || pendingActions.has(invocationId)) return false;
       setPendingActions((current) => new Set(current).add(invocationId));
-      const ok = socket.send(
-        JSON.stringify({
+      const body = {
           action:
             action === "approve" ? "approve_invocation" : "reject_invocation",
           invocation_id: invocationId,
           session_key: sessionKey,
-        }),
-      );
+        };
+      const ok = action === "approve" ? startOperation(body) : socket.send(JSON.stringify(body));
       if (!ok) {
         setPendingActions((current) => {
           const next = new Set(current);
@@ -476,15 +559,15 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
       }
       return ok;
     },
-    [pendingActions, sessionKey],
+    [pendingActions, sessionKey, startOperation],
   );
 
   /** Ask one Partner to respond to another, on the user's initiative. */
   const askPeer = useCallback(
     (requesterId: string, targetId: string, question: string) => {
       const socket = socketRef.current;
-      if (!socket?.connected) return false;
-      autoRunRef.current = { requester: requesterId, target: targetId };
+      if (!socket?.connected || pendingOperationRef.current || !admission.allowed) return false;
+      autoRunRef.current = { requester: requesterId, target: targetId, operation: createGroupOperation(group.group_id, sessionKey, { action: "approve_invocation" }) };
       const ok = socket.send(
         JSON.stringify({
           action: "create_invocation",
@@ -497,25 +580,23 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
       if (!ok) autoRunRef.current = null;
       return ok;
     },
-    [sessionKey],
+    [sessionKey, group.group_id, admission.allowed],
   );
 
   /** Ask one member to close a round with consensus / disagreement / advice. */
   const summarizeRound = useCallback(
     (turnId: string, partnerId: string) => {
-      const socket = socketRef.current;
-      if (!socket?.connected) return false;
-      return socket.send(
-        JSON.stringify({
+      return startOperation({
           action: "summarize_round",
           session_key: sessionKey,
           turn_id: turnId,
           partner_id: partnerId,
-        }),
-      );
+        });
     },
-    [sessionKey],
+    [sessionKey, startOperation],
   );
+
+  const retryPartner = useCallback((turnId: string, partnerId: string) => startOperation({ action: "retry_partner", turn_id: turnId, partner_id: partnerId }), [startOperation]);
 
   const cancel = useCallback(() => {
     const socket = socketRef.current;
@@ -558,10 +639,14 @@ export function useGroupSession(group: PartnerGroup, sessionKey: string) {
     messages,
     rounds,
     reportConsultationActivity,
-    running: Boolean(live),
+    running: Boolean(live && !live.stopped),
+    pendingOperation,
+    operationId,
+    confirmOperation,
+    retryPartner,
     progress,
     connected,
-    loading: loadedKey !== sessionKey,
+    loading: loadedKey !== historyKey,
     error,
     setError,
     pendingActions,

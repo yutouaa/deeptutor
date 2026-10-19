@@ -5,6 +5,7 @@ import UsageSettingsSection from '@/features/settings/sections/UsageSettingsSect
 import UsageActivity from '@/features/settings/components/UsageActivity'
 import { activityCalendar, usageYear, type UsageStatistics } from '@/lib/usage-statistics'
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), push: vi.fn(), search: 'year=2024' }))
+vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ loading: false, statusAvailable: true, enabled: true, authenticated: true, isAdmin: true, userId: 'local-admin' }) }))
 vi.mock('@/lib/usage-statistics', async original => ({ ...await original<object>(), fetchUsageStatistics: mocks.fetch }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({push: mocks.push}), useSearchParams: () => new URLSearchParams(mocks.search) }))
 vi.mock('@/components/settings/shared', () => ({ SettingsPageHeader: ({title}: {title: string}) => <h1>{title}</h1> }))

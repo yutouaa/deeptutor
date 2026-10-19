@@ -63,6 +63,9 @@ class DoubaoProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response, answer included.
         """
+        from deeptutor.services.plans.access import require_student_llm_path
+
+        require_student_llm_path("search_doubao")
         selected = list(sources or ["search_engine"])
         for source in selected:
             if source not in _SOURCES:

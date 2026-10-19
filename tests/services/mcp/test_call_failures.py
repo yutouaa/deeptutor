@@ -27,7 +27,7 @@ from deeptutor.services.mcp.manager import (
 )
 from deeptutor.services.mcp.secrets import secret_reference, store_secrets
 
-OWNER = "u_ada"
+OWNER = "local-admin"
 SERVER = "maps"
 
 
@@ -40,6 +40,8 @@ def _isolated_data_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
     monkeypatch.setattr(paths, "ADMIN_WORKSPACE_ROOT", root)
     monkeypatch.setattr(paths, "USERS_ROOT", root / "users")
     monkeypatch.setattr(paths, "SYSTEM_ROOT", root / "system")
+    with paths.user_context(paths.local_admin_user()):
+        yield
 
 
 @pytest.fixture(autouse=True)

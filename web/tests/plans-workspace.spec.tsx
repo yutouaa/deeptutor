@@ -1,0 +1,491 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import PlansWorkspace from "@/features/plans/PlansWorkspace";
+import { ApiError } from "@/shared/api/errors";
+import { browserStorage } from "@/shared/storage";
+import zh from "../locales/zh/app.json";
+const pricingRef = { price_version: "price-v1", conversion_version: "conversion-v1", expected_price_revision: 1, expected_conversion_revision: 1, rate_preview_digest: "server-rate-digest" };
+const priceDocument = { schema_version: 1, currency: "CNY", unit: "1M_tokens", entries: [{ provider_name: "openai", profile_id: "profile", model_id: "tutor", supplier_model: "exact-model", source_url: "https://example.invalid/prices", checked_at: "2026-10-15T00:00:00Z", effective_from: "2026-10-15T00:00:00Z", effective_until: null, billing_time_basis: "request_start", billing_time_basis_source: "isolated official-contract fixture", pricing: { kind: "flat", categories: { input: { status: "priced", price_cny: "0.123456" }, output: { status: "priced", price_cny: "0.200000" }, cache_read: { status: "priced", price_cny: "0.010001" }, cache_write: { status: "not_applicable", contract_evidence: "fixture contract" }, reasoning: { status: "included", included_in: "output", contract_evidence: "fixture contract" } } } }] };
+const priceVersion = { version: "price-v1", revision: 1, status: "ready", document: priceDocument, blockers: [], saved_at: "2026-10-15T00:00:00Z", actor: "fixture-admin", digest: "price-digest" };
+const conversionVersion = { version: "conversion-v1", revision: 1, points_per_cny: "7", saved_at: "2026-10-15T00:00:00Z", actor: "fixture-admin" };
+const pricingIndex = { price_versions: [priceVersion], conversion_versions: [conversionVersion], current_price_version: "price-v1", latest_price_version: "price-v1", price_revision: 1, current_conversion_version: "conversion-v1", conversion_revision: 1 };
+const snapshot = {
+  account_id: "student", updated_at: "2026-10-13T00:00:00Z", status: "active" as const,
+  period_id: "original-period", entitlement_revision: 7,
+  plan: { template_id: "base", version: 1, revision: 1, kind: "plan" as const, name: "Starter", enabled: true, level: 1, total_units: "100000000", weekly_units: "30000000", grant_units: null, duration_days: 30, models: [{ profile_id: "profile", model_id: "tutor", meter_id: "trusted", rates_units: { input: "1000000", output: "2000000" } }], price: null, currency: "CNY" as const, pricing_ref: pricingRef },
+  started_at: "2026-10-01T00:00:00Z", expires_at: "2026-10-31T00:00:00Z", next_reset_at: null,
+  base: { issued_units: "100000000", consumed_units: "20000000", reserved_units: "10000000", expired_units: "0", available_units: "70000000", pending_units: "10000000" },
+  week: { index: 1, started_at: "2026-10-08T00:00:00Z", expires_at: "2026-10-15T00:00:00Z", limit_units: "30000000", consumed_units: "20000000", reserved_units: "10000000", remaining_units: "0", pending_units: "10000000" },
+  addons: [{ grant_id: "grant-1", template_id: "addon", version: 1, name: "Standard add-on", granted_at: "2026-10-12T00:00:00Z", expires_at: "2026-10-31T00:00:00Z", issued_units: "5000000", consumed_units: "0", reserved_units: "0", expired_units: "0", available_units: "5000000", pending_units: "0" }],
+  totals: { addon_available_units: "5000000", held_units: "10000000", pending_units: "10000000", normal_available_units: "0", admission_available_units: "5000000" },
+};
+const mocks = vi.hoisted(() => ({ admin: vi.fn(), save: vi.fn(), preview: vi.fn(), action: vi.fn(), query: vi.fn(), push: vi.fn(), pricing: vi.fn(), pricePreview: vi.fn(), priceSave: vi.fn(), conversionSave: vi.fn(), rates: vi.fn(), zh: false }));
+const translate = (key: string) => mocks.zh ? (zh as Record<string, string>)[key] ?? key : key;
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate, i18n: { language: "en" } }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ authenticated: true, enabled: true, is_admin: true, role: "admin", user_id: "admin" })) }));
+vi.mock("@/features/plans/api", async original => ({ ...(await original<typeof import("@/features/plans/api")>()), fetchAdminPlans: mocks.admin, saveTemplate: mocks.save, previewPlanAction: mocks.preview, applyPlanAction: mocks.action, fetchPlanOperation: mocks.query, fetchPricing: mocks.pricing, previewPricing: mocks.pricePreview, savePriceVersion: mocks.priceSave, saveConversionVersion: mocks.conversionSave, previewModelRates: mocks.rates }));
+const higher = { ...snapshot.plan, template_id: "higher", level: 2, total_units: "150000000", weekly_units: "50000000", name: "Higher", version: 3, revision: 3 };
+beforeEach(() => {
+  mocks.zh = false;
+  mocks.pricing.mockResolvedValue(pricingIndex);
+  mocks.pricePreview.mockResolvedValue({ document: priceDocument, blockers: [], differences: { added: [{ profile_id: "profile", model_id: "tutor" }], changed: [], missing: [], mapping_changed: [] }, preview_digest: "review-digest", binding_proofs: {}, conversion_version: "conversion-v1", points_per_cny: "7" });
+  mocks.priceSave.mockResolvedValue({ ...priceVersion, version: "price-v2", revision: 2 });
+  mocks.conversionSave.mockResolvedValue({ ...conversionVersion, version: "conversion-v2", revision: 2 });
+  mocks.rates.mockResolvedValue({ ...pricingRef, models: snapshot.plan.models, blockers: [] });
+  mocks.admin.mockResolvedValue({ templates: [snapshot.plan, higher], accounts: [{ account_id: "student", username: "Learner", snapshot }], models: [{ profile_id: "profile", model_id: "tutor", model: "Tutor", available_meter_ids: ["trusted"] }] });
+  mocks.preview.mockResolvedValue({ action: "upgrade", account_id: "student", template: higher, snapshot, period_id: snapshot.period_id, entitlement_revision: 7, delta_units: "50000000", new_week_remaining_units: "20000000", started_at: snapshot.started_at, expires_at: snapshot.expires_at });
+  mocks.action.mockResolvedValue({ operation_id: "fixture" });
+});
+it("upgrades only a saved higher-level version with server delta and CAS", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+  fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "upgrade" } });
+  fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "higher:3" } });
+  fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Offline approval fixture" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+  const dialog = await screen.findByRole("dialog", { name: "Confirm plan upgrade" });
+  expect(within(dialog).getByText("Points issued by this operation: 50")).toBeInTheDocument();
+  expect(within(dialog).getByText("Plan total: 100")).toBeInTheDocument();
+  expect(within(dialog).getByText(/New weekly remaining: 20/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/UTC 2026-10-31/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/existing attempts retain their snapshot/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(mocks.action).toHaveBeenCalledTimes(1));
+  expect(mocks.action.mock.calls[0][0]).toMatchObject({ action: "upgrade", period_id: "original-period", expected_revision: 7, template_id: "higher", version: 3, source_note: "Offline approval fixture" });
+  expect(mocks.action.mock.calls[0][0].operation_id).toEqual(expect.any(String));
+});
+
+it("unknown activation releases the preview dialog while retaining the original query and blocking new submissions", async () => {
+  mocks.action.mockRejectedValueOnce(new TypeError("lost action response"));
+  mocks.query.mockResolvedValue({ status: "unknown", result: null });
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+  fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "upgrade" } });
+  fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "higher:3" } });
+  fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Offline source" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Confirming upgrade result…");
+  const original = mocks.action.mock.calls[0][0];
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Return to review" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Review server preview" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledWith(original.operation_id));
+  expect(mocks.action).toHaveBeenCalledTimes(1);
+});
+it("unknown save retains the draft, queries the original ID, and resends the same payload", async () => {
+  mocks.save.mockRejectedValue(new TypeError("lost response"));
+  mocks.query.mockImplementation(async id => ({ operation_id: id, status: "unknown", result: null }));
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Revised template" } });
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  await screen.findByText("Confirming save result…");
+  const original = mocks.save.mock.calls[0][0];
+  expect(original.models[0]).not.toHaveProperty("rates_units");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledWith(original.operation_id));
+  fireEvent.click(screen.getByRole("button", { name: "Resend the same operation" }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.save.mock.calls[1][0]).toEqual(original);
+  expect(screen.getByLabelText("Name")).toHaveValue("Revised template");
+  expect(screen.queryByText("Plan template saved")).not.toBeInTheDocument();
+});
+it("known revision refusal retains typed fields and unlocks them without a success message", async () => {
+  mocks.save.mockRejectedValue(new ApiError({ code: "revision_conflict", message: "stale fixture", scope: "network", retryable: false, status: 409 }));
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Keep my draft" } });
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  await screen.findByText(/Changes did not take effect./);
+  expect(screen.getByLabelText("Name")).toHaveValue("Keep my draft");
+  expect(screen.getByLabelText("Name")).toBeEnabled();
+});
+it("dirty switching uses the shared dialog with Keep editing and Discard", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Unsaved" } });
+  fireEvent.click(screen.getByRole("button", { name: "New add-on template" }));
+  const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("Unsaved");
+  fireEvent.click(screen.getByRole("button", { name: "New add-on template" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }));
+  expect(screen.getByLabelText("Fixed add-on points")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Level")).not.toBeInTheDocument();
+});
+
+async function beginUnknownAddon() {
+  const addon = { ...snapshot.plan, kind: "addon", template_id: "addon", name: "Fixed add-on", level: null, total_units: null, weekly_units: null, grant_units: "5000000", models: [] };
+  mocks.admin.mockResolvedValue({ templates: [snapshot.plan, higher, addon], accounts: [{ account_id: "student", username: "Learner", snapshot }], models: [] });
+  mocks.preview.mockResolvedValue({ action: "addon", account_id: "student", template: addon, snapshot, period_id: snapshot.period_id, entitlement_revision: 7, delta_units: null, new_week_remaining_units: null, started_at: snapshot.started_at, expires_at: snapshot.expires_at });
+  mocks.action.mockRejectedValueOnce(new TypeError("committed but response lost"));
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+  fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "addon" } });
+  fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "addon:1" } });
+  fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Approved original receipt" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Confirming add-on result…");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Return to review" }));
+  expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeDisabled();
+  mocks.query.mockImplementation(async id => ({ operation_id: id, status: "unknown", result: null }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeEnabled());
+  mocks.query.mockClear();
+  return { original: mocks.action.mock.calls[0][0], stored: sessionStorage.getItem("dt:plans:pending:admin") };
+}
+
+function expectEconomicActionsBlocked() {
+  expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New plan template" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New add-on template" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Review server preview" })).toBeDisabled();
+  expect(screen.getByLabelText("Operation")).toBeDisabled();
+}
+
+it.each([401, 403, 429])("retains an unknown add-on and its original snapshot when resending returns %s", async status => {
+  const { original, stored } = await beginUnknownAddon();
+  mocks.action.mockRejectedValueOnce(new ApiError({ code: "retry_refused", message: `recovery refused ${status}`, scope: "network", retryable: false, status }));
+  mocks.query.mockResolvedValue({ operation_id: original.operation_id, status: "unknown", result: null });
+  fireEvent.click(screen.getByRole("button", { name: "Resend the same operation" }));
+  await screen.findByText("Unable to confirm operation");
+  expect(screen.queryByText(`recovery refused ${status}`)).toBeNull();
+  expect(mocks.action.mock.calls[1][0]).toEqual(original);
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBe(stored);
+  expectEconomicActionsBlocked();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledWith(original.operation_id));
+  expect(mocks.action).toHaveBeenCalledTimes(2);
+  expectEconomicActionsBlocked();
+});
+
+it("does not rewrite an unknown operation when browser persistence becomes unavailable, and only its matching result unlocks it", async () => {
+  const { original, stored } = await beginUnknownAddon();
+  const write = vi.spyOn(browserStorage, "writeRaw").mockReturnValue(false);
+  mocks.action.mockRejectedValueOnce(new TypeError("recovery transport failed"));
+  fireEvent.click(screen.getByRole("button", { name: "Resend the same operation" }));
+  await screen.findByText("Unable to confirm operation");
+  expect(screen.queryByText("recovery transport failed")).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+  expect(mocks.action.mock.calls[1][0]).toEqual(original);
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBe(stored);
+  expectEconomicActionsBlocked();
+  mocks.query.mockResolvedValueOnce({ operation_id: "another-operation", status: "complete", result: { operation_id: "another-operation" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirm original result" })).not.toBeDisabled());
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBe(stored);
+  expectEconomicActionsBlocked();
+  mocks.query.mockResolvedValueOnce({ operation_id: original.operation_id, status: "complete", result: { operation_id: original.operation_id } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await screen.findByText("Add-on activated");
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Confirm original result" })).toBeNull();
+  expect(mocks.action).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(screen.getByLabelText("Operation")).toBeEnabled());
+});
+
+it.each(["", "0", "0.00", "12.30", "9007199254740993123456.78"])("saves an optional CNY price without changing its decimal text: %s", async price => {
+  mocks.save.mockResolvedValue({ ...snapshot.plan, price: price || null });
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  const input = screen.getByLabelText("Price (CNY yuan, optional)");
+  expect(input).toHaveValue("");
+  expect(screen.getByText("Offline price not set")).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Currency/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "CNY template" } });
+  if (price) fireEvent.change(input, { target: { value: price } });
+  expect(input).toBeValid();
+  fireEvent.submit(input.closest("form")!);
+  await screen.findByText("Plan template saved");
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({ price: price || null, currency: "CNY", template_id: "base", expected_revision: 1 });
+  expect(input).toHaveValue(price);
+  expect(screen.queryByText("Offline price not set") !== null).toBe(price === "");
+});
+
+it.each(["-1", "1.234", "1e3", "NaN", "Infinity", "+1", ".50", "1.", "1,00", " 1.00 "])("rejects an invalid price before sending or persisting an operation: %s", async price => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  const input = screen.getByLabelText("Price (CNY yuan, optional)");
+  fireEvent.change(input, { target: { value: price } });
+  expect(input).toBeInvalid();
+  fireEvent.submit(input.closest("form")!);
+  await screen.findByText("Enter a non-negative CNY price with at most two decimal places.");
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBeNull();
+  expect(input).toHaveValue(price);
+  expect(input).toBeEnabled();
+});
+
+it.each(["revision_conflict", "unrecognized_provider_error", "constructor"])("shows safe Chinese feedback and retains the draft for %s", async code => {
+  mocks.zh = true;
+  mocks.save.mockRejectedValueOnce(new ApiError({ code, message: "PRIVATE_PROVIDER_ERROR_KEY_SENTINEL", scope: "network", retryable: false, status: 409 }));
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.change(screen.getByLabelText(zh.Name), { target: { value: "保留草稿" } });
+  fireEvent.submit(screen.getByLabelText(zh.Name).closest("form")!);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("修改未生效。");
+  expect(alert).toHaveTextContent(code === "revision_conflict" ? "已保存版本已变更，请刷新并核对后再确认。" : "套餐操作暂时无法完成，请重试。");
+  expect(alert).not.toHaveTextContent("PRIVATE_PROVIDER_ERROR_KEY_SENTINEL");
+  expect(screen.getByLabelText(zh.Name)).toHaveValue("保留草稿");
+  expect(screen.getByLabelText(zh.Name)).toBeEnabled();
+});
+
+async function openPricing() {
+  const mounted = render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Preserved plan draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
+  await screen.findByRole("region", { name: "CNY cost price import" });
+  return mounted;
+}
+
+async function reviewPrice() {
+  fireEvent.change(screen.getByLabelText("JSON price document"), { target: { value: JSON.stringify(priceDocument) } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByRole("button", { name: "Save price version" });
+}
+
+it("reviews JSON, sources and differences in the same full-width workspace; a price save preserves the plan draft", async () => {
+  await openPricing();
+  await reviewPrice();
+  expect(mocks.pricePreview).toHaveBeenCalledWith({ base_price_version: "price-v1", expected_revision: 1, document: JSON.stringify(priceDocument) });
+  expect(screen.getByLabelText("Price sources")).toHaveTextContent("https://example.invalid/prices");
+  expect(screen.getByText("Price difference: added").parentElement).toHaveTextContent("profile / tutor");
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  const dialog = screen.getByRole("dialog", { name: "Confirm ready price version" });
+  expect(dialog).toHaveTextContent("This saves one immutable version.");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByLabelText("JSON price document")).toHaveValue(JSON.stringify(priceDocument));
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Price version saved · price-v2");
+  expect(mocks.priceSave.mock.calls[0][0]).toMatchObject({ base_price_version: "price-v1", expected_revision: 1, preview_digest: "review-digest", save_as: "ready" });
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(mocks.conversionSave).not.toHaveBeenCalled();
+  expect(screen.queryByText("Plan template saved")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
+});
+
+it("imports a JSON file without contacting a supplier and invalid JSON remains editable", async () => {
+  await openPricing();
+  const file = new File([JSON.stringify(priceDocument)], "prices.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => JSON.stringify(priceDocument) });
+  fireEvent.change(screen.getByLabelText("JSON price file"), { target: { files: [file] } });
+  await waitFor(() => expect(screen.getByLabelText("JSON price document")).toHaveValue(JSON.stringify(priceDocument)));
+  fireEvent.change(screen.getByLabelText("JSON price document"), { target: { value: "invalid JSON" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByText("Enter a valid JSON price document.");
+  expect(mocks.pricePreview).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("JSON price document")).toBeEnabled();
+});
+
+it("keeps unknown categories as visible draft blockers, never saving ready silently", async () => {
+  mocks.pricePreview.mockResolvedValueOnce({ document: priceDocument, blockers: [{ path: "entries[0].pricing.categories.cache_write", reason: "计费条件未知" }], differences: { added: [], changed: [], missing: [{ profile_id: "missing-profile", model_id: "missing-model" }], mapping_changed: [{ profile_id: "mapped-profile", model_id: "mapped-model" }] }, preview_digest: "draft-review", binding_proofs: {}, conversion_version: null, points_per_cny: null });
+  await openPricing(); await reviewPrice();
+  expect(screen.getByLabelText("Price blockers")).toHaveTextContent("计费条件未知");
+  expect(screen.getByRole("button", { name: "Save price version" })).toBeDisabled();
+  expect(screen.getByText("Price difference: missing").parentElement).toHaveTextContent("missing-profile / missing-model");
+  fireEvent.click(screen.getByRole("button", { name: "Save draft version" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Confirm draft price version" })).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(mocks.priceSave).toHaveBeenCalledTimes(1));
+  expect(mocks.priceSave.mock.calls[0][0]).toMatchObject({ save_as: "draft", preview_digest: "draft-review" });
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it.each(["999999999999999999", "0007"])("has no implicit N and saves its exact integer text independently: %s", async points => {
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, conversion_versions: [], current_conversion_version: null, conversion_revision: 0 });
+  await openPricing();
+  const input = screen.getByLabelText("Points per CNY yuan (N)");
+  expect(input).toHaveValue("");
+  expect(within(screen.getByRole("region", { name: "Conversion rules" })).getByText("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
+  fireEvent.change(input, { target: { value: points } });
+  fireEvent.click(screen.getByRole("button", { name: "Save conversion rule version" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Confirm conversion rule version" })).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Conversion rule version saved · conversion-v2");
+  expect(mocks.conversionSave.mock.calls[0][0]).toMatchObject({ base_conversion_version: null, expected_revision: 0, points_per_cny: points });
+  expect(mocks.priceSave).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it.each(["0", "1.5", "1e3", "+1", " 7 ", "1234567890123456789"])("refuses invalid N without sending: %s", async value => {
+  await openPricing();
+  fireEvent.change(screen.getByLabelText("Points per CNY yuan (N)"), { target: { value } });
+  expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
+  expect(mocks.conversionSave).not.toHaveBeenCalled();
+});
+
+it.each(["price", "conversion"] as const)("retains the %s operation snapshot through unknown queries, permission refusal and refresh", async kind => {
+  const save = kind === "price" ? mocks.priceSave : mocks.conversionSave;
+  save.mockRejectedValueOnce(new TypeError("lost response"));
+  const mounted = await openPricing();
+  if (kind === "price") { await reviewPrice(); fireEvent.click(screen.getByRole("button", { name: "Save price version" })); }
+  else { fireEvent.change(screen.getByLabelText("Points per CNY yuan (N)"), { target: { value: "9007199254740993" } }); fireEvent.click(screen.getByRole("button", { name: "Save conversion rule version" })); }
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText(kind === "price" ? "Confirming price version result…" : "Confirming conversion rule result…");
+  const original = save.mock.calls[0][0];
+  const stored = sessionStorage.getItem(`dt:plans:pending:admin:${kind}`);
+  expect(stored).toContain(original.operation_id);
+  expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeDisabled();
+  mocks.query.mockResolvedValueOnce({ operation_id: "wrong-id", status: "complete", result: priceVersion });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(mocks.query).toHaveBeenCalledTimes(1));
+  expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBe(stored);
+  mocks.query.mockResolvedValueOnce({ operation_id: original.operation_id, status: "unknown", result: null });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeEnabled());
+  save.mockRejectedValueOnce(new ApiError({ code: "admin_required", message: "PRIVATE_CREDENTIAL_SENTINEL", scope: "network", retryable: false, status: 403 }));
+  fireEvent.click(screen.getByRole("button", { name: "Resend the same operation" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][0]).toEqual(original);
+  expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBe(stored);
+  expect(screen.queryByText("PRIVATE_CREDENTIAL_SENTINEL")).toBeNull();
+  mounted.unmount();
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: "Import CNY cost prices" });
+  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
+  expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeDisabled();
+  mocks.query.mockResolvedValueOnce({ operation_id: original.operation_id, status: "complete", result: kind === "price" ? priceVersion : conversionVersion });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await screen.findByText(kind === "price" ? "Price version saved · price-v1" : "Conversion rule version saved · conversion-v1");
+  expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBeNull();
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("refuses stale price previews while keeping JSON and the original template choices", async () => {
+  await openPricing(); await reviewPrice();
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, latest_price_version: "draft-v2", price_revision: 2 });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pricing versions" }));
+  await screen.findByText("Pricing versions changed. Refresh and preview again before saving.");
+  expect(screen.getByRole("button", { name: "Save price version" })).toBeDisabled();
+  expect(screen.getByLabelText("JSON price document")).toHaveValue(JSON.stringify(priceDocument));
+  fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
+  expect(screen.getByLabelText("Saved price version")).toHaveValue("price-v1");
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("keeps price and N unknown receipts independent when both responses are lost", async () => {
+  mocks.priceSave.mockRejectedValueOnce(new TypeError("lost price response"));
+  mocks.conversionSave.mockRejectedValueOnce(new TypeError("lost conversion response"));
+  await openPricing(); await reviewPrice();
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Confirming price version result…");
+  fireEvent.change(screen.getByLabelText("Points per CNY yuan (N)"), { target: { value: "17" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save conversion rule version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Confirming conversion rule result…");
+  const priceId = mocks.priceSave.mock.calls[0][0].operation_id;
+  const conversionId = mocks.conversionSave.mock.calls[0][0].operation_id;
+  expect(priceId).not.toEqual(conversionId);
+  const conversionReceipt = sessionStorage.getItem("dt:plans:pending:admin:conversion");
+  mocks.query.mockResolvedValueOnce({ operation_id: priceId, status: "complete", result: priceVersion });
+  fireEvent.click(within(screen.getByRole("region", { name: "Price versions" })).getByRole("button", { name: "Confirm original result" }));
+  await screen.findByText("Price version saved · price-v1");
+  expect(sessionStorage.getItem("dt:plans:pending:admin:price")).toBeNull();
+  expect(sessionStorage.getItem("dt:plans:pending:admin:conversion")).toBe(conversionReceipt);
+  expect(within(screen.getByRole("region", { name: "Conversion rules" })).getByRole("button", { name: "Confirm original result" })).toBeEnabled();
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("retains JSON on an explicit pricing CAS refusal with safe Chinese feedback", async () => {
+  mocks.priceSave.mockRejectedValueOnce(new ApiError({ code: "pricing_conflict", message: "PRIVATE_BINDING_CONFIG_SENTINEL", scope: "network", retryable: false, status: 409 }));
+  await openPricing(); await reviewPrice();
+  mocks.zh = true;
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: zh.Confirm }));
+  await screen.findByText(/价格或换算规则版本已变更，请刷新并重新预览后保存。/);
+  expect(screen.getByLabelText(zh["JSON price document"])).toHaveValue(JSON.stringify(priceDocument));
+  expect(screen.queryByText("PRIVATE_BINDING_CONFIG_SENTINEL")).toBeNull();
+  expect(sessionStorage.getItem("dt:plans:pending:admin:price")).toBeNull();
+});
+
+it("shows server-derived rates exactly and submits model identities plus pricing_ref only", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  expect(screen.queryByLabelText("Meter")).toBeNull();
+  expect(screen.queryByLabelText("Rate: input")).toBeNull();
+  mocks.rates.mockResolvedValueOnce({ ...pricingRef, rate_preview_digest: "reviewed-exact-rates", models: [{ profile_id: "profile", model_id: "tutor", meter_id: "trusted", rates_units: { input: "9007199254740993123456", output: "1" } }], blockers: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Review server-generated rates" }));
+  await screen.findByText(/9,007,199,254,740,993.123456/);
+  mocks.save.mockResolvedValueOnce(snapshot.plan);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Derived-rate template" } });
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  await screen.findByText("Plan template saved");
+  const body = mocks.save.mock.calls[0][0];
+  expect(body.models).toEqual([{ profile_id: "profile", model_id: "tutor" }]);
+  expect(body.pricing_ref).toEqual({ ...pricingRef, rate_preview_digest: "reviewed-exact-rates" });
+  expect(JSON.stringify(body.models)).not.toMatch(/meter_id|rates/);
+});
+
+it("keeps all-zero or unknown generated rates blocked without minimum-price or hand-edit fallbacks", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  mocks.rates.mockResolvedValueOnce({ ...pricingRef, rate_preview_digest: "", models: [], blockers: [{ path: "models[0]", reason: "全零价格不能用于当前收费模型" }] });
+  fireEvent.click(screen.getByRole("button", { name: "Review server-generated rates" }));
+  await screen.findByText(/全零价格不能用于当前收费模型/);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Blocked template" } });
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Rate: input")).toBeNull();
+});
+
+it.each(["price", "conversion"])("locks economic writes when the %s pending receipt cannot be restored", async kind => {
+  const damaged = "{damaged original receipt";
+  sessionStorage.setItem(`dt:plans:pending:admin:${kind}`, damaged);
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: "Import CNY cost prices" });
+  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
+  await screen.findByText("The pending operation could not be restored. Check the original operation before trying again.");
+  expect(screen.getByLabelText("JSON price document")).toBeDisabled();
+  expect(screen.getByLabelText("Points per CNY yuan (N)")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
+  expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBe(damaged);
+  expect(mocks.priceSave).not.toHaveBeenCalled(); expect(mocks.conversionSave).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("locks the original template writes without deleting an unreadable receipt", async () => {
+  const damaged = "{damaged template receipt";
+  sessionStorage.setItem("dt:plans:pending:admin", damaged);
+  render(<PlansWorkspace />);
+  await screen.findByText("The pending operation could not be restored. Check the original operation before trying again.");
+  expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Import CNY cost prices" })).toBeDisabled();
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  expect(mocks.save).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("dt:plans:pending:admin")).toBe(damaged);
+});
+
+it("exposes the complete normalized and saved JSON for category, price and time-band review", async () => {
+  await openPricing(); await reviewPrice();
+  const normalized = screen.getByText("Normalized price document").parentElement!;
+  expect(normalized.querySelector("pre")).toHaveTextContent('"price_cny": "0.123456"');
+  expect(normalized.querySelector("pre")).toHaveTextContent('"included_in": "output"');
+  expect(normalized.querySelector("pre")).toHaveTextContent('"billing_time_basis": "request_start"');
+  const saved = screen.getByText("Saved price document").parentElement!;
+  expect(saved.querySelector("pre")).toHaveTextContent('"source_url": "https://example.invalid/prices"');
+  expect(saved.querySelector("pre")).toHaveClass("whitespace-pre-wrap");
+});
+

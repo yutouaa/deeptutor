@@ -236,7 +236,7 @@ export default function KnowledgePage() {
   const handleCreate = useCallback(
     async (params: {
       name: string;
-      provider: string;
+      provider?: string;
       files: File[];
       storageWorkspaceId?: string;
       pageindexMode?: "flash" | "standard";

@@ -161,6 +161,8 @@ class GitHubCopilotProvider(OpenAICompatProvider):
         on_reasoning_delta: Callable[[str], Awaitable[None]] | None = None,
         **kwargs: Any,
     ) -> LLMResponse:
+        from deeptutor.services.llm.metrics import require_unmetered_admin
+        require_unmetered_admin("github_copilot")
         await self._ensure_api_key()
         if stream:
             return await super().chat_stream(

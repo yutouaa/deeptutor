@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 try:
-    from fastapi import FastAPI
+    from fastapi import Depends, FastAPI
     from fastapi.testclient import TestClient
 except Exception:  # pragma: no cover - optional dependency in lightweight envs
     FastAPI = None
@@ -63,6 +63,11 @@ class _FakeKBManager:
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
+    from deeptutor.multi_user.context import set_current_user
+    from deeptutor.multi_user.paths import local_admin_user
+
+    async def admin_actor():
+        set_current_user(local_admin_user())
     manager = _FakeKBManager()
     monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
     monkeypatch.setattr(
@@ -89,9 +94,10 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(subagents_module, "detect_all", fake_detect)
 
     app = FastAPI()
-    app.include_router(subagents_module.router, prefix="/api/subagents")
+    app.include_router(subagents_module.router, prefix="/api/subagents", dependencies=[Depends(admin_actor)])
     # Settings PUT is admin-gated; bypass the auth dependency for the contract test.
-    app.dependency_overrides[subagents_module.require_admin] = lambda: None
+    app.dependency_overrides[subagents_module.require_admin] = admin_actor
+    app.dependency_overrides[__import__("deeptutor.api.routers.auth", fromlist=["require_auth"]).require_auth] = admin_actor
     return TestClient(app)
 
 
@@ -115,7 +121,7 @@ def test_connect_list_and_disconnect_roundtrip(client):
     assert len(listed) == 1
     assert listed[0]["name"] == "MyClaude"
     assert listed[0]["agent_kind"] == "claude_code"
-    assert listed[0]["cwd"] == "/tmp"
+    assert Path(listed[0]["cwd"]).as_posix() == "/tmp"
 
     gone = client.delete("/api/subagents/connections/MyClaude")
     assert gone.status_code == 200

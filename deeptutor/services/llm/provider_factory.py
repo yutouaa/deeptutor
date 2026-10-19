@@ -39,6 +39,8 @@ def _provider_cache_key(config: LLMConfig, loop: asyncio.AbstractEventLoop) -> t
         config.provider_name or config.binding,
         config.provider_mode,
         config.model,
+        config.profile_id,
+        config.model_id,
         _secret_fingerprint(config.api_key),
         config.effective_url or config.base_url or "",
         config.api_version or "",
@@ -132,6 +134,7 @@ def _build_runtime_provider(
         max_tokens=llm_config.max_tokens,
         reasoning_effort=llm_config.reasoning_effort,
     )
+    provider._billing_config = llm_config
     return provider
 
 

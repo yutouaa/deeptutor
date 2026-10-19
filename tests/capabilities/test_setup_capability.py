@@ -22,6 +22,7 @@ Four properties are pinned here because each one fails silently if it breaks:
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,7 @@ from deeptutor.services.config.settings_spec import ProbeResult, setting_specs
 
 
 @pytest.fixture
-def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Route every settings read/write for this test into ``tmp_path``.
 
     Both roots are redirected because the two scopes genuinely live in
@@ -57,6 +58,7 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from deeptutor.services.config import model_catalog, runtime_settings
     from deeptutor.services.path_service import PathService
     from deeptutor.services.settings import interface_settings
+    from deeptutor.multi_user.paths import local_admin_user, user_context
 
     user_root = tmp_path / "user"
     global_settings = tmp_path / "global" / "settings"
@@ -66,7 +68,8 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(interface_settings, "get_path_service", lambda: service)
     monkeypatch.setattr(model_catalog, "get_path_service", lambda: service)
     monkeypatch.setattr(runtime_settings, "_global_settings_dir", lambda: global_settings)
-    return tmp_path
+    with user_context(local_admin_user()):
+        yield tmp_path
 
 
 def _seed_catalog(tmp_path: Path, *, service: str, profile: str, model: str) -> None:
@@ -655,10 +658,51 @@ def test_unresolvable_identity_refuses_global_writes(
         raise RuntimeError("identity backend down")
 
     monkeypatch.setattr(access, "_is_partner_turn", lambda: False)
-    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user", _explode)
+    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", _explode)
 
     assert access.can_write("global").allowed is False
     assert access.can_write("personal").allowed is True, "personal rows stay reachable"
+
+
+@pytest.mark.asyncio
+async def test_student_billing_cannot_configure_bound_admin_workspace(
+    isolated_settings: Path,
+) -> None:
+    from deeptutor.capabilities.setup import access
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    identity = BillingIdentity("student", "setup-student", "execution-student", "partner")
+    before = list(isolated_settings.rglob("*"))
+    with billing_scope(identity):
+        assert not access.can_write("global").allowed
+        assert access.can_write("personal").allowed
+        outcome = await apply_setting("document_parsing.engine", "markitdown")
+    assert not outcome.ok
+    assert list(isolated_settings.rglob("*")) == before
+
+
+def test_setup_partner_scope_refused_even_with_admin_billing(
+    isolated_settings: Path,
+) -> None:
+    from deeptutor.capabilities.setup import access
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+    from deeptutor.multi_user.paths import user_context
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    partner = CurrentUser("partner_test", "partner", "admin", UserScope("user", "partner_test", isolated_settings))
+    identity = BillingIdentity("admin", "setup-admin", "execution-admin", "partner", is_admin=True)
+    with user_context(partner), billing_scope(identity):
+        assert access.writable_scopes() == ()
+
+
+def test_setup_missing_identity_does_not_default_to_admin(
+    isolated_settings: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.capabilities.setup import access
+
+    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", lambda: None)
+    assert not access.can_write("global").allowed
+    assert access.can_write("personal").allowed
 
 
 @pytest.mark.asyncio
@@ -712,5 +756,5 @@ def test_system_block_names_the_installs_gaps(isolated_settings: Path) -> None:
     block = SetupCapability().system_block(context, language="zh", prompts={})
 
     assert block is not None
-    assert "missing" in block.content
+    assert "当前安装缺少的内容" in block.content
     assert setup_gaps(), "a fresh install has gaps, so the block should list them"

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { SettingsPageHeader } from '@/components/settings/shared'
 import { fetchUsageStatistics, usageYear, type UsageStatistics } from '@/lib/usage-statistics'
 import UsageActivity from '../components/UsageActivity'
+import MyPlanSection from '@/features/plans/MyPlanSection'
 
 export default function UsageSettingsSection() {
   const { t, i18n } = useTranslation()
@@ -49,6 +50,7 @@ export default function UsageSettingsSection() {
   const historical = visible?.models.filter(model => !model.model) ?? []
   return (
     <div>
+      <MyPlanSection />
       <SettingsPageHeader
         title={t('Usage statistics')}
         description={t('Model usage across conversations, personalized learning, and background tasks.')}

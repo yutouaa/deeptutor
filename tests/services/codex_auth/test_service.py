@@ -36,6 +36,14 @@ from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
 
 
+@pytest.fixture(autouse=True)
+def trusted_admin_actor():
+    from deeptutor.multi_user.paths import local_admin_user, user_context
+
+    with user_context(local_admin_user()):
+        yield
+
+
 def test_each_user_gets_their_own_codex_credential_root(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -716,6 +724,49 @@ async def _wait_until_terminal(service: CodexOAuthService) -> dict[str, Any]:
             return status
         await asyncio.sleep(0)
     raise AssertionError("Codex login operation did not finish")
+
+
+@pytest.mark.asyncio
+async def test_admin_callback_expires_and_is_consumed_once(tmp_path):
+    clock = [1000]
+    service, callback, oauth, *_ = await _oauth_service(tmp_path, clock=clock)
+    started = await service.start_login()
+    state = parse_qs(urlsplit(started["authorize_url"]).query)["state"][0]
+    clock[0] += service_module.CODEX_LOGIN_TIMEOUT_SECONDS
+    with pytest.raises(CodexAuthError) as expired:
+        await service.receive_callback("code", state, None)
+    assert expired.value.code == "login_not_active"
+    assert not service.awaits_callback_state(state)
+    await service.cancel_login()
+    clock[0] += 1
+    service, *_ = await _oauth_service(tmp_path / "repeat", clock=clock)
+    started = await service.start_login()
+    state = parse_qs(urlsplit(started["authorize_url"]).query)["state"][0]
+    await service.receive_callback("code", state, None)
+    with pytest.raises(CodexAuthError) as replay:
+        await service.receive_callback("another", state, None)
+    assert replay.value.code == "login_not_active"
+    await service.cancel_login()
+
+
+@pytest.mark.asyncio
+async def test_student_cannot_start_or_load_oauth_service(tmp_path, monkeypatch):
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+    service, callback, oauth, *_ = await _oauth_service(tmp_path)
+    user = CurrentUser(id="student", username="student", role="user",
+                       scope=UserScope(kind="user", user_id="student", root=tmp_path / "student"))
+    token = set_current_user(user)
+    monkeypatch.setattr(service_module, "_codex_secrets_root", lambda: pytest.fail("secret path loaded"))
+    try:
+        with pytest.raises(CodexAuthError) as denied:
+            await service.start_login()
+        assert denied.value.http_status == 403
+        assert callback.expected_state is None
+        with pytest.raises(CodexAuthError):
+            service_module.get_codex_oauth_service()
+    finally:
+        reset_current_user(token)
 
 
 def _bound_reasoning_service(

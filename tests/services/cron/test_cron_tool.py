@@ -172,7 +172,7 @@ class TestExecutorRouting:
     @pytest.mark.asyncio
     async def test_partner_job_runs_and_publishes_outbound(self, monkeypatch):
         from deeptutor.services.cron import executor
-        from deeptutor.services.cron.service import CronJob, CronOwner, CronSchedule
+        from deeptutor.services.cron.service import CronJob, CronJobState, CronOwner, CronSchedule
 
         processed = []
         published = []
@@ -210,12 +210,15 @@ class TestExecutorRouting:
             schedule=CronSchedule(kind="every", every_seconds=3600),
             owner=CronOwner(
                 kind="partner",
+                user_id="local-admin",
+                is_admin=True,
                 partner_id="ada",
                 channel="telegram",
                 chat_id="42",
                 session_key="telegram:42",
                 channel_meta={"thread_ts": "111.222"},
             ),
+            state=CronJobState(dispatch_operation_id="cron-j1", dispatch_due_at_ms=1),
         )
         status, error = await executor.execute_job(job)
         assert (status, error) == ("ok", None)
@@ -238,7 +241,7 @@ class TestExecutorRouting:
     @pytest.mark.asyncio
     async def test_partner_job_skipped_when_not_running(self, monkeypatch):
         from deeptutor.services.cron import executor
-        from deeptutor.services.cron.service import CronJob, CronOwner, CronSchedule
+        from deeptutor.services.cron.service import CronJob, CronJobState, CronOwner, CronSchedule
 
         class FakeMgr:
             def get_partner(self, partner_id):
@@ -254,7 +257,8 @@ class TestExecutorRouting:
             name="x",
             message="y",
             schedule=CronSchedule(kind="every", every_seconds=3600),
-            owner=CronOwner(kind="partner", partner_id="ghost"),
+            owner=CronOwner(kind="partner", partner_id="ghost", user_id="local-admin", is_admin=True),
+            state=CronJobState(dispatch_operation_id="cron-j2", dispatch_due_at_ms=1),
         )
         status, error = await executor.execute_job(job)
         assert status == "skipped"

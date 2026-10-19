@@ -225,6 +225,10 @@ class CodeBuddyProvider(LLMProvider):
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
         session_id: str = "",
     ) -> LLMResponse:
+        from deeptutor.services.llm.metrics import begin_plan_attempt, require_unmetered_admin
+        require_unmetered_admin("codebuddy_agent_sdk")
+        audit = begin_plan_attempt(getattr(self, "_billing_config", None), "chat", {}, "")
+        audit.meter_id = "admin_codebuddy_sdk_opaque"
         try:
             sdk = _load_sdk()
             if session_id and hasattr(sdk, "CodeBuddySDKClient"):
@@ -248,7 +252,12 @@ class CodeBuddyProvider(LLMProvider):
                 on_content_delta,
             )
         except Exception as exc:
+            if isinstance(exc, PermissionError):
+                raise
             return LLMResponse(content=_friendly_error(exc), finish_reason="error")
+        finally:
+            # SDK 隐藏内部请求，此行只审计维护调用，不声称逐 physical attempt 可计费。
+            audit.pending("opaque_sdk_raw_usage_unavailable")
 
     async def _run_one_shot(
         self,

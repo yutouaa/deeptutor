@@ -147,12 +147,18 @@ def _group(content: str = "hello", *, sender: str = "90210") -> InboundMessage:
 
 @pytest.mark.asyncio
 async def test_a_linked_sender_gets_their_own_private_history(
-    partners_root, fake_orchestrator, alice
+    partners_root, fake_orchestrator, alice, monkeypatch
 ):
     from deeptutor.services.partners.manager import PartnerConfig
 
     fake_orchestrator.script = finish("ok")
-    runner = PartnerRunner("ada", PartnerConfig(name="Ada"), MessageBus())
+    from deeptutor.multi_user import model_access
+
+    selection = {"profile_id": "test", "model_id": "included"}
+    monkeypatch.setattr(model_access, "redacted_model_access", lambda _uid: {
+        "llm": [{**selection, "available": True}],
+    })
+    runner = PartnerRunner("ada", PartnerConfig(name="Ada", llm_selection=selection), MessageBus())
     code = links.issue_link_code("ada", alice.id).code
     links.redeem_link_code("ada", code, channel="qq", sender_id="90210")
 
@@ -167,18 +173,18 @@ async def test_a_linked_sender_gets_their_own_private_history(
 
 
 @pytest.mark.asyncio
-async def test_an_unlinked_sender_stays_in_the_shared_pool(partners_root, fake_orchestrator):
+async def test_an_unlinked_sender_fails_before_model_or_history(partners_root, fake_orchestrator):
     from deeptutor.services.partners.manager import PartnerConfig
 
     fake_orchestrator.script = finish("ok")
     runner = PartnerRunner("ada", PartnerConfig(name="Ada"), MessageBus())
 
-    await runner.process_message(_dm("hi"))
+    from deeptutor.services.plans.access import PlanAccessError
 
-    assert [m["content"] for m in session_store_for("ada", None).messages("qq:private:90210")] == [
-        "hi",
-        "ok",
-    ]
+    with pytest.raises(PlanAccessError, match="Link an account"):
+        await runner.process_message(_dm("hi"))
+    assert fake_orchestrator.seen_contexts == []
+    assert session_store_for("ada", None).messages("qq:private:90210") == []
 
 
 @pytest.mark.asyncio
@@ -192,12 +198,16 @@ async def test_group_traffic_stays_shared_even_from_a_linked_sender(
     code = links.issue_link_code("ada", alice.id).code
     links.redeem_link_code("ada", code, channel="qq", sender_id="90210")
 
-    await runner.process_message(_group("morning everyone"))
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError, match="Link an account"):
+        await runner.process_message(_group("morning everyone"))
 
     # A group thread is one shared conversation; splitting it per speaker would
     # leave the partner replying out of a history the room cannot see.
     assert session_store_for("ada", alice).list_sessions() == []
-    assert session_store_for("ada", None).messages("qq:group:777")
+    assert session_store_for("ada", None).messages("qq:group:777") == []
+    assert fake_orchestrator.seen_contexts == []
 
 
 @pytest.mark.asyncio
@@ -235,7 +245,9 @@ async def test_a_deleted_account_does_not_speak_for_anyone(partners_root, fake_o
     code = links.issue_link_code("ada", "u_ghost").code
     links.redeem_link_code("ada", code, channel="qq", sender_id="90210")
 
-    await runner.process_message(_dm("hi"))
+    from deeptutor.services.plans.access import PlanAccessError
 
-    # The link survives but resolves to nobody, so the turn falls back to shared.
-    assert session_store_for("ada", None).messages("qq:private:90210")
+    with pytest.raises(PlanAccessError, match="Link an account"):
+        await runner.process_message(_dm("hi"))
+    assert session_store_for("ada", None).messages("qq:private:90210") == []
+    assert fake_orchestrator.seen_contexts == []

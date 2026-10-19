@@ -19,6 +19,16 @@ from deeptutor.services.rag.pipelines.graphrag.errors import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _trusted_admin_execution(monkeypatch):
+    from deeptutor.services.plans import access
+    from deeptutor.multi_user.paths import local_admin_user
+
+    # These adapter compatibility tests also run in plain executor threads.
+    # Authenticate their fake deployment actor explicitly at the shared gate.
+    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", local_admin_user)
+
+
 class _Cfg:
     def __init__(
         self,

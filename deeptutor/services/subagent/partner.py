@@ -20,7 +20,7 @@ first consult's question.
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 import logging
 from typing import TYPE_CHECKING
 import uuid
@@ -58,6 +58,23 @@ class PartnerBackend(SubagentBackend):
     cli_command = ""
     local_cli = False
 
+    @staticmethod
+    @contextmanager
+    def payer_context():
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.partners.interaction import actor_for_account
+        from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
+
+        actor = get_current_user_or_none()
+        billing = current_billing_identity()
+        if billing is not None and (actor is None or actor.id != billing.account_id):
+            actor = actor_for_account(billing.account_id)
+        if actor is None or (billing is not None and actor.is_admin != billing.is_admin):
+            raise PlanAccessError("billing_identity_missing", "The consultation payer is missing")
+        with user_context(actor):
+            yield actor
+
     async def detect(self) -> DetectResult:
         # Partners are a built-in feature, not a machine-local CLI: ``available``
         # only gates the connect-CLI modal, which this backend deliberately sits
@@ -70,6 +87,15 @@ class PartnerBackend(SubagentBackend):
         )
 
     async def consult(
+        self, question: str, *, on_event: OnEvent, cwd: str | None = None,
+        session_id: str | None = None, config: BackendConfig | None = None,
+        images: list[str] | None = None, partner_id: str | None = None,
+    ) -> ConsultResult:
+        with self.payer_context():
+            return await self._consult(question, on_event=on_event, cwd=cwd,
+                session_id=session_id, config=config, images=images, partner_id=partner_id)
+
+    async def _consult(
         self,
         question: str,
         *,
@@ -99,6 +125,14 @@ class PartnerBackend(SubagentBackend):
         manager = get_partner_manager()
         if not manager.partner_exists(pid):
             return ConsultResult(success=False, error=f"Partner '{pid}' no longer exists.")
+        from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+
+        partner_config = manager.load_config(pid)
+        if partner_config is not None:
+            apply_allowed_llm_selection(getattr(partner_config, "llm_selection", None))
+            backup = getattr(partner_config, "backup_llm_selection", None)
+            if backup:
+                apply_allowed_llm_selection(backup)
 
         # Bring the partner online if it isn't already (auto-start partners are).
         instance = manager.get_partner(pid)

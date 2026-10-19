@@ -42,12 +42,12 @@ test("background model refresh keeps the current catalog visible", () => {
   assert.deepEqual(refreshing.options, CATALOG.options);
 });
 
-test("failed background model refresh preserves the last usable catalog", () => {
+test("failed background model refresh preserves the last display but blocks admission", () => {
   const failed = reduceLLMOptionsState(readyState(), {
     type: "refresh-failed",
   });
 
-  assert.equal(failed.status, "ready");
+  assert.equal(failed.status, "error");
   assert.deepEqual(failed.options, CATALOG.options);
   assert.deepEqual(failed.activeDefault, CATALOG.active);
 });

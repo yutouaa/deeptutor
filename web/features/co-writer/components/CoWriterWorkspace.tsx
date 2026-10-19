@@ -79,6 +79,13 @@ import type { NotebookSavePayload } from "@/components/notebook/SaveToNotebookMo
 import { CO_WRITER_SAMPLE_TEMPLATE } from "@/app/(workspace)/co-writer/sampleTemplate";
 import ModelSelector from "@/components/chat/home/ModelSelector";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { sameLLMSelection } from "@/lib/llm-options";
+import { randomUuid } from "@/lib/random-uuid";
+import { browserStorage } from "@/shared/storage";
+import { fetchPlanOperation } from "@/features/plans/api";
+import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { Button } from "@/shared/ui";
 import Tooltip from "@/shared/ui/Tooltip";
 
 const MarkdownRenderer = dynamic(
@@ -97,6 +104,7 @@ type EditAction = "rewrite" | "shorten" | "expand";
 type SelectionMode = EditAction | "none";
 type SourceOption = "none" | "rag" | "web";
 type ConfirmAction = "clear" | "template";
+type PendingExecution = { id: string; kind: "edit" | "automark" | "selection"; snapshot: string; range?: SelectedRange; body: Record<string, unknown> };
 // Only retrieval tools the backend actually wires into the selection edit.
 type ToolName = "rag" | "web";
 
@@ -180,6 +188,37 @@ export interface CoWriterWorkspaceProps {
 export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   const { t } = useTranslation();
   const router = useRouter();
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
+  const reloadAdmission = admission.reload;
+  const [pendingExecution, setPendingExecution] = useState<PendingExecution | null>(null);
+  const [confirmedBody, setConfirmedBody] = useState<string | null>(null);
+  const [confirmedPartial, setConfirmedPartial] = useState(false);
+  const [operationId, setOperationId] = useState<string | null>(null);
+  const executionKey = auth.statusAvailable ? `dt:co-writer:operation:${auth.userId ?? "local"}:${docId}` : "";
+  const executionRef = useRef<PendingExecution | null>(null);
+  useEffect(() => {
+    if (!executionKey) return;
+    try {
+      const saved = browserStorage.readRaw("session", executionKey);
+      const restored = saved ? JSON.parse(saved) as PendingExecution : null;
+      executionRef.current = restored; setPendingExecution(restored); setOperationId(restored?.id ?? null);
+    } catch { setError(t("The pending operation could not be restored. Check the original operation before trying again.")); }
+  }, [executionKey, t]);
+  const clearExecution = useCallback(() => {
+    if (executionKey) browserStorage.removeRaw("session", executionKey);
+    executionRef.current = null; setPendingExecution(null);
+    void reloadAdmission();
+  }, [executionKey, reloadAdmission]);
+  const executionFetch = useCallback(async (url: string, init: RequestInit, kind: PendingExecution["kind"], snapshot: string, range?: SelectedRange) => {
+    if (executionRef.current || !executionKey || !admission.allowed) throw new Error(t("Confirm the original request before starting another attempt."));
+    const operation = { id: randomUuid(), kind, snapshot, range, body: JSON.parse(String(init.body)) as Record<string, unknown> };
+    if (!browserStorage.writeRaw("session", executionKey, JSON.stringify(operation))) throw new Error(t("The operation could not be saved in this browser. No request was sent."));
+    executionRef.current = operation; setPendingExecution(operation); setOperationId(operation.id); setConfirmedBody(null);
+    const response = await apiFetch(url, { ...init, body: JSON.stringify({ ...operation.body, operation_id: operation.id }) });
+    if (!response.ok && response.status < 500 && response.status !== 408) clearExecution();
+    return response;
+  }, [executionKey, admission.allowed, clearExecution, t]);
   const draftRevisionRef = useRef(0);
   const lastSavedContentRef = useRef<string>("");
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -278,6 +317,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
     error: llmOptionsError,
     refresh: refreshLLMOptions,
   } = useLLMOptions();
+  const canExecute = admission.allowed && !pendingExecution && !llmOptionsLoading && !llmOptionsError && !!llmSelection && llmOptions.some(option => sameLLMSelection(option, llmSelection));
 
   useEffect(() => {
     if (llmSelection || !activeLLMDefault) return;
@@ -974,6 +1014,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   );
 
   const applyReactSelectionEdit = useCallback(async () => {
+    if (!canExecute) { setError(t("Select a current plan model and confirm available points before starting.")); return; }
     if (!selectedRange) {
       setError(t("Please select a text passage first."));
       return;
@@ -991,7 +1032,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
     const controller = startSelectionRequest();
 
     try {
-      const response = await apiFetch(
+      const response = await executionFetch(
         apiUrl("/api/documents/actions/edit-react/stream"),
         {
           method: "POST",
@@ -1005,7 +1046,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             kb_name: selectionTools.includes("rag") ? kbName || null : null,
             llm_selection: llmSelection,
           }),
-        },
+        }, "selection", selectedRange.snapshot, selectedRange,
       );
       if (!response.ok) {
         throw new Error(
@@ -1069,8 +1110,10 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         throw new Error(t("Did not receive a final edit result."));
       }
       const editedText = finalResult.edited_text ?? "";
+      clearExecution();
 
       if (markdownRef.current !== selectedRange.snapshot) {
+        setConfirmedBody(editedText);
         throw new Error(
           t(
             "The draft changed before AI edit finished. Please reselect the text and try again.",
@@ -1092,6 +1135,9 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
       setIsEditing(false);
     }
   }, [
+    canExecute,
+    executionFetch,
+    clearExecution,
     kbName,
     finishSelectionRequest,
     replaceSelectedText,
@@ -1106,6 +1152,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   ]);
 
   const applyEdit = async () => {
+    if (!canExecute) { setError(t("Select a current plan model and confirm available points before starting.")); return; }
     if (!instruction.trim()) {
       setError(t("Please enter an editing instruction first."));
       return;
@@ -1115,7 +1162,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
     setError("");
     setStatus("");
     try {
-      const response = await apiFetch(apiUrl("/api/documents/actions/edit"), {
+      const response = await executionFetch(apiUrl("/api/documents/actions/edit"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1126,11 +1173,13 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
           kb_name: source === "rag" ? kbName || null : null,
           llm_selection: llmSelection,
         }),
-      });
+      }, "edit", snapshot);
       const data = await response.json();
       if (!response.ok)
         throw new Error(data?.detail || t("Failed to edit document."));
+      clearExecution();
       if (markdownRef.current !== snapshot) {
+        setConfirmedBody(String(data.edited_text ?? ""));
         throw new Error(
           t("The draft changed while AI edit was running. Please try again."),
         );
@@ -1153,6 +1202,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
   };
 
   const applyAutoMark = async () => {
+    if (!canExecute) { setError(t("Select a current plan model and confirm available points before starting.")); return; }
     if (!markdown.trim()) {
       setError(t("Add some content before running auto-mark."));
       return;
@@ -1162,7 +1212,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
     setError("");
     setStatus("");
     try {
-      const response = await apiFetch(
+      const response = await executionFetch(
         apiUrl("/api/documents/actions/automark"),
         {
           method: "POST",
@@ -1171,12 +1221,14 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             text: snapshot,
             llm_selection: llmSelection,
           }),
-        },
+        }, "automark", snapshot,
       );
       const data = await response.json();
       if (!response.ok)
         throw new Error(data?.detail || t("Failed to auto-mark document."));
+      clearExecution();
       if (markdownRef.current !== snapshot) {
+        setConfirmedBody(String(data.marked_text ?? ""));
         throw new Error(
           t("The draft changed while AI edit was running. Please try again."),
         );
@@ -1272,7 +1324,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         id: "math",
         icon: () => (
           <span className="text-[11px] font-semibold leading-none">
-            &Sigma;
+            {"Σ"}
           </span>
         ),
         title: "Math Block",
@@ -1757,7 +1809,7 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
             </>
           )}
           <span className="hidden text-xs sm:inline">
-            {wordCount} {t("words")} &middot; {charCount} {t("chars")}
+            {wordCount} {t("words")} {"·"} {charCount} {t("chars")}
           </span>
           {isSavingDoc ? (
             <span className="hidden items-center gap-1 text-[10px] text-[var(--muted-foreground)]/70 sm:inline-flex">
@@ -2306,6 +2358,40 @@ export default function CoWriterWorkspace({ docId }: CoWriterWorkspaceProps) {
         </div>
       )}
 
+      <div className="shrink-0 space-y-2 border-t border-border px-4 py-2">
+        <PlanAdmissionStatus operationId={operationId} replyComplete={!isEditing && !isAutoMarking} />
+        {pendingExecution && <div className="space-y-2 text-xs" role="status"><p>{t("Confirm the original request before starting another attempt.")}</p><Button variant="secondary" size="sm" onClick={() => {
+          void fetchPlanOperation(pendingExecution.id).then(operation => {
+            if (operation.status !== "complete" || !operation.result) {
+              const partial = operation.partial_result;
+              if (partial && typeof partial.edited_text === "string") {
+                setConfirmedBody(partial.edited_text); setConfirmedPartial(true);
+              }
+              setStatus(t("The result is still being confirmed. Query the original operation.")); return;
+            }
+            setConfirmedPartial(false);
+            const result = operation.result;
+            const text = String(pendingExecution.kind === "automark" ? result.marked_text ?? "" : result.edited_text ?? "");
+            if (markdownRef.current !== pendingExecution.snapshot) {
+              setConfirmedBody(text); setStatus(t("The original draft changed. Review the confirmed result before applying it."));
+            } else if (pendingExecution.kind === "selection" && pendingExecution.range) {
+              replaceSelectedText(pendingExecution.range, text); setStatus(t("Applied AI edit to the selection."));
+            } else {
+              pushUndo(pendingExecution.snapshot); setMarkdown(text); setStatus(t("Confirmed original AI result."));
+            }
+            clearExecution();
+          }).catch(cause => setError(cause instanceof Error ? cause.message : t("Unable to confirm operation")));
+        }}>{t("Confirm original result")}</Button></div>}
+        {confirmedBody !== null && <div className="space-y-2">
+          {confirmedPartial && <p className="text-xs text-muted-foreground">{t("Partial")}</p>}
+          <textarea readOnly aria-label={confirmedPartial ? t("Partial") : t("Confirmed original AI result.")} className="max-h-48 w-full rounded-lg border border-border bg-background p-3 text-sm" value={confirmedBody} />
+          {confirmedPartial && pendingExecution && <Button variant="secondary" size="sm" disabled={markdown !== pendingExecution.snapshot} onClick={() => {
+            if (markdownRef.current !== pendingExecution.snapshot) return;
+            if (pendingExecution.kind === "selection" && pendingExecution.range) replaceSelectedText(pendingExecution.range, confirmedBody);
+            else { pushUndo(pendingExecution.snapshot); setMarkdown(confirmedBody); }
+          }}>{t("Restore")}</Button>}
+        </div>}
+      </div>
       {/* ── Status bar ── */}
       {(error || status) && (
         <div

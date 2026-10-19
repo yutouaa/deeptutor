@@ -241,3 +241,5 @@ it("saving credentials for a retained task provider does not switch away from ch
   expect(JSON.parse(options.body).activate).toBe(false);
   expect(settings.draft.services.task.mode).toBe("inherit");
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

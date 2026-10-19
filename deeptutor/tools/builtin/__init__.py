@@ -23,6 +23,27 @@ from deeptutor.tools.question_bank import FILTERS as QB_FILTERS
 logger = logging.getLogger(__name__)
 
 
+def _require_platform_tool_config(kwargs: dict[str, Any], definition: ToolDefinition) -> None:
+    """A tool's extra arguments cannot become student service configuration."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.plans.access import current_billing_identity
+
+    payer = current_billing_identity()
+    actor = get_current_user_or_none()
+    if payer.is_admin if payer is not None else actor is not None and actor.is_admin:
+        return
+    protected = {
+        "api_key", "token", "secret", "base_url", "api_base", "server_url", "provider",
+        "model", "model_id", "profile_id", "llm_selection", "llm_config", "config",
+        "max_tokens", "temperature", "reasoning_effort", "embedding_model", "embedding_config",
+        "rag_provider", "search_mode", "top_k", "proxy", "headers",
+    }
+    public = {parameter.name for parameter in definition.parameters}
+    internal = {"_language", "_vision_supported", "event_sink"}
+    if protected & set(kwargs) or set(kwargs) - public - internal:
+        raise PermissionError("Service configuration is managed by an administrator.")
+
+
 class _PromptHintsMixin:
     """Shared prompt-hint loader for built-in tools."""
 
@@ -51,6 +72,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.brainstorm import brainstorm
 
         result = await brainstorm(
@@ -180,6 +202,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.rag_tool import rag_search
 
         query = str(kwargs.get("query") or "").strip()
@@ -506,6 +529,7 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.multi_user.knowledge_access import resolve_kb_manifest
         from deeptutor.tools.knowledge_frontier import discover_frontier
 
@@ -555,6 +579,7 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.web_search import web_search
 
         query = kwargs.get("query", "")
@@ -608,6 +633,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.reason import reason
 
         result = await reason(

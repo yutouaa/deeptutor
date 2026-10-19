@@ -127,7 +127,8 @@ def client(mem_root: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     app.include_router(memory_router, prefix="/api/memory")
     try:
-        yield TestClient(app)
+        with TestClient(app) as test_client:
+            yield test_client
     finally:
         runs_mod.reset_run_manager_for_tests()
 
@@ -537,6 +538,7 @@ def test_run_start_and_completion_contract(
     started = res.json()
     assert set(started) == {
         "id",
+        "operation_id",
         "layer",
         "key",
         "mode",
@@ -554,7 +556,12 @@ def test_run_start_and_completion_contract(
     assert started["mode"] == "update"
     run_id = started["id"]
 
+    import time
+    deadline = time.monotonic() + 3
     fetched = client.get(f"/api/memory/runs/{run_id}")
+    while fetched.json()["status"] in ("queued", "running") and time.monotonic() < deadline:
+        time.sleep(0.01)
+        fetched = client.get(f"/api/memory/runs/{run_id}")
     assert fetched.status_code == 200
     assert fetched.json()["status"] == "done"
     assert fetched.json()["event_count"] >= 2

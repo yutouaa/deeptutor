@@ -56,18 +56,18 @@ def _is_partner_turn() -> bool:
 def _is_admin() -> bool:
     """Whether the caller may change deployment-wide settings.
 
-    A missing multi-user layer means a single-user install, whose only user *is*
-    the administrator — so ImportError grants. Any other failure is narrowed to
-    a refusal: if identity cannot be resolved, granting administrator rights is
-    the wrong way to be wrong, and the caller still keeps their personal
-    preferences either way.
+    Billing keeps the real caller's role when content runs in another account's
+    workspace. Missing or unresolvable identity never grants deployment access.
     """
     try:
-        from deeptutor.multi_user.context import get_current_user
-    except ImportError:
-        return True
-    try:
-        return bool(get_current_user().is_admin)
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.plans.access import current_billing_identity
+
+        billing = current_billing_identity()
+        if billing is not None:
+            return bool(billing.is_admin)
+        actor = get_current_user_or_none()
+        return bool(actor is not None and actor.is_admin)
     except Exception:  # noqa: BLE001 - unresolvable identity: refuse, do not grant
         return False
 

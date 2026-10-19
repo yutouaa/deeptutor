@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, Save, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import PartnerModelSelect from "@/components/partners/PartnerModelSelect";
-import { listLLMOptions, type LLMOption } from "@/lib/llm-options";
+import { listLLMOptions, sameLLMSelection, type LLMOption } from "@/lib/llm-options";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 import {
   addPartnerAssets,
@@ -31,6 +31,7 @@ import PartnerWorkspacePicker from "@/components/partners/PartnerWorkspacePicker
 import ToolPicker from "@/components/partners/ToolPicker";
 import FaceEditor, { type FaceValue } from "@/components/partners/FaceEditor";
 import SoulEditor from "@/components/partners/SoulEditor";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 function Section({
   title,
@@ -74,6 +75,8 @@ export default function PartnerConfigure({
 }) {
   const { t } = useTranslation();
   const partnerId = partner.partner_id;
+  const auth = useAuthStatus();
+  const manager = !auth.loading && auth.statusAvailable && (!auth.enabled || auth.isAdmin);
 
   // Identity
   const [name, setName] = useState(partner.name);
@@ -213,6 +216,10 @@ export default function PartnerConfigure({
   const saveModel = async (next: LLMSelection | null) => {
     setSelection(next);
     try {
+      if (auth.loading || !auth.statusAvailable || !next && !manager) throw new Error(t("The saved model is unavailable. Select a current plan model."));
+      const current = await listLLMOptions({ force: true });
+      setLLMOptions(current.options);
+      if (next && !current.options.some(option => sameLLMSelection(option, next))) throw new Error(t("The saved model is unavailable. Select a current plan model."));
       await updatePartner(partnerId, { llm_selection: next });
       onToast(t("Model updated — applies from the next message"));
       onUpdated();
@@ -224,6 +231,12 @@ export default function PartnerConfigure({
   const saveBackupModel = async (next: LLMSelection | null) => {
     setBackupSelection(next);
     try {
+      if (auth.loading || !auth.statusAvailable) throw new Error(t("Unable to confirm account access."));
+      if (next) {
+        const current = await listLLMOptions({ force: true });
+        setLLMOptions(current.options);
+        if (!current.options.some(option => sameLLMSelection(option, next))) throw new Error(t("The saved model is unavailable. Select a current plan model."));
+      }
       await updatePartner(partnerId, { backup_llm_selection: next });
       onToast(t("Model updated — applies from the next message"));
       onUpdated();
@@ -433,6 +446,7 @@ export default function PartnerConfigure({
               loading={llmLoading}
               error={llmError}
               noneLabel={t("No backup")}
+              optional
               noneDetail={t("Failed turns are not retried.")}
               onChange={(next) => void saveBackupModel(next)}
             />

@@ -140,6 +140,59 @@ async def test_run_records_error_when_runner_raises(manager: RunManager) -> None
 
 
 @pytest.mark.asyncio
+async def test_failed_nonstream_receipt_retains_body_without_applying_document(manager, monkeypatch):
+    from types import SimpleNamespace
+    from deeptutor.services.memory.consolidator.modes import _runtime
+    from deeptutor.services import llm
+    from deeptutor.services.plans.access import PlanAccessError
+
+    monkeypatch.setattr(llm, "get_llm_config", lambda: SimpleNamespace(model="offline"))
+
+    async def fail_stream(**kwargs):
+        error = PlanAccessError("ledger_unavailable", "settlement failed")
+        error.partial_text = "<think>private</think>Visible unfinished body"
+        raise error
+        yield ""
+
+    async def forbidden_fallback(**kwargs):
+        raise AssertionError("failed billing cannot call another model")
+
+    monkeypatch.setattr(_runtime, "llm_stream", fail_stream)
+    monkeypatch.setattr(_runtime, "llm_complete", forbidden_fallback)
+
+    async def runner(on_event):
+        await _runtime.call_llm(system_prompt="system", user_prompt="user", on_event=on_event)
+        raise AssertionError("unfinished body must never become a document edit")
+
+    run = await manager.start(layer="L2", key="chat", mode="update", runner=runner,
+                              operation_id="memory-partial-settlement")
+    await run._task
+    end = next(e.payload for e in run.events if e.payload.get("stage") == "llm_io_end")
+    assert run.status == "error" and end["unfinished"] is True
+    assert end["response"] == "Visible unfinished body" and end["error"] == "settlement failed"
+    restored = RunManager().get(run.id)
+    assert any(e.payload.get("response") == end["response"] for e in restored.events)
+
+
+@pytest.mark.asyncio
+async def test_recovered_completed_run_preserves_result_and_account_boundary(manager: RunManager, tmp_path) -> None:
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    async def runner(on_event):
+        await on_event({"stage": "progress", "text": "retained"})
+
+    run = await manager.start(layer="L2", key="chat", mode="update", runner=runner,
+                              operation_id="recover-memory")
+    await run._task
+    restarted = RunManager()
+    restored = restarted.get(run.id)
+    assert restored is not None and restored.status == "done" and restored.error is None
+    assert any(event.payload.get("text") == "retained" for event in restored.events)
+    with billing_scope(BillingIdentity("other", "other-operation", "other-execution", "offline_fixture")):
+        assert restarted.get(run.id) is None
+
+
+@pytest.mark.asyncio
 async def test_undo_last_restores_previous_document(manager: RunManager, tmp_path) -> None:
     path = tmp_path / "chat.md"
     path.write_text("before", encoding="utf-8")

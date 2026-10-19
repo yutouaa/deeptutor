@@ -28,8 +28,10 @@ import html
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ValidationError
+
+from deeptutor.api.routers.auth import require_admin
 
 from deeptutor.multi_user.paths import current_owner_id
 from deeptutor.services.i18n import t
@@ -89,7 +91,7 @@ def _refuse(exc: UserMcpError) -> HTTPException:
     return HTTPException(status_code=400, detail={"code": exc.code, "message": str(exc)})
 
 
-@router.get("/servers")
+@router.get("/servers", dependencies=[Depends(require_admin)])
 async def list_servers() -> dict[str, Any]:
     """This surface's servers, in the same shape the admin registry returns.
 
@@ -135,7 +137,7 @@ async def list_servers() -> dict[str, Any]:
     }
 
 
-@router.put("/servers/{name}")
+@router.put("/servers/{name}", dependencies=[Depends(require_admin)])
 async def upsert_server(name: str, payload: ServerPayload) -> dict[str, Any]:
     owner = current_owner_id()
     try:
@@ -154,7 +156,7 @@ async def upsert_server(name: str, payload: ServerPayload) -> dict[str, Any]:
     return await list_servers()
 
 
-@router.delete("/servers/{name}")
+@router.delete("/servers/{name}", dependencies=[Depends(require_admin)])
 async def remove_server(name: str) -> dict[str, Any]:
     owner = current_owner_id()
     delete_user_server(owner, name)
@@ -166,7 +168,7 @@ async def remove_server(name: str) -> dict[str, Any]:
     return await list_servers()
 
 
-@router.post("/servers/{name}/authorize")
+@router.post("/servers/{name}/authorize", dependencies=[Depends(require_admin)])
 async def authorize_server(name: str, request: Request) -> dict[str, Any]:
     """Begin an OAuth consent for one of the caller's servers.
 
@@ -252,7 +254,7 @@ def _callback_page(ok: bool, message: str) -> Response:
     return Response(content=body, media_type="text/html", status_code=200 if ok else 400)
 
 
-@router.post("/servers/{name}/test")
+@router.post("/servers/{name}/test", dependencies=[Depends(require_admin)])
 async def test_server(name: str, payload: ServerPayload) -> dict[str, Any]:
     """Probe a definition before saving it.
 
@@ -284,7 +286,7 @@ def _resolve_for_probe(owner: str, config: MCPServerConfig) -> MCPServerConfig:
     return MCPConnectionManager._materialize(config, owner)
 
 
-@router.get("/catalog")
+@router.get("/catalog", dependencies=[Depends(require_admin)])
 async def get_catalog(
     q: str = "",
     category: str = "",
@@ -316,7 +318,7 @@ async def get_catalog(
     }
 
 
-@router.post("/catalog/{entry_id}/install")
+@router.post("/catalog/{entry_id}/install", dependencies=[Depends(require_admin)])
 async def install_catalog_entry(entry_id: str, payload: InstallPayload) -> dict[str, Any]:
     owner = current_owner_id()
     entry = get_entry(entry_id)

@@ -270,11 +270,15 @@ def _validated_grant(user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
 def _write_grant(
     user_id: str, payload: dict[str, Any], *, with_receipt: bool
 ) -> tuple[dict[str, Any], GrantWriteReceipt | None]:
-    grant = _validated_grant(user_id, payload)
     path = grant_path(user_id)
-    written_text = json.dumps(grant, indent=2, ensure_ascii=False)
     with _grant_write_lock(path):
-        previous_text = path.read_text(encoding="utf-8") if with_receipt and path.exists() else None
+        previous_text = path.read_text(encoding="utf-8") if path.exists() else None
+        previous = load_grant(user_id) if previous_text is not None else empty_grant(user_id)
+        if "models" in payload and normalize_grant(user_id, payload)["models"] != previous["models"]:
+            raise ValueError("Model assignments are managed through plans; historical grants are read-only.")
+        preserved = {**payload, "models": deepcopy(previous["models"])}
+        grant = _validated_grant(user_id, preserved)
+        written_text = json.dumps(grant, indent=2, ensure_ascii=False)
         atomic_write_text(path, written_text)
         receipt = (
             GrantWriteReceipt(previous_text, written_text, _file_identity(path))
@@ -282,6 +286,14 @@ def _write_grant(
             else None
         )
     return grant, receipt
+
+
+def preserve_historical_models(user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate model fields before resource staging; preserve omitted history."""
+    previous = load_grant(user_id)["models"]
+    if "models" in payload and normalize_grant(user_id, payload)["models"] != previous:
+        raise ValueError("Model assignments are managed through plans; historical grants are read-only.")
+    return {**payload, "models": deepcopy(previous)}
 
 
 def save_grant(user_id: str, payload: dict[str, Any]) -> dict[str, Any]:

@@ -110,6 +110,7 @@ export type CommandId = string;
 export type ProtocolVersion5 = "2.0";
 export type TurnId3 = string;
 export type Type6 = "cancel_turn";
+export type OperationId = string;
 export type ProtocolVersion6 = "2.0";
 export type SessionId3 = string;
 export type Type7 = "regenerate";
@@ -474,6 +475,7 @@ export interface CancelTurnCommand {
  * via the `definition` "RegenerateCommand".
  */
 export interface RegenerateCommand {
+  operation_id: OperationId;
   overrides?: Overrides;
   protocol_version: ProtocolVersion6;
   session_id: SessionId3;

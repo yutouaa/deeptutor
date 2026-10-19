@@ -170,7 +170,7 @@ def test_llm_selection_defaults_to_admin_active_model(monkeypatch):
     assert co_writer_router._validated_llm_selection(None) is None
 
 
-def test_llm_selection_uses_first_granted_model_for_ordinary_user(monkeypatch):
+def test_llm_selection_requires_explicit_choice_for_ordinary_user(monkeypatch):
     monkeypatch.setattr(
         "deeptutor.multi_user.context.get_current_user",
         lambda: SimpleNamespace(is_admin=False),
@@ -201,9 +201,9 @@ def test_llm_selection_uses_first_granted_model_for_ordinary_user(monkeypatch):
         lambda _catalog, selection: selection,
     )
 
-    selection = co_writer_router._validated_llm_selection(None)
-
-    assert selection == {"profile_id": "profile", "model_id": "granted-model"}
+    with pytest.raises(HTTPException, match="Select a model") as refused:
+        co_writer_router._validated_llm_selection(None)
+    assert refused.value.status_code == 403
 
 
 def _reject_model_assignment(_selection):

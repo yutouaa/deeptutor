@@ -6,6 +6,11 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { Loader2, Sparkles } from "lucide-react";
 import { activeWorkspaceId, scopedUrl } from "@/lib/workspace-scope";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { randomUuid } from "@/lib/random-uuid";
+import { browserStorage } from "@/shared/storage";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { fetchPlanOperation } from "@/features/plans/api";
 
 interface Suggestion {
   /** The line the learner reads — names the specific thing worth doing next. */
@@ -76,6 +81,12 @@ export default function StarterSuggestions({
   workspaceId?: string;
 }) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
+  const operationKey = `dt:suggestions:operation:${auth.userId ?? "local"}:${workspaceId}`;
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [manualBusy, setManualBusy] = useState(false);
+  const lastItems = useRef<Suggestion[]>([]);
   // Everything generated here is already in the learner's chosen output
   // language (resolved server-side from their model-output setting) and never
   // goes through the i18n table — a label that happened to match a key would
@@ -85,6 +96,12 @@ export default function StarterSuggestions({
   const refreshRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (auth.loading || !auth.statusAvailable) return;
+    setPendingId(browserStorage.readRaw("session", operationKey));
+  }, [operationKey, auth.loading, auth.statusAvailable]);
+  useEffect(() => { if (view.kind === "ready") lastItems.current = view.items; }, [view]);
 
   const load = useCallback(
     async (signal?: AbortSignal): Promise<SuggestionPayload | null> => {
@@ -106,6 +123,8 @@ export default function StarterSuggestions({
     const generation = ++generationRef.current;
     const controller = new AbortController();
     setView({ kind: "loading" });
+    setManualBusy(false);
+    lastItems.current = [];
     const deadline = setTimeout(() => {
       if (generation !== generationRef.current) return;
       controller.abort();
@@ -153,28 +172,49 @@ export default function StarterSuggestions({
   }, [load]);
 
   const generate = useCallback(async () => {
+    if (pendingId || browserStorage.readRaw("session", operationKey) || manualBusy || !admission.allowed || auth.loading || !auth.statusAvailable) return;
+    const id = randomUuid();
+    if (!browserStorage.writeRaw("session", operationKey, id)) return;
+    setPendingId(id); setManualBusy(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     const generation = ++generationRef.current;
     refreshRef.current?.abort();
     const controller = new AbortController();
     refreshRef.current = controller;
-    setView({ kind: "working" });
+    setView(current => current.kind === "ready" ? current : { kind: "working" });
+    let rejected = false;
     try {
       const response = await apiFetch(
         apiUrl(scopedUrl("/api/dashboard/suggestions/refresh", workspaceId)),
-        { method: "POST", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REFRESH_TIMEOUT_MS)]) },
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operation_id: id }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REFRESH_TIMEOUT_MS)]) },
       );
-      if (!response.ok) throw new Error('Suggestion refresh failed');
+      if (!response.ok) { rejected = response.status < 500 && response.status !== 408; throw new Error('Suggestion refresh failed'); }
       const payload = (await response.json()) as SuggestionPayload;
       if (controller.signal.aborted || generation !== generationRef.current) return;
+      browserStorage.removeRaw("session", operationKey); setPendingId(null);
       setView(payload.suggestions.length
         ? { kind: "ready", items: payload.suggestions }
         : { kind: "idle", note: payload.status === "no-material" ? "no-material" : "error" });
     } catch {
+      if (rejected) { browserStorage.removeRaw("session", operationKey); setPendingId(null); }
       if (!controller.signal.aborted && generation === generationRef.current)
-        setView({ kind: "idle", note: "error" });
-    }
-  }, [workspaceId]);
+        setView(lastItems.current.length ? { kind: "ready", items: lastItems.current } : { kind: "idle", note: "error" });
+    } finally { if (generation === generationRef.current) setManualBusy(false); }
+  }, [workspaceId, pendingId, manualBusy, admission.allowed, auth.loading, auth.statusAvailable, operationKey]);
+
+  const confirmOriginal = async () => {
+    if (!pendingId || manualBusy) return;
+    setManualBusy(true);
+    try {
+      const operation = await fetchPlanOperation(pendingId);
+      if (operation.status !== "complete" || !operation.result) return;
+      const payload = operation.result as unknown as SuggestionPayload;
+      if (!Array.isArray(payload.suggestions)) return;
+      browserStorage.removeRaw("session", operationKey); setPendingId(null);
+      setView(payload.suggestions.length ? { kind: "ready", items: payload.suggestions } : { kind: "idle", note: payload.status === "no-material" ? "no-material" : "error" });
+    } catch { /* Keep the original handle and suggestions for another read. */ }
+    finally { setManualBusy(false); }
+  };
 
   // Only the very first read renders nothing: lines appearing a beat late is
   // calmer than a control that flashes and is immediately replaced.
@@ -217,7 +257,7 @@ export default function StarterSuggestions({
         <button
           type="button"
           onClick={() => void generate()}
-          disabled={view.kind === "working" || disabled}
+          disabled={view.kind === "working" || disabled || !!pendingId || manualBusy || !admission.allowed}
           className={`inline-flex items-center gap-1.5 text-[11.5px] transition-all duration-200 hover:text-[var(--foreground)] disabled:cursor-default ${
             // While there are lines this is a quiet reroll that surfaces on
             // hover; with nothing to show it is the only way forward, so it
@@ -227,17 +267,19 @@ export default function StarterSuggestions({
               : "text-[var(--muted-foreground)]"
           }`}
         >
-          {view.kind === "working" ? (
+          {view.kind === "working" || manualBusy ? (
             <Loader2 size={11} strokeWidth={1.8} className="animate-spin" />
           ) : (
             <Sparkles size={11} strokeWidth={1.8} />
           )}
-          {view.kind === "working"
+          {view.kind === "working" || manualBusy
             ? t("Finding what to explore next...")
             : view.kind === "ready"
               ? t("Suggest something else")
               : t("Suggest what to explore next")}
         </button>
+        {pendingId && <button type="button" disabled={manualBusy} onClick={() => void confirmOriginal()} className="text-[11.5px] text-[var(--muted-foreground)]">{t("Confirm original result")}</button>}
+        {pendingId && !manualBusy && <span role="status" className="text-[11.5px] text-[var(--muted-foreground)]">{t("The result is still being confirmed. Query the original operation.")}</span>}
 
         {view.kind === "idle" && view.note === "error" && (
           <span role="status" className="text-[11.5px] text-[var(--muted-foreground)]">

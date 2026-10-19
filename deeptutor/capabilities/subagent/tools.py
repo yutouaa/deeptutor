@@ -76,7 +76,11 @@ class ConsultSubagentTool(BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.plans.access import require_student_llm_path
+
         spec = kwargs.get("_subagent")
+        if not isinstance(spec, dict) or spec.get("kind") not in {"partner", "partner_group"}:
+            require_student_llm_path("subagent_consult")
         if not isinstance(spec, dict):
             return ToolResult(
                 content="No subagent is connected on this turn; consult_subagent is unavailable.",

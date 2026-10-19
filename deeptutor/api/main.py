@@ -557,6 +557,7 @@ from deeptutor.api.routers import (
     partner_groups,
     partners,
     personas,
+    plans,
     plugins,
     practice,
     question,
@@ -606,6 +607,8 @@ _auth = [Depends(require_learning_surface)]
 # process-wide, so management is admin-gated in multi-user deployments
 # (single-user local runs are implicitly admin — no behaviour change there).
 _admin = [Depends(require_admin)]
+
+app.include_router(plans.router, prefix="/api/plans", tags=["plans"], dependencies=_auth)
 
 app.include_router(
     multi_user_router,

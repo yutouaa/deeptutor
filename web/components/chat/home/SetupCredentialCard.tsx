@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 
 import type { SetupCredentialData } from "@/lib/setup-signals";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 /**
  * The hand-off card for a configuration step that needs a secret.
@@ -26,6 +27,8 @@ export const SetupCredentialCard = memo(function SetupCredentialCard({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const auth = useAuthStatus();
+  if (auth.loading || !auth.statusAvailable || (auth.enabled && !auth.isAdmin)) return null;
 
   return (
     <div className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_4px_14px_rgba(0,0,0,0.04)]">

@@ -228,8 +228,15 @@ class OpenAICompatProvider(LLMProvider):
         )
 
     async def _create_with_key_rotation(self, create, kwargs: dict[str, Any]) -> Any:
+        from deeptutor.services.llm.metrics import plan_physical_call
+
+        async def physical(request: dict[str, Any]) -> Any:
+            kind = "responses" if "input" in request else "chat"
+            return await plan_physical_call(create, config=getattr(self, "_billing_config", None),
+                                            kind=kind, endpoint=self._effective_base or "https://api.openai.com/v1",
+                                            body=request)
         if not self._key_pool:
-            return await create(**kwargs)
+            return await physical(kwargs)
         api_key = self._key_pool.next()
         attempts = max(2, len(self._key_pool))
         for attempt in range(attempts):
@@ -238,7 +245,7 @@ class OpenAICompatProvider(LLMProvider):
             headers["Authorization"] = f"Bearer {api_key}"
             request["extra_headers"] = headers
             try:
-                return await create(**request)
+                return await physical(request)
             except Exception as exc:
                 if self._status_code(exc) != 429:
                     raise
@@ -609,6 +616,8 @@ class OpenAICompatProvider(LLMProvider):
         try:
             return await self._create_with_key_rotation(self._client.responses.create, request_body)
         except Exception as exc:
+            if isinstance(exc, PermissionError):
+                raise
             item_index = self._rejected_input_item_status_index(exc)
             if item_index is None:
                 raise
@@ -951,6 +960,8 @@ class OpenAICompatProvider(LLMProvider):
 
     @staticmethod
     def _handle_error(e: Exception) -> LLMResponse:
+        if isinstance(e, PermissionError):
+            raise e
         body = (
             getattr(e, "doc", None)
             or getattr(e, "body", None)
@@ -1015,6 +1026,8 @@ class OpenAICompatProvider(LLMProvider):
                     self._record_responses_success(model, reasoning_effort)
                     return result
                 except Exception as responses_error:
+                    if isinstance(responses_error, PermissionError):
+                        raise
                     if self._spec and self._spec.name == "github_copilot":
                         raise
                     if self._wire_api == "responses":
@@ -1040,6 +1053,8 @@ class OpenAICompatProvider(LLMProvider):
                     )
                 )
             except Exception as exc:
+                if isinstance(exc, PermissionError):
+                    raise
                 if request_kwargs.get(
                     "response_format"
                 ) is not None and self._is_response_format_error(exc):
@@ -1054,6 +1069,8 @@ class OpenAICompatProvider(LLMProvider):
                     )
                 raise
         except Exception as e:
+            if isinstance(e, PermissionError):
+                raise
             if self._note_forced_tool_choice_rejected(e, tool_choice, model):
                 # ``"required"`` cannot be refused for the same reason, so this
                 # retries at most once.
@@ -1108,6 +1125,7 @@ class OpenAICompatProvider(LLMProvider):
         )
         request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = 90
+        stream = None
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1183,6 +1201,8 @@ class OpenAICompatProvider(LLMProvider):
                         ),
                     )
                 except Exception as responses_error:
+                    if isinstance(responses_error, PermissionError):
+                        raise
                     if self._spec and self._spec.name == "github_copilot":
                         raise
                     if self._wire_api == "responses":
@@ -1199,6 +1219,8 @@ class OpenAICompatProvider(LLMProvider):
                     self._client.chat.completions.create, request_kwargs
                 )
             except Exception as exc:
+                if isinstance(exc, PermissionError):
+                    raise
                 if request_kwargs.get(
                     "response_format"
                 ) is not None and self._is_response_format_error(exc):
@@ -1255,6 +1277,8 @@ class OpenAICompatProvider(LLMProvider):
                 finish_reason="error",
             )
         except Exception as e:
+            if isinstance(e, PermissionError):
+                raise
             if self._note_forced_tool_choice_rejected(e, tool_choice, model):
                 # Safe to replay: the refusal happens when the request is
                 # created, so no part of a response has been streamed yet.
@@ -1274,6 +1298,12 @@ class OpenAICompatProvider(LLMProvider):
                     **extra_kwargs,
                 )
             return self._handle_error(e)
+
+        finally:
+            if stream is not None:
+                from deeptutor.services.llm.metrics import PlanMeteredStream
+                if isinstance(stream, PlanMeteredStream):
+                    await stream.close()
 
     def get_default_model(self) -> str:
         return self.default_model

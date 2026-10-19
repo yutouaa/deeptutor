@@ -534,16 +534,7 @@ class TurnRequestPreparer:
                     raise RuntimeError(
                         "No LLM model is assigned to your account. Please contact an administrator."
                     )
-                # Pin the first granted-and-available model as the selection.
-                assigned_llms = [
-                    item
-                    for item in redacted_model_access(current_user.id).get("llm", [])
-                    if item.get("available")
-                ]
-                llm_selection = {
-                    "profile_id": assigned_llms[0].get("profile_id"),
-                    "model_id": assigned_llms[0].get("model_id"),
-                }
+                raise RuntimeError("Select a model included in your active plan before sending.")
         if llm_selection:
             from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
             from deeptutor.services.config import get_model_catalog_service
@@ -855,6 +846,12 @@ class TurnRequestPreparer:
             "session_id": session["id"],
             "turn_id": turn["id"],
         }
+        from deeptutor.services.plans.access import current_billing_identity
+
+        billing = current_billing_identity()
+        if billing is not None:
+            session_metadata["operation_id"] = billing.operation_id
+            session_metadata["settlement_state"] = "running"
         regenerated_from = payload.get("regenerated_from_message_id")
         if regenerated_from is not None:
             session_metadata["regenerated_from_message_id"] = regenerated_from
@@ -874,14 +871,9 @@ class TurnRequestPreparer:
                     metadata=session_metadata,
                 ),
             )
-            # Regenerate must remove the old answer before the new task reads
-            # conversation history. Do it only after the new turn has passed
-            # admission (including workspace, capability, and model access),
-            # while no execution task has been scheduled yet. A rejected replay
-            # must leave the original assistant row and its id intact.
+            # Keep the previous answer until a replacement has been saved.
             if replace_assistant_message_id is not None:
-                if not await self.store.delete_message(replace_assistant_message_id):
-                    raise RuntimeError("Unable to replace the previous assistant message")
+                execution.payload["_replace_assistant_message_id"] = replace_assistant_message_id
             async with self._lock:
                 from deeptutor.services.workspace.activity import acquire_activity
 

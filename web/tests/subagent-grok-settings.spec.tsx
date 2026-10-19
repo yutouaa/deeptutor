@@ -163,3 +163,5 @@ describe("Grok CLI settings", () => {
     ).toHaveValue("plan");
   });
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

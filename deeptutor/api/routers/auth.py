@@ -683,6 +683,12 @@ def _learning_surface_for_path(
     # /api/settings would also open catalog writes on the same router (#1222).
     if method.upper() == "GET" and normalized == "/api/settings/llm-options":
         return "chat"
+    if method.upper() == "GET" and (
+        normalized == "/api/plans/me"
+        or route_path in {"/api/plans/operations/{operation_id}",
+                          "/api/plans/operations/{operation_id}/settlement"}
+    ):
+        return "chat"
     return ""
 
 

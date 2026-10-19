@@ -1,4 +1,5 @@
 "use client";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 /**
  * Click-to-open model dropdown that always shows the full current choice as
@@ -32,6 +33,7 @@ export default function PartnerModelSelect({
   error,
   noneLabel,
   noneDetail,
+  optional = false,
   onChange,
 }: {
   options: LLMOption[];
@@ -41,9 +43,12 @@ export default function PartnerModelSelect({
   error: boolean;
   noneLabel: string;
   noneDetail?: string;
+  optional?: boolean;
   onChange: (selection: LLMSelection | null) => void;
 }) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const allowNone = optional || (auth.statusAvailable && (!auth.enabled || auth.isAdmin));
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -70,7 +75,7 @@ export default function PartnerModelSelect({
     return (
       <p className="text-[13px] text-[var(--muted-foreground)]">
         {t(
-          "Could not load the model catalog — the partner will use the system default.",
+          "Could not load plan models. Select an available model before starting.",
         )}
       </p>
     );
@@ -87,7 +92,7 @@ export default function PartnerModelSelect({
     ? current
       ? current.model_name || current.model
       : value.model_id
-    : noneLabel;
+    : allowNone ? noneLabel : t("Select model");
   const currentSubtitle = value
     ? current
       ? `${current.provider_label || current.provider} · ${current.profile_name}`
@@ -132,12 +137,12 @@ export default function PartnerModelSelect({
 
       {open && (
         <div className="absolute left-0 right-0 z-30 mt-1 max-h-[300px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1 shadow-lg">
-          <DropdownRow
+          {allowNone && <DropdownRow
             title={noneLabel}
             subtitle={noneDetail}
             selected={value === null}
             onClick={() => select(null)}
-          />
+          />}
           {options.map((option) => (
             <DropdownRow
               key={llmSelectionKey(option)}
@@ -155,7 +160,7 @@ export default function PartnerModelSelect({
           ))}
           {options.length === 0 && (
             <p className="px-3 py-2 text-[13px] text-[var(--muted-foreground)]">
-              {t("No models configured yet — add providers in Settings → LLM.")}
+              {t("No active plan models. Contact the administrator.")}
             </p>
           )}
         </div>

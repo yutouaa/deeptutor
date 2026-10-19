@@ -106,7 +106,6 @@ function ModelOptionRow({
 
 export default function ModelSelector({
   options,
-  activeDefault,
   value,
   loading,
   error,
@@ -137,15 +136,14 @@ export default function ModelSelector({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const {
     expanded,
     linger,
     triggerProps: lingerProps,
   } = useLingerExpand(open, 1200, pinned);
 
-  const selectedSelection = allowSystemDefault
-    ? value
-    : (value ?? activeDefault);
+  const selectedSelection = value;
   const selectedKey = llmSelectionKey(selectedSelection);
   const selectedOption = useMemo(
     () =>
@@ -158,6 +156,19 @@ export default function ModelSelector({
     setOpen(false);
     linger();
   });
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      linger();
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => document.removeEventListener("keydown", closeOnEscape, true);
+  }, [open, linger]);
 
   const defaultLabel = systemDefaultLabel || t("System default");
   const defaultDetail =
@@ -176,7 +187,7 @@ export default function ModelSelector({
         ? defaultLabel
         : selectedOption?.model ||
           selectedOption?.model_name ||
-          t("Select model");
+          (selectedSelection ? t("Saved model unavailable") : t("Select model"));
   const menuPlacementClass =
     placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
 
@@ -185,6 +196,7 @@ export default function ModelSelector({
       {/* The model name shares the composer selectors' spring and hover delay. */}
       <Tooltip label={canRefresh ? t("Refresh models") : label} suppressed={open} side="top">
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           onClick={() => {

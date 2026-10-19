@@ -56,6 +56,9 @@ def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MCPConnectionMan
     monkeypatch.setattr(paths, "ADMIN_WORKSPACE_ROOT", admin_root)
     monkeypatch.setattr(paths, "USERS_ROOT", admin_root / "users")
     monkeypatch.setattr(paths, "SYSTEM_ROOT", admin_root / "system")
+    # Existing routing/isolation tests model authorized administrator scopes.
+    # Student no-read/no-call behavior is covered by plan_configuration_access.
+    monkeypatch.setattr("deeptutor.services.mcp.manager._admin_owner", lambda _owner: True)
 
     # An isolated registry: the assertion that owner tools stay OUT of the
     # process registry is meaningless against a shared global one.
@@ -88,7 +91,8 @@ def manager(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MCPConnectionMan
     instance = MCPConnectionManager()
     instance._test_registry = registry  # type: ignore[attr-defined]
     instance._test_delay = connect_delay  # type: ignore[attr-defined]
-    return instance
+    with paths.user_context(paths.local_admin_user()):
+        yield instance
 
 
 def _write_user_servers(owner: str, **urls: str) -> None:

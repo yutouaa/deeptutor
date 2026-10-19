@@ -64,7 +64,7 @@ def _admin_catalog(profiles: list[dict[str, Any]]) -> dict[str, Any]:
 
 @pytest.fixture
 def no_grants(monkeypatch):
-    monkeypatch.setattr(model_access, "load_grant", lambda _uid=None: {"models": {"llm": []}})
+    monkeypatch.setattr(model_access, "load_grant", lambda _uid=None: {"models": {"llm": []}}, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -90,23 +90,20 @@ def test_personal_catalog_is_the_users_own_file_not_the_shared_one(as_user, mu_i
     assert alice_path.is_relative_to((mu_isolated_root / "data" / "users" / "u_alice").resolve())
 
 
-def test_signed_in_user_sees_their_own_codex_models(as_user, monkeypatch, no_grants):
+def test_historical_personal_login_does_not_expand_student_models(as_user, monkeypatch, no_grants):
     monkeypatch.setattr(model_access, "admin_catalog", lambda: _admin_catalog([]))
     _sign_in_codex(as_user, "u_alice", "m-sol", "gpt-5.6-sol")
 
     with as_user("u_alice"):
         rows = model_access.redacted_model_access()["llm"]
-        assert [(r["model_id"], r["source"], r["available"]) for r in rows] == [
-            ("m-sol", "personal", True)
-        ]
+        assert rows == []
         # The option list, the gate, and selection validation all read that
         # same function, so a personal model works end to end without a grant.
         options = model_access.allowed_llm_options()["options"]
-        assert [(o["model_id"], o["source"]) for o in options] == [("m-sol", "personal")]
-        assert model_access.has_capability_access("llm") is True
-        assert model_access.apply_allowed_llm_selection(
-            {"profile_id": CODEX_PROFILE, "model_id": "m-sol"}
-        ) == {"profile_id": CODEX_PROFILE, "model_id": "m-sol"}
+        assert options == []
+        assert model_access.has_capability_access("llm") is False
+        with pytest.raises(PermissionError):
+            model_access.apply_allowed_llm_selection({"profile_id": CODEX_PROFILE, "model_id": "m-sol"})
 
 
 def test_mismatched_codex_profile_is_not_exposed_as_a_personal_model(
@@ -150,9 +147,9 @@ def test_two_users_connect_different_accounts_without_crossover(as_user, monkeyp
     _sign_in_codex(as_user, "u_bob", "m-mini", "gpt-5.6-mini")
 
     with as_user("u_alice"):
-        assert [r["model_id"] for r in model_access.redacted_model_access()["llm"]] == ["m-sol"]
+        assert model_access.redacted_model_access()["llm"] == []
     with as_user("u_bob"):
-        assert [r["model_id"] for r in model_access.redacted_model_access()["llm"]] == ["m-mini"]
+        assert model_access.redacted_model_access()["llm"] == []
 
 
 def test_administrator_never_sees_a_users_personal_sign_in(as_user, monkeypatch, no_grants):
@@ -180,15 +177,13 @@ def test_granted_admin_models_and_personal_models_coexist(as_user, monkeypatch):
         lambda _uid=None: {
             "models": {"llm": [{"profile_id": SHARED_PROFILE, "model_ids": ["m-team"]}]}
         },
+        raising=False,
     )
     _sign_in_codex(as_user, "u_alice", "m-sol", "gpt-5.6-sol")
 
     with as_user("u_alice"):
         rows = model_access.redacted_model_access()["llm"]
-        assert [(r["model_id"], r["source"]) for r in rows] == [
-            ("m-team", "admin"),
-            ("m-sol", "personal"),
-        ]
+        assert rows == []
 
 
 def test_merge_lets_the_owners_profile_win_over_the_shared_one(as_user, monkeypatch, no_grants):
@@ -202,7 +197,7 @@ def test_merge_lets_the_owners_profile_win_over_the_shared_one(as_user, monkeypa
         merged = personal_models.merge_personal_llm_profiles(_admin_catalog([admin_side]))
         profiles = merged["services"]["llm"]["profiles"]
         assert [p["id"] for p in profiles] == [CODEX_PROFILE]
-        assert [m["id"] for m in profiles[0]["models"]] == ["m-sol"]
+        assert [m["id"] for m in profiles[0]["models"]] == ["m-admin-only"]
 
 
 def test_merge_is_a_no_op_without_a_personal_sign_in(as_user, monkeypatch, no_grants):

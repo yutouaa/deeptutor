@@ -7,6 +7,9 @@ import i18n from "i18next";
 
 import { apiFetch, apiUrl } from "@/lib/api";
 import type { LLMSelection } from "@/features/chat/model/protocol";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { randomUuid } from "@/lib/random-uuid";
+import { usePlanAdmission } from "@/features/plans/MyPlanSection";
 
 export type RunMode = "update" | "audit" | "dedup";
 export type RunStatus = "queued" | "running" | "cancelled" | "done" | "error";
@@ -71,10 +74,15 @@ function writePersistedRunId(layer: string, key: string, runId: string | null) {
     browserStorage.writeRaw("local", storageKey(layer, key), runId);
   } else {
     browserStorage.removeRaw("local", storageKey(layer, key));
+    browserStorage.removeRaw("local", storageKey(layer, key) + ":request");
   }
 }
 
 export function useMemoryRun(layer: "L2" | "L3", key: string) {
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
+  const persistedKey = `${auth.userId ?? "local"}:${key}`;
+  const [operationId, setOperationId] = useState<string | null>(null);
   const [state, setState] = useState<State>({
     run: null,
     events: [],
@@ -105,7 +113,8 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
 
   // Reset when the doc changes; re-attach to that doc's persisted run if any.
   useEffect(() => {
-    const tag = `${layer}:${key}`;
+    if (auth.loading || !auth.statusAvailable) return;
+    const tag = `${layer}:${persistedKey}`;
     if (initialisedFor.current === tag) return;
     initialisedFor.current = tag;
     close();
@@ -119,14 +128,18 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
     });
 
     void (async () => {
-      const persistedId = readPersistedRunId(layer, key);
+      const persistedId = readPersistedRunId(layer, persistedKey);
+      setOperationId(persistedId);
       let runId: string | null = persistedId;
       // Verify the persisted run exists; otherwise see if the server thinks
       // this doc has an active run.
       try {
         if (runId) {
           const res = await apiFetch(apiUrl(`/api/memory/runs/${runId}`));
-          if (!res.ok) runId = null;
+          if (!res.ok) {
+            setState(s => ({ ...s, status: "queued", error: i18n.t("Confirm the original request before starting another attempt.") }));
+            return;
+          }
         }
         if (!runId) {
           const res = await apiFetch(
@@ -141,7 +154,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
             );
             if (active) {
               runId = active.id;
-              writePersistedRunId(layer, key, runId);
+              writePersistedRunId(layer, persistedKey, runId);
             }
           }
         }
@@ -158,7 +171,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
       close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layer, key]);
+  }, [layer, key, persistedKey, auth.loading, auth.statusAvailable]);
 
   const attach = useCallback(
     async (runId: string, since = 0): Promise<void> => {
@@ -189,8 +202,9 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
             cache: "no-store",
           });
           if (!res.ok) {
+            if (res.status >= 500) { scheduleReconnect(); return; }
             activeRunIdRef.current = null;
-            writePersistedRunId(layer, key, null);
+            writePersistedRunId(layer, persistedKey, null);
             setState((s) => ({
               ...s,
               status: "error",
@@ -210,7 +224,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
             scheduleReconnect();
           } else {
             activeRunIdRef.current = null;
-            writePersistedRunId(layer, key, null);
+            writePersistedRunId(layer, persistedKey, null);
           }
         } catch (error) {
           if ((error as Error).name !== "AbortError") scheduleReconnect();
@@ -225,7 +239,8 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
         });
         if (!res.ok) {
           activeRunIdRef.current = null;
-          writePersistedRunId(layer, key, null);
+          setState(s => ({ ...s, status: "queued", error: i18n.t("Confirm the original request before starting another attempt.") }));
+          scheduleReconnect();
           return;
         }
         const run = (await res.json()) as RunHandle;
@@ -316,7 +331,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
                 ) {
                   sawTerminal = true;
                   activeRunIdRef.current = null;
-                  writePersistedRunId(layer, key, null);
+                  writePersistedRunId(layer, persistedKey, null);
                 }
               } catch {
                 // ignore malformed chunks
@@ -335,29 +350,34 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
         await reconcile();
       }
     },
-    [layer, key],
+    [layer, persistedKey],
   );
 
   attachRef.current = attach;
 
   const start = useCallback(
     async (args: StartArgs): Promise<void> => {
+      if (!admission.allowed || !args.llmSelection || readPersistedRunId(layer, persistedKey)) {
+        setState(s => ({ ...s, error: i18n.t("Select a current plan model and confirm available points before starting.") })); return;
+      }
+      const requestId = randomUuid();
+      const requestBody = { operation_id: requestId, layer, key, mode: args.mode, budget: args.budget ?? null, iterations: args.iterations ?? null, llm_selection: args.llmSelection ?? null, language: args.language ?? "en" };
+      if (!browserStorage.writeRaw("local", storageKey(layer, persistedKey) + ":request", JSON.stringify(requestBody)) ||
+        !browserStorage.writeRaw("local", storageKey(layer, persistedKey), requestId)) {
+        setState(s => ({ ...s, error: i18n.t("The operation could not be saved in this browser. No request was sent.") })); return;
+      }
+      setOperationId(requestId);
       setState((s) => ({ ...s, error: null, events: [], status: "queued" }));
+      let rejected = false;
       try {
         const res = await apiFetch(apiUrl("/api/memory/runs/start"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            layer,
-            key,
-            mode: args.mode,
-            budget: args.budget ?? null,
-            iterations: args.iterations ?? null,
-            llm_selection: args.llmSelection ?? null,
-            language: args.language ?? "en",
-          }),
+          body: JSON.stringify(requestBody),
         });
         if (!res.ok) {
+          rejected = res.status < 500 && res.status !== 408;
+          if (rejected) writePersistedRunId(layer, persistedKey, null);
           const detail = await res.text();
           throw new Error(
             detail ||
@@ -365,17 +385,17 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
           );
         }
         const run = (await res.json()) as RunHandle;
-        writePersistedRunId(layer, key, run.id);
+        writePersistedRunId(layer, persistedKey, run.id);
         await attach(run.id, 0);
       } catch (e) {
         setState((s) => ({
           ...s,
-          status: "error",
-          error: e instanceof Error ? e.message : i18n.t("start failed"),
+          status: rejected ? "error" : "queued",
+          error: rejected ? e instanceof Error ? e.message : i18n.t("start failed") : i18n.t("Confirm the original request before starting another attempt."),
         }));
       }
     },
-    [layer, key, attach],
+    [layer, key, persistedKey, attach, admission.allowed],
   );
 
   const cancel = useCallback(async (): Promise<void> => {
@@ -441,6 +461,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
   }, [state.run]);
 
   const clear = useCallback(() => {
+    if (state.status === "queued" || state.status === "running") return;
     setState({
       run: null,
       events: [],
@@ -448,9 +469,9 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
       error: null,
       reconnecting: false,
     });
-    writePersistedRunId(layer, key, null);
+    writePersistedRunId(layer, persistedKey, null);
     close();
-  }, [layer, key, close]);
+  }, [layer, persistedKey, close, state.status]);
 
   const isRunning = useMemo(
     () => state.status === "queued" || state.status === "running",
@@ -467,5 +488,7 @@ export function useMemoryRun(layer: "L2" | "L3", key: string) {
     cancel,
     undo,
     clear,
+    operationId,
+    confirm: () => operationId ? void attach(operationId, cursorRef.current) : undefined,
   };
 }

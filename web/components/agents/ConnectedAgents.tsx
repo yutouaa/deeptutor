@@ -4,6 +4,7 @@ import { pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
 import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { Cpu, Loader2, Plug, Plus, Trash2, X } from "lucide-react";
 
 import { agentGlyph } from "@/components/agents/agent-icons";
@@ -39,6 +40,14 @@ function backendLabel(kind: string): string {
 }
 
 export default function ConnectedAgents() {
+  const { t } = useTranslation();
+  const auth = useAuthStatus();
+  if (auth.loading || !auth.statusAvailable) return <p role="status">{t("Unable to confirm account access.")}</p>;
+  if (auth.enabled && !auth.isAdmin) return <p>{t("Models and services are managed by the administrator.")}</p>;
+  return <ConnectedAgentsManager />;
+}
+
+function ConnectedAgentsManager() {
   const { i18n } = useTranslation();
   const zh = i18n.language?.toLowerCase().startsWith("zh");
   const tr = useCallback((l: Lang) => (zh ? l.zh : l.en), [zh]);

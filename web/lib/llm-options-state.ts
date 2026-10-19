@@ -42,8 +42,6 @@ export function reduceLLMOptionsState(
         status: "ready",
       };
     case "refresh-failed":
-      return state.options.length > 0
-        ? { ...state, status: "ready" }
-        : { ...state, status: "error" };
+      return { ...state, status: "error" };
   }
 }

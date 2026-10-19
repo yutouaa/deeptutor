@@ -70,6 +70,7 @@ async def list_apps() -> dict[str, Any]:
     rows = [
         _app_row(app, granted=granted, disabled=off)
         for app in (installed[app_id] for app_id in sorted(installed))
+        if granted is None or app.id in granted
     ]
     return {
         "apps": rows,
@@ -84,7 +85,7 @@ async def list_apps() -> dict[str, Any]:
     }
 
 
-@router.put("/apps/{app_id}/enabled")
+@router.put("/apps/{app_id}/enabled", dependencies=[Depends(require_admin)])
 async def set_enabled(app_id: str, payload: EnabledPayload) -> dict[str, Any]:
     """Switch one app on or off for the calling account.
 
@@ -106,7 +107,7 @@ async def set_enabled(app_id: str, payload: EnabledPayload) -> dict[str, Any]:
     return await list_apps()
 
 
-@router.get("/catalog")
+@router.get("/catalog", dependencies=[Depends(require_admin)])
 async def get_catalog(
     q: str = "",
     category: str = "",

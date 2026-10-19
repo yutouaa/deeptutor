@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import PartnerChat from "@/components/partners/PartnerChat";
 
@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   historyPage: vi.fn(),
   sessions: vi.fn(),
   commands: vi.fn(),
+  operation: vi.fn(),
+  settlement: vi.fn(),
 }));
 const translate = vi.hoisted(() => (key: string) => key);
 const composer = vi.hoisted(() => ({ current: null as MockComposerProps | null }));
@@ -23,6 +25,9 @@ const sockets = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ loading: false, statusAvailable: true, enabled: true, isAdmin: false, userId: "student" }) }));
+vi.mock("@/features/plans/MyPlanSection", () => ({ usePlanAdmission: () => ({ allowed: true }), PlanAdmissionStatus: () => null }));
+vi.mock("@/features/plans/api", async original => ({ ...(await original<typeof import("@/features/plans/api")>()), fetchPlanOperation: api.operation, fetchSettlement: api.settlement }));
 vi.mock("@/lib/partners-api", () => ({
   getPartnerHistoryPage: api.historyPage,
   getPartnerSessions: api.sessions,
@@ -95,6 +100,7 @@ const initialPage = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   sockets.instances.length = 0;
   composer.current = null;
   api.historyPage.mockResolvedValue(initialPage);
@@ -156,7 +162,7 @@ it("restores a question rejected before acceptance", async () => {
   const socket = await ready();
   act(() => {
     expect(composer.current?.onSend("Invalid attachment question", [])).toBe(true);
-    socket.emit({ type: "error", content: "Invalid attachments" });
+    socket.emit({ type: "error", code: "invalid_attachments", content: "Invalid attachments" });
   });
   expect(screen.queryByText("Invalid attachment question")).not.toBeInTheDocument();
   expect(composer.current?.restoreDraft?.content).toBe("Invalid attachment question");
@@ -183,6 +189,13 @@ it("clears the pending send when a turn stops so shared history can refresh", as
     socket.emit({ type: "accepted", session_key: "web-current" });
     socket.emit({ type: "stopped" });
   });
+  const operationId = JSON.parse(socket.messages.find(raw => JSON.parse(raw).content === "Cancelled question")!).operation_id;
+  api.operation.mockResolvedValue({ operation_id: operationId, status: "unknown", result: null, partial_result: { kind: "partner", partner_id: "ada", session_key: "web-current", events: [], terminal: [{ type: "stopped", operation_id: operationId }] } });
+  api.settlement.mockResolvedValue({ state: "failed", held_units: "0", consumed_units: "0", attempts: [] });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
+  await waitFor(() => expect(composer.current?.disabled).toBe(false));
+  expect(api.operation).toHaveBeenCalledWith(operationId);
+  expect(api.settlement).toHaveBeenCalledWith(operationId);
   act(() => window.dispatchEvent(new Event("focus")));
   expect(await screen.findByText("Other browser answer")).toBeInTheDocument();
 });

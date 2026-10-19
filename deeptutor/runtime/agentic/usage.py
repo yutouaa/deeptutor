@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
 from typing import Any
 
-from deeptutor.services.llm.usage_frame import token_counts
+from deeptutor.services.llm.usage_frame import token_counts, usage_mapping
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +21,8 @@ class UsageTracker:
     * :meth:`add_estimated` — fall back to a coarse ``chars / 3.5`` estimate
       for providers that don't emit ``usage`` (used by chat's answer-now path).
 
-    Construct with ``model=<name>`` so :meth:`summary` can resolve a
-    ``total_cost_usd`` via the pricing table in ``deeptutor.logging.stats``.
+    Cash estimates require an explicit native CNY quote for each call; the
+    constructor's model is display context, never a price for aggregate tokens.
     """
 
     def __init__(self, *, model: str | None = None) -> None:
@@ -30,15 +31,58 @@ class UsageTracker:
         self.total_tokens: int = 0
         self.calls: int = 0
         self.model: str | None = model
+        self.total_cost_cny: str | None = "0"
+        from deeptutor.services.llm.metrics import current_usage
 
-    def add_from_response(self, response_or_usage: Any) -> None:
-        counts = token_counts(getattr(response_or_usage, "usage", None) or response_or_usage)
+        self._collector = current_usage.get()
+        self._cost_start = len(self._collector.calls) if self._collector is not None else 0
+
+    def add_from_response(
+        self,
+        response_or_usage: Any,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+        price_cny: Mapping[str, Any] | None = None,
+        billable_tokens: Mapping[str, int] | None = None,
+    ) -> None:
+        raw_usage = getattr(response_or_usage, "usage", None) or response_or_usage
+        frame = usage_mapping(raw_usage)
+        counts = token_counts(raw_usage)
+        measured = all(
+            type(frame.get(key)) is int and frame[key] >= 0
+            for key in ("prompt_tokens", "completion_tokens")
+        )
+        if measured and "total_tokens" in frame:
+            measured = (
+                type(frame["total_tokens"]) is int
+                and frame["total_tokens"] == frame["prompt_tokens"] + frame["completion_tokens"]
+            )
+        # A reported zero call is different from a missing usage report.
+        if not counts and measured:
+            counts = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         if not counts:
+            self.total_cost_cny = None
             return
         self.prompt_tokens += counts["prompt_tokens"]
         self.completion_tokens += counts["completion_tokens"]
         self.total_tokens += counts["total_tokens"]
         self.calls += 1
+        from deeptutor.logging.stats.llm_stats import calculate_cost_cny, sum_costs_cny
+
+        cost_cny = (
+            calculate_cost_cny(
+                provider=provider,
+                model=model,
+                prompt_tokens=counts["prompt_tokens"],
+                completion_tokens=counts["completion_tokens"],
+                price_cny=price_cny,
+                billable_tokens=billable_tokens,
+            )
+            if measured
+            else None
+        )
+        self.total_cost_cny = sum_costs_cny((self.total_cost_cny, cost_cny))
 
     def add_estimated(self, *, input_chars: int, output_chars: int) -> None:
         est_input = int(input_chars / 3.5)
@@ -47,6 +91,7 @@ class UsageTracker:
         self.completion_tokens += est_output
         self.total_tokens += est_input + est_output
         self.calls += 1
+        self.total_cost_cny = None
 
     def add_usage(
         self,
@@ -76,26 +121,24 @@ class UsageTracker:
         output_chars = len(response_text or "")
         if input_chars or output_chars:
             self.add_estimated(input_chars=input_chars, output_chars=output_chars)
+        else:
+            self.total_cost_cny = None
 
     def summary(self) -> dict[str, Any] | None:
         if self.calls == 0:
             return None
-        cost_usd = 0.0
-        if self.model:
-            # Local import keeps ``core.agentic`` import-light at module load.
-            from deeptutor.logging.stats.llm_stats import get_pricing
+        from deeptutor.logging.stats.llm_stats import project_cost_summary, sum_costs_cny
 
-            pricing = get_pricing(self.model)
-            cost_usd = (self.prompt_tokens / 1000.0) * pricing.get("input", 0.0) + (
-                self.completion_tokens / 1000.0
-            ) * pricing.get("output", 0.0)
-        return {
-            "total_cost_usd": cost_usd,
+        physical = self._collector.calls[self._cost_start:] if self._collector is not None else []
+        # The physical observer replaces estimated cash; it is never added to it.
+        cost_cny = sum_costs_cny(call.get("cost_cny") for call in physical) if physical else self.total_cost_cny
+        return project_cost_summary({
+            "total_cost_cny": cost_cny,
             "total_tokens": self.total_tokens,
             "total_calls": self.calls,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
-        }
+        })
 
 
 def message_content_chars(message: dict[str, Any]) -> int:
@@ -140,5 +183,8 @@ def record_streamed_usage(
             tracker.add_from_response(usage_frame)
         elif input_chars or output_chars:
             tracker.add_estimated(input_chars=input_chars, output_chars=output_chars)
+        else:
+            tracker.total_cost_cny = None
     except Exception:
+        tracker.total_cost_cny = None
         logger.debug("stream usage recording failed", exc_info=True)

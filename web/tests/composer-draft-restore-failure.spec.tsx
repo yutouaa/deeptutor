@@ -59,9 +59,9 @@ function Harness({ onSend = () => {} }: { onSend?: (content: string) => void }) 
       attachmentError={null}
       activeCap={activeCap}
       knowledgeBases={[]}
-      llmOptions={[]}
+      llmOptions={[{ profile_id: "fixture", model_id: "allowed", model: "allowed", model_name: "Allowed model", profile_name: "Fixture", provider: "custom", is_active_default: true }]}
       activeLLMDefault={null}
-      llmSelection={null}
+      llmSelection={{ profile_id: "fixture", model_id: "allowed" }}
       llmOptionsLoading={false}
       llmOptionsError={false}
       selectedNotebookRecords={[]}
@@ -250,3 +250,6 @@ it("still saves the composer content on workspace switch after a successful rest
     attachments: [],
   });
 });
+
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ enabled: true, authenticated: true, isAdmin: true, userId: "fixture-admin", statusAvailable: true, loading: false, learningPolicy: null }) }));
+vi.mock("@/features/plans/MyPlanSection", () => ({ usePlanAdmission: () => ({ allowed: true, admin: true, status: "ready" }), PlanAdmissionStatus: () => null }));

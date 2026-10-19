@@ -501,3 +501,5 @@ it("keeps edits made while Apply is pending for the next Apply", async () => {
   expect(resources.workspace.path).toBe("/second");
   expect(settings.draftState).toBe("clean");
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

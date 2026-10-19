@@ -31,6 +31,8 @@ import {
 } from "@/lib/llm-options";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
 import {
   useMemoryRun,
   type RunEvent,
@@ -63,8 +65,10 @@ export default function MemoryRunPanel({
   onDocUpdated,
 }: MemoryRunPanelProps) {
   const { t, i18n } = useTranslation();
-  const { run, events, status, error, isRunning, start, cancel, undo, clear } =
+  const { run, events, status, error, isRunning, start, cancel, undo, clear, operationId, confirm } =
     useMemoryRun(layer, docKey);
+  const auth = useAuthStatus();
+  const admission = usePlanAdmission();
 
   const [mode, setMode] = useState<RunMode>("update");
   // Per-mode overrides keep typed values stable while the user flips between
@@ -96,6 +100,7 @@ export default function MemoryRunPanel({
   useEffect(() => {
     setModelLoading(true);
     void (async () => {
+      if (auth.loading || !auth.statusAvailable) return;
       try {
         const data = await listLLMOptions();
         setModelOptions(data.options);
@@ -109,11 +114,12 @@ export default function MemoryRunPanel({
       }
     })();
     void (async () => {
+      if (auth.loading || !auth.statusAvailable || (auth.enabled && !auth.isAdmin)) return;
       const res = await apiFetch(apiUrl("/api/memory/settings"));
       const data = (await res.json()) as MemorySettingsDTO;
       setSettings(data);
     })();
-  }, []);
+  }, [auth.loading, auth.statusAvailable, auth.enabled, auth.isAdmin]);
 
   const defaultBudget = useMemo(() => {
     if (!settings) return null;
@@ -138,7 +144,7 @@ export default function MemoryRunPanel({
     [selection, activeDefault],
   );
   const handleRun = useCallback(() => {
-    if (isRunning) return;
+    if (isRunning || modelLoading || modelError || !effectiveSelection || !modelOptions.some(option => sameLLMSelection(option, effectiveSelection)) || !admission.allowed) return;
     const llmSelection = effectiveSelection
       ? {
           profile_id: effectiveSelection.profile_id,
@@ -161,6 +167,7 @@ export default function MemoryRunPanel({
       });
     }
   }, [
+    admission.allowed, modelLoading, modelError, modelOptions,
     isRunning,
     mode,
     iterations,
@@ -379,6 +386,7 @@ export default function MemoryRunPanel({
               <button
                 type="button"
                 onClick={handleRun}
+                disabled={!admission.allowed || modelLoading || modelError || !effectiveSelection || !modelOptions.some(option => sameLLMSelection(option, effectiveSelection))}
                 className="inline-flex h-7 w-9 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] transition hover:opacity-90"
                 aria-label={t("Run")}
               >
@@ -387,6 +395,8 @@ export default function MemoryRunPanel({
             </Tooltip>
           )}
         </div>
+        <PlanAdmissionStatus operationId={operationId} replyComplete={status === "done"} />
+        {operationId && error && <button type="button" className="text-xs underline" onClick={confirm}>{t("Confirm original result")}</button>}
       </div>
 
       {/* Stream */}
@@ -772,7 +782,7 @@ function Disclosure({
           <ChevronRight className="h-3 w-3" />
         )}
         {label}
-        <span className="opacity-60">·&nbsp;{body.length}</span>
+        <span className="opacity-60">{"·\u00a0"}{body.length}</span>
       </button>
       {open && (
         <pre className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded bg-[var(--muted)]/40 px-2 py-1.5 font-mono text-[10.5px] text-[var(--foreground)]">

@@ -231,3 +231,5 @@ it("restores a parked draft into the CLI-app editor, applies it, and keeps it af
   const reloaded = await screen.findByRole("combobox", { name: "Model" });
   await waitFor(() => expect(reloaded).toHaveValue("restored-model"));
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

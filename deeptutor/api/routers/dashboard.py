@@ -11,6 +11,7 @@ never be reached.
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
 from deeptutor.services.session import get_session_store
 
@@ -63,17 +64,26 @@ async def get_starter_suggestions():
     return await get_suggestions()
 
 
+class SuggestionRefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str | None = Field(default=None, strict=True, min_length=1, max_length=128)
+
+
 @router.post("/suggestions/refresh")
-async def refresh_starter_suggestions():
+async def refresh_starter_suggestions(request: SuggestionRefreshRequest):
     """Generate a new set now. Backs the reroll control.
 
     Synchronous, unlike the read: a human clicked and is waiting for a
     different set.
     """
     from deeptutor.services.suggestions import refresh_suggestions
+    from deeptutor.services.plans.access import PlanAccessError
 
-    result = await refresh_suggestions()
-    return {**result.to_dict(), "stale": False}
+    try:
+        result = await refresh_suggestions(request.operation_id)
+    except PlanAccessError as exc:
+        raise HTTPException(422 if exc.code == "operation_id_required" else 403, detail=exc.detail) from exc
+    return {**result.to_dict(), "stale": False, "operation_id": request.operation_id}
 
 
 @router.get("/learning-index")

@@ -22,6 +22,7 @@ import re
 import shutil
 import sys
 import time
+from uuid import uuid4
 from typing import Any, Awaitable, BinaryIO, Callable, Iterator
 
 import yaml
@@ -35,7 +36,7 @@ from deeptutor.partners.config.paths import (
 )
 from deeptutor.services.partners.interaction import forget_partner_stores
 from deeptutor.services.partners.links import forget_partner_links
-from deeptutor.services.partners.runtime import PartnerRunner
+from deeptutor.services.partners.runtime import PartnerRunner, _partial_text_without_events
 from deeptutor.services.partners.runtime_status import (
     get_partner_runtime_status_repository,
 )
@@ -46,6 +47,7 @@ from deeptutor.services.partners.workspace import (
     read_soul,
     write_soul,
 )
+from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
 
 logger = logging.getLogger(__name__)
 
@@ -322,13 +324,18 @@ class LiveTurn:
     subscribers: set[asyncio.Queue] = field(default_factory=set, repr=False)
     task: asyncio.Task | None = field(default=None, repr=False)
     turn_lock: BinaryIO | None = field(default=None, repr=False)
+    billing_identity: BillingIdentity | None = field(default=None, repr=False)
 
     def emit(self, frame: dict[str, Any]) -> None:
+        if self.billing_identity is not None:
+            frame = {**frame, "operation_id": self.billing_identity.operation_id}
         self.events.append(frame)
         for queue in self.subscribers:
             queue.put_nowait(frame)
 
     def finish(self, frames: list[dict[str, Any]]) -> None:
+        if self.billing_identity is not None:
+            frames = [{**frame, "operation_id": self.billing_identity.operation_id} for frame in frames]
         self.terminal = frames
         self.done = True
         for queue in self.subscribers:
@@ -1285,6 +1292,7 @@ class PartnerManager:
         media: list[str] | None = None,
         *,
         account_id: str | None = None,
+        operation_id: str | None = None,
     ) -> "LiveTurn":
         """Run a new web turn, rejecting concurrent sends on the same session.
 
@@ -1294,7 +1302,23 @@ class PartnerManager:
         instance = self._partners.get(partner_id)
         if not instance or not instance.running or not instance.runner:
             raise RuntimeError(f"Partner '{partner_id}' is not running")
+        from deeptutor.services.plans.access import capture_billing_identity
+        from deeptutor.services.plans.store import get_plan_store
+
+        identity = capture_billing_identity(operation_id or f"partner:{uuid4().hex}", "partner_web")
+        if account_id is not None and account_id != identity.account_id:
+            raise PlanAccessError("operation_forbidden", "The Partner execution belongs to another account")
         existing = instance.live_turns.get(session_key)
+        if existing is not None and existing.billing_identity is not None and (
+            existing.billing_identity.operation_id == identity.operation_id
+        ):
+            if existing.billing_identity.account_id != identity.account_id:
+                raise PlanAccessError("operation_forbidden", "The Partner execution belongs to another account")
+            get_plan_store().begin_execution(existing.billing_identity, {
+                "partner_id": partner_id, "session_key": session_key,
+                "content": content, "media": list(media or []),
+            })
+            return existing
         if existing is not None and not existing.done:
             raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
         lock_path = self.web_turn_lock_path(partner_id, session_key)
@@ -1312,14 +1336,42 @@ class PartnerManager:
         except Exception:
             _release_web_turn_lock(turn_lock)
             raise
-        turn = LiveTurn(user_content=content, turn_lock=turn_lock)
+        ledger = get_plan_store()
+        try:
+            execution = ledger.begin_execution(identity, {
+                "partner_id": partner_id, "session_key": session_key,
+                "content": content, "media": list(media or []),
+            })
+        except BaseException:
+            _release_web_turn_lock(turn_lock)
+            raise
+        if not execution["created"]:
+            _release_web_turn_lock(turn_lock)
+            replay = LiveTurn(user_content=content, billing_identity=identity)
+            if "terminal" in execution:
+                replay.events = execution.get("events", [])
+                replay.finish(execution["terminal"])
+                return replay
+            raise PlanAccessError("operation_in_progress", "This Partner execution has already been admitted")
+        turn = LiveTurn(user_content=content, turn_lock=turn_lock, billing_identity=identity)
         instance.live_turns[session_key] = turn
         try:
             turn.task = asyncio.create_task(
                 self._drive_web_turn(partner_id, session_key, content, media or [], turn),
                 name=f"partner:{partner_id}:webturn",
             )
+            def cancelled_before_run(task):
+                if task.cancelled() and not turn.done:
+                    turn.finish([{"type": "stopped"}])
+                    ledger.update_execution(identity, terminal=turn.terminal, partial_result={
+                        "kind": "partner", "partner_id": partner_id, "session_key": session_key,
+                        "events": turn.events, "terminal": turn.terminal,
+                    })
+                    ledger.finish_execution(identity, "cancelled")
+
+            turn.task.add_done_callback(cancelled_before_run)
         except Exception:
+            ledger.finish_execution(identity, "failed")
             turn.finish([])
             instance.live_turns.pop(session_key, None)
             raise
@@ -1352,13 +1404,18 @@ class PartnerManager:
         if not instance:
             return None
         turn = instance.live_turns.get(session_key)
-        return turn if turn is not None and not turn.done else None
+        from deeptutor.multi_user.context import get_current_user_or_none
+
+        actor = get_current_user_or_none()
+        return turn if (turn is not None and not turn.done and actor is not None
+                        and turn.billing_identity is not None
+                        and turn.billing_identity.account_id == actor.id) else None
 
     def stop_web_turn(self, partner_id: str, session_key: str) -> bool:
         instance = self._partners.get(partner_id)
         if not instance:
             return False
-        turn = instance.live_turns.get(session_key)
+        turn = self.subscribe_web_turn(partner_id, session_key)
         if turn is None or turn.done or turn.task is None or turn.task.done():
             return False
         turn.task.cancel()
@@ -1375,21 +1432,39 @@ class PartnerManager:
         async def on_event(event: Any) -> None:
             turn.emit({"type": "stream_event", "event": event.to_dict()})
 
+        from deeptutor.services.plans.access import billing_scope
+        from deeptutor.services.plans.store import get_plan_store
+
+        identity = turn.billing_identity
+        if identity is None:
+            raise PlanAccessError("billing_identity_missing", "The Partner payer is missing")
+        ledger = get_plan_store()
+        state = "failed"
+        partial_text = ""
         try:
-            final = await self.send_message(
-                partner_id,
-                content,
-                session_key=session_key,
-                media=media,
-                on_event=on_event,
-            )
+            with billing_scope(identity):
+                final = await self.send_message(
+                    partner_id,
+                    content,
+                    session_key=session_key,
+                    media=media,
+                    on_event=on_event,
+                )
             turn.finish([{"type": "content", "content": final}, {"type": "done"}])
+            state = "settled"
         except asyncio.CancelledError:
             turn.finish([{"type": "stopped"}])
+            state = "cancelled"
             raise
+        except PermissionError as exc:
+            partial_text = _partial_text_without_events(exc, turn.events)
+            turn.finish([{"type": "error", "content": str(exc),
+                          "code": getattr(exc, "code", "operation_forbidden")}, {"type": "done"}])
         except RuntimeError as exc:
+            partial_text = _partial_text_without_events(exc, turn.events)
             turn.finish([{"type": "error", "content": str(exc)}, {"type": "done"}])
         except Exception as exc:  # noqa: BLE001
+            partial_text = _partial_text_without_events(exc, turn.events)
             logger.exception("Web turn crashed for partner '%s'", partner_id)
             turn.finish(
                 [
@@ -1397,6 +1472,13 @@ class PartnerManager:
                     {"type": "done"},
                 ]
             )
+        finally:
+            receipt = {"kind": "partner", "partner_id": partner_id, "session_key": session_key,
+                       "events": turn.events, "terminal": turn.terminal,
+                       **({"partial_text": partial_text} if partial_text else {})}
+            ledger.update_execution(identity, terminal=turn.terminal, events=turn.events,
+                                    **({"result": receipt} if state == "settled" else {"partial_result": receipt}))
+            ledger.finish_execution(identity, state)
 
     # ── Session lifecycle (web management) ────────────────────────
 

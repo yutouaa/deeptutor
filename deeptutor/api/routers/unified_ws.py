@@ -332,7 +332,9 @@ async def unified_websocket(ws: WebSocket) -> None:
                     continue
                 overrides = msg.get("overrides") if isinstance(msg.get("overrides"), dict) else None
                 try:
-                    _, turn = await turns.regenerate_last_turn(session_id, overrides=overrides)
+                    _, turn = await turns.regenerate_last_turn(
+                        session_id, overrides=overrides, operation_id=str(msg["operation_id"])
+                    )
                 except (RuntimeError, WorkspaceError) as exc:
                     await send_error(
                         str(exc),

@@ -33,6 +33,14 @@ class _Sink:
         self.events.append((event_type, message, metadata or {}))
 
 
+@pytest.fixture(autouse=True)
+def trusted_admin_actor():
+    from deeptutor.multi_user.paths import local_admin_user, user_context
+
+    with user_context(local_admin_user()):
+        yield
+
+
 # ── how a notification renders ────────────────────────────────────────────
 
 
@@ -127,14 +135,14 @@ def _adapter(manager: MCPConnectionManager, session: _Session) -> MCPToolAdapter
         name="crawler",
         config=MCPServerConfig(url="https://crawler.example/mcp"),
         signature="sig",
-        owner="u_ada",
+        owner="local-admin",
         status="connected",
     )
     conn.session = session
-    manager._connections[("u_ada", "crawler")] = conn
+    manager._connections[("local-admin", "crawler")] = conn
     return MCPToolAdapter(
         manager=manager,
-        owner="u_ada",
+        owner="local-admin",
         server_name="crawler",
         original_name="crawl",
         description="d",

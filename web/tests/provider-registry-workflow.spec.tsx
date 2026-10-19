@@ -595,3 +595,5 @@ it("failed reprobes replace stale discovery instead of retaining a green capabil
   await waitFor(() => expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ status: "unreachable", models: [] })));
   expect(screen.queryByText("settings.providerServices.catalogListed")).toBeNull();
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

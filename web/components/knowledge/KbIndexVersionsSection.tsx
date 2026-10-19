@@ -1,6 +1,7 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { useEffect, useState } from "react";
 import { useEmbeddingModels } from "@/hooks/useEmbeddingModels";
 import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
@@ -53,6 +54,8 @@ export default function KbIndexVersionsSection({
   onReindex,
 }: KbIndexVersionsSectionProps) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const manager = auth.statusAvailable && (!auth.enabled || auth.isAdmin);
   const [submitting, setSubmitting] = useState(false);
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [rebuildConfig, setRebuildConfig] =
@@ -66,7 +69,7 @@ export default function KbIndexVersionsSection({
   );
   const embeddingCatalog = useEmbeddingModels(
     kb.metadata?.embedding_selection,
-    modelDialogOpen && needsEmbedding,
+    manager && modelDialogOpen && needsEmbedding,
   );
   const pageIndexProvider = !providerUsesEmbeddingMetadata(provider);
   const modelInsensitiveProvider = pageIndexProvider || isLightRag;
@@ -147,7 +150,8 @@ export default function KbIndexVersionsSection({
   }, [modelDialogOpen, isLightRag, selectedProfile, selectedModel, kbRef]);
 
   const handleReindex = async () => {
-    if (isLightRag || needsEmbedding) {
+    if (auth.loading || !auth.statusAvailable) return;
+    if (manager && (isLightRag || needsEmbedding)) {
       setDialogError(null);
       setModelDialogOpen(true);
       return;
@@ -227,7 +231,7 @@ export default function KbIndexVersionsSection({
             <button
               type="button"
               onClick={handleReindex}
-              disabled={submitting || isReindexingHere}
+              disabled={submitting || isReindexingHere || auth.loading || !auth.statusAvailable}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-50 ${
                 isError
                   ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"

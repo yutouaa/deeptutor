@@ -100,7 +100,10 @@ def test_agentic_client_routes_forced_responses_through_adapter(monkeypatch) -> 
 def test_agentic_client_does_not_force_responses_for_azure(monkeypatch) -> None:
     class FakeAzureClient:
         def __init__(self, **_kwargs):
-            pass
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+        async def create(self, **_kwargs):
+            raise AssertionError("Construction fixture must not send a request")
 
     class UnexpectedCompatProvider:
         def __init__(self, **_kwargs):
@@ -130,7 +133,10 @@ def test_agentic_client_does_not_force_responses_for_azure(monkeypatch) -> None:
 def test_agentic_client_forced_chat_completions_beats_auto_responses(monkeypatch) -> None:
     class FakeChatCompletionsClient:
         def __init__(self, **_kwargs):
-            self.chat = SimpleNamespace(completions=SimpleNamespace())
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+        async def create(self, **_kwargs):
+            raise AssertionError("Construction fixture must not send a request")
 
     monkeypatch.setattr(agentic_client, "AsyncOpenAI", FakeChatCompletionsClient)
 

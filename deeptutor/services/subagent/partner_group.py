@@ -15,6 +15,13 @@ class PartnerGroupBackend(PartnerBackend):
     display_name = "Partner Group"
 
     async def consult(
+        self, question, *, on_event, cwd=None, session_id=None, config=None, images=None, partner_id=None,
+    ) -> ConsultResult:
+        with self.payer_context():
+            return await self._consult(question, on_event=on_event, cwd=cwd,
+                session_id=session_id, config=config, images=images, partner_id=partner_id)
+
+    async def _consult(
         self,
         question,
         *,

@@ -38,3 +38,15 @@ test("partner chat keeps old active and archived conversations reachable", () =>
   assert.match(archiveSource, /const next = await getPartnerSessions\(partnerId\)/);
   assert.match(archiveSource, /resumePartnerSession/);
 });
+
+test("direct charged turns persist the original operation before transport and restore only through GET", () => {
+  assert.match(chatSource, /dt:partner:operation:/);
+  assert.match(chatSource, /encodeURIComponent\(auth\.userId/);
+  assert.match(chatSource, /encodeURIComponent\(partnerId\)/);
+  assert.match(chatSource, /encodeURIComponent\(sessionKey\)/);
+  assert.ok(chatSource.indexOf("if (!rememberOperation(pending))") < chatSource.indexOf("send(JSON.stringify(pending.body))"));
+  assert.match(chatSource, /fetchPlanOperation\(pending\.operation_id\)/);
+  assert.match(chatSource, /fetchSettlement\(pending\.operation_id\)/);
+  assert.match(chatSource, /settled\?\.state === "failed"/);
+  assert.match(chatSource, /if \(!admission\.allowed \|\| operationRef\.current/);
+});

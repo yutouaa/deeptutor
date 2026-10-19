@@ -79,6 +79,8 @@ class LLMClientConfig:
     reasoning_effort: str | None = None
     wire_api: str = "auto"
     api_format: str = "auto"
+    profile_id: str = ""
+    model_id: str = ""
 
     def __post_init__(self) -> None:
         # Same rule as LLMConfig: an explicit ``api_format`` decides
@@ -110,6 +112,8 @@ def _client_cache_key(
         loop,
         config.binding,
         config.model or "",
+        config.profile_id,
+        config.model_id,
         secret,
         config.base_url or "",
         config.api_version or "",
@@ -145,6 +149,13 @@ def _build_openai_client(
     backend = effective_backend(spec, config.api_format)
     wire_api = wire_api_for_provider(config.wire_api, spec)
     if wire_api == "responses":
+        if backend == "azure_openai":
+            from deeptutor.services.llm.provider_core import AzureOpenAIProvider
+            azure_provider = AzureOpenAIProvider(api_key=primary_api_key(config.api_key) or "",
+                api_base=config.base_url or "", default_model=config.model or "",
+                extra_headers=config.extra_headers, api_version=config.api_version)
+            azure_provider._billing_config = config
+            return _ProviderOpenAIAdapter(azure_provider)
         from deeptutor.services.llm.provider_core import OpenAICompatProvider
 
         responses_provider = OpenAICompatProvider(
@@ -156,6 +167,7 @@ def _build_openai_client(
             provider_name=config.binding,
             wire_api="responses",
         )
+        responses_provider._billing_config = config
         return _ProviderOpenAIAdapter(responses_provider)
     if spec and wire_api != "chat_completions":
         native_adapter = _build_native_provider_adapter(config, spec, backend)
@@ -174,12 +186,16 @@ def _build_openai_client(
     )
     if config.binding == "azure_openai" or (config.binding == "openai" and config.api_version):
         sdk_kwargs.pop("base_url", None)
-        return AsyncAzureOpenAI(
+        client = AsyncAzureOpenAI(
             azure_endpoint=config.base_url,
             api_version=config.api_version,
             **sdk_kwargs,
         )
-    return AsyncOpenAI(**sdk_kwargs)
+    else:
+        client = AsyncOpenAI(**sdk_kwargs)
+    from deeptutor.services.llm.metrics import instrument_plan_client
+    return instrument_plan_client(client, config=config,
+        endpoint=config.base_url or (spec.default_api_base if spec else None) or "https://api.openai.com/v1")
 
 
 class _KeyRotatingCompletions:
@@ -309,6 +325,7 @@ def _build_anthropic_adapter(config: LLMClientConfig, spec: Any) -> Any:
         extra_headers=config.extra_headers,
         supports_prompt_caching=spec.supports_prompt_caching,
     )
+    anthropic_provider._billing_config = config
     return _ProviderOpenAIAdapter(anthropic_provider)
 
 
@@ -355,6 +372,7 @@ def _build_direct_openai_adapter(config: LLMClientConfig, spec: Any) -> Any:
         provider_name=config.binding,
         wire_api=config.wire_api,
     )
+    provider._billing_config = config
     return _ProviderOpenAIAdapter(provider)
 
 

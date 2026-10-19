@@ -199,6 +199,9 @@ def _get_adapter_class() -> type:
             """LiteLLM completion with a narrow GraphRAG structured-output fallback."""
 
             def completion(self, /, **kwargs: Any) -> Any:
+                from deeptutor.services.plans.access import require_student_llm_path
+
+                require_student_llm_path("graphrag_external_completion")
                 response_format = kwargs.get("response_format")
                 if not _is_schema_model(response_format):
                     return super().completion(**kwargs)
@@ -218,6 +221,9 @@ def _get_adapter_class() -> type:
                     return formatted
 
             async def completion_async(self, /, **kwargs: Any) -> Any:
+                from deeptutor.services.plans.access import require_student_llm_path
+
+                require_student_llm_path("graphrag_external_completion")
                 response_format = kwargs.get("response_format")
                 if not _is_schema_model(response_format):
                     return await super().completion_async(**kwargs)

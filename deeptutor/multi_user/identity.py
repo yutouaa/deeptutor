@@ -506,9 +506,13 @@ def set_role(username: str, role: Role) -> bool:
         current_role = normalize_role(str(record.get("role") or "user"))
         if current_role == "admin" and role != "admin":
             raise ValueError("The administrator account cannot be demoted")
-        if role == "admin" and any(
-            name != username and normalize_role(str(item.get("role") or "user")) == "admin"
-            for name, item in users.items()
+        env_username, _ = _env_bootstrap_admin()
+        if role == "admin" and (
+            (env_username and env_username != username)
+            or any(
+                name != username and normalize_role(str(item.get("role") or "user")) == "admin"
+                for name, item in users.items()
+            )
         ):
             raise MultipleAdminsError("Only one administrator account is allowed")
         users[username]["role"] = role

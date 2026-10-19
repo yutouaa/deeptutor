@@ -1,6 +1,9 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { Button, Field, InlineAlert } from "@/shared/ui";
+import { inputClass } from "@/components/settings/shared";
 import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -77,7 +80,7 @@ interface CreateKbModalProps {
   uploadPolicy: KnowledgeUploadPolicy;
   onCreate: (params: {
     name: string;
-    provider: string;
+    provider?: string;
     files: File[];
     storageWorkspaceId?: string;
     pageindexMode?: "flash" | "standard";
@@ -126,7 +129,37 @@ interface CreateKbModalProps {
   initialSource?: string;
 }
 
-export default function CreateKbModal({
+export default function CreateKbModal(props: CreateKbModalProps) {
+  const auth = useAuthStatus();
+  if (auth.loading || !auth.statusAvailable) return null;
+  if (!props.isOpen) return null;
+  return auth.enabled && !auth.isAdmin ? <StudentCreateKbModal {...props} /> : <AdminCreateKbModal {...props} />;
+}
+
+function StudentCreateKbModal({ isOpen, onClose, uploadPolicy, onCreate }: CreateKbModalProps) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const selection = validateFiles(files, uploadPolicy, t);
+  return <Modal isOpen={isOpen} onClose={onClose} title={t("Create Knowledge Base")}>
+    <form className="space-y-4" onSubmit={event => {
+      event.preventDefault();
+      if (busy || !isValidKbName(name.trim()) || !files.length || selection.invalidFiles.length) return;
+      setBusy(true); setError("");
+      void onCreate({ name: name.trim(), files }).then(onClose).catch(cause => setError(cause instanceof Error ? cause.message : t("Failed to create knowledge base"))).finally(() => setBusy(false));
+    }}>
+      <p className="text-sm text-muted-foreground">{t("Indexing uses the administrator's configured defaults.")}</p>
+      <Field label={t("Name")}><input required className={inputClass} disabled={busy} value={name} onChange={event => setName(event.target.value)} /></Field>
+      <FileDropZone files={files} onChange={setFiles} uploadPolicy={uploadPolicy} disabled={busy} />
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      <Button type="submit" loading={busy} disabled={busy || !isValidKbName(name.trim()) || !files.length || selection.invalidFiles.length > 0}>{t("Create")}</Button>
+    </form>
+  </Modal>;
+}
+
+function AdminCreateKbModal({
   isOpen,
   onClose,
   providers,

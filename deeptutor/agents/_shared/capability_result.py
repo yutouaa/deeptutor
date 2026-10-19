@@ -44,7 +44,22 @@ async def emit_capability_result(
 
     collector = current_usage.get()
     if collector is not None and (summary := collector.summary()):
-        payload.setdefault("metadata", {})["usage_summary"] = summary
+        meta = payload.setdefault("metadata", {})
+        meta["usage_summary"] = summary
+        meta["cost_summary"] = {
+            key: summary[key]
+            for key in ("total_cost_cny", "total_tokens", "total_calls", "prompt_tokens", "completion_tokens")
+            if key in summary
+        }
+    from deeptutor.logging.stats.llm_stats import project_cost_summary
+    from deeptutor.services.llm.metrics import project_usage_summary
+
+    meta = payload.get("metadata")
+    if isinstance(meta, dict):
+        if isinstance(meta.get("cost_summary"), dict):
+            meta["cost_summary"] = project_cost_summary(meta["cost_summary"])
+        if isinstance(meta.get("usage_summary"), dict):
+            meta["usage_summary"] = project_usage_summary(meta["usage_summary"])
     await stream.result(payload, source=source)
 
 

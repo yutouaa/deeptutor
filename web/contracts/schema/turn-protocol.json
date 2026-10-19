@@ -517,6 +517,12 @@
     "RegenerateCommand": {
       "additionalProperties": false,
       "properties": {
+        "operation_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Operation Id",
+          "type": "string"
+        },
         "overrides": {
           "additionalProperties": true,
           "title": "Overrides",
@@ -541,6 +547,7 @@
       },
       "required": [
         "session_id",
+        "operation_id",
         "protocol_version"
       ],
       "title": "RegenerateCommand",

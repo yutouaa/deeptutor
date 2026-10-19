@@ -52,6 +52,8 @@ import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker
 import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 import type { LLMOption } from "@/lib/llm-options";
+import { sameLLMSelection } from "@/lib/llm-options";
+import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
 import ChatSpaceMenu from "@/components/chat/space/ChatSpaceMenu";
 import type { SpaceMemoryFile } from "@/lib/space-items";
 import type { SelectedBookReference } from "@/lib/book-references";
@@ -698,8 +700,12 @@ export default memo(function ChatComposer({
     setHasContent((prev) => (prev === next ? prev : next));
   }, []);
 
+  const admission = usePlanAdmission();
+  const modelBlocked = llmOptionsLoading || llmOptionsError || !llmSelection || !llmOptions.some(option => sameLLMSelection(option, llmSelection));
+  const admissionBlocked = !awaitingUserReply && (modelBlocked || !admission.allowed);
   const doSend = useCallback(
     (content: string) => {
+      if (admissionBlocked) return;
       onSend(content);
       if (!restoreFailedRef.current) {
         void saveWorkspaceDraft({ text: "", attachments: [] }).catch(() => {});
@@ -711,7 +717,7 @@ export default memo(function ChatComposer({
       // so the user can keep typing, including after switching back to the tab.
       focusTextarea();
     },
-    [focusTextarea, onSend],
+    [focusTextarea, onSend, admissionBlocked],
   );
 
   const { board: taskBoard } = useTaskBoard();
@@ -750,7 +756,7 @@ export default memo(function ChatComposer({
   // there made the interactive card the ONLY way to answer — and left the
   // learner with no way out at all if the card failed to render.
   const streamingBlocksSend = isStreaming && !awaitingUserReply;
-  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked;
+  const canSend = hasIntent && !streamingBlocksSend && !isConfigBlocked && !admissionBlocked;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -758,7 +764,7 @@ export default memo(function ChatComposer({
   // the `blocked` state can stay clickable and surface the config card.
   const sendState: SendState = streamingBlocksSend
     ? "streaming"
-    : !hasIntent
+    : !hasIntent || admissionBlocked
       ? "idle"
       : isConfigBlocked
         ? "blocked"
@@ -1116,6 +1122,8 @@ export default memo(function ChatComposer({
           {inputHeader}
           <SelectedResources items={contextTreeItems}/>
           <AttachmentProcessingStatus items={attachmentProcessing} />
+          <PlanAdmissionStatus />
+          {modelBlocked && !llmOptionsLoading && <p className="text-xs text-muted-foreground" role="status">{t(llmSelection ? "The saved model is unavailable. Select a current plan model." : "Select a current plan model before sending.")}</p>}
           <ComposerInput
             ref={inputHandleRef}
             textareaRef={textareaRef}
@@ -1384,6 +1392,7 @@ export default memo(function ChatComposer({
                   error={llmOptionsError}
                   onChange={onSelectLLM}
                   onRefresh={onRefreshLLMOptions}
+                  helperText={t("Current plan models")}
                 />
 
                 {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}

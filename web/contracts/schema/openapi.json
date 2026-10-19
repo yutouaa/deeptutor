@@ -27,6 +27,45 @@
         "title": "ActionPayload",
         "type": "object"
       },
+      "ActionPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "activate",
+              "upgrade",
+              "addon"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "template_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "account_id",
+          "template_id",
+          "version"
+        ],
+        "title": "ActionPreview",
+        "type": "object"
+      },
       "ActiveModelUpdate": {
         "description": "Switch the globally-active model for a kind (llm / embedding).",
         "properties": {
@@ -175,6 +214,75 @@
           "url"
         ],
         "title": "AddWebSourceRequest",
+        "type": "object"
+      },
+      "AddonSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "available_units": {
+            "title": "Available Units",
+            "type": "string"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "expired_units": {
+            "title": "Expired Units",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "granted_at": {
+            "title": "Granted At",
+            "type": "string"
+          },
+          "issued_units": {
+            "title": "Issued Units",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pending_units": {
+            "title": "Pending Units",
+            "type": "string"
+          },
+          "reserved_units": {
+            "title": "Reserved Units",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issued_units",
+          "consumed_units",
+          "reserved_units",
+          "expired_units",
+          "available_units",
+          "pending_units",
+          "grant_id",
+          "template_id",
+          "version",
+          "name",
+          "granted_at",
+          "expires_at"
+        ],
+        "title": "AddonSnapshot",
         "type": "object"
       },
       "AdminBatchDeleteRequest": {
@@ -591,6 +699,19 @@
                 "type": "null"
               }
             ]
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "title": "AuditRequest",
@@ -702,6 +823,19 @@
                 "type": "null"
               }
             ]
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           },
           "text": {
             "maxLength": 600000,
@@ -2272,6 +2406,50 @@
         "title": "ConnectWeKnoraRequest",
         "type": "object"
       },
+      "ConversionSave": {
+        "additionalProperties": false,
+        "properties": {
+          "base_conversion_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Conversion Version"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "operation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "points_per_cny": {
+            "pattern": "^[0-9]{1,18}$",
+            "title": "Points Per Cny",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "points_per_cny"
+        ],
+        "title": "ConversionSave",
+        "type": "object"
+      },
       "CreateBookRequest": {
         "properties": {
           "chat_selections": {
@@ -2980,6 +3158,19 @@
                 "type": "null"
               }
             ]
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "title": "DedupRequest",
@@ -3458,6 +3649,19 @@
                 "type": "null"
               }
             ]
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           },
           "source": {
             "anyOf": [
@@ -6357,6 +6561,29 @@
         "title": "ModelCapabilitiesQuery",
         "type": "object"
       },
+      "ModelIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "model_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_id",
+          "model_id"
+        ],
+        "title": "ModelIdentity",
+        "type": "object"
+      },
       "ModelUsage": {
         "properties": {
           "cache_creation_input_tokens": {
@@ -7001,6 +7228,54 @@
         "title": "NotebookReference",
         "type": "object"
       },
+      "OperationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "partial_result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Result"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "status",
+          "result"
+        ],
+        "title": "OperationResult",
+        "type": "object"
+      },
       "OrganizeNotesRequest": {
         "properties": {
           "material_ids": {
@@ -7196,6 +7471,19 @@
             ],
             "title": "Mentions"
           },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
           "session_key": {
             "default": "default",
             "maxLength": 120,
@@ -7212,6 +7500,19 @@
       },
       "PartnerInvocationActionRequest": {
         "properties": {
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
           "session_key": {
             "default": "default",
             "maxLength": 120,
@@ -7225,6 +7526,19 @@
       },
       "PartnerSeatRetryRequest": {
         "properties": {
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
           "session_key": {
             "maxLength": 120,
             "minLength": 1,
@@ -7261,6 +7575,251 @@
           "book_id"
         ],
         "title": "PauseBookRequest",
+        "type": "object"
+      },
+      "PlanAction": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Account Id",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "activate",
+              "upgrade",
+              "addon"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "operation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "source_note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Source Note",
+            "type": "string"
+          },
+          "template_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "account_id",
+          "template_id",
+          "version",
+          "operation_id",
+          "source_note"
+        ],
+        "title": "PlanAction",
+        "type": "object"
+      },
+      "PlanSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "addons": {
+            "items": {
+              "$ref": "#/components/schemas/AddonSnapshot"
+            },
+            "title": "Addons",
+            "type": "array"
+          },
+          "base": {
+            "$ref": "#/components/schemas/PointPool"
+          },
+          "entitlement_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entitlement Revision"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "next_reset_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Reset At"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "expired",
+              "none"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Totals",
+            "type": "object"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "account_id",
+          "updated_at",
+          "status",
+          "period_id",
+          "entitlement_revision",
+          "plan",
+          "started_at",
+          "expires_at",
+          "next_reset_at",
+          "base",
+          "week",
+          "addons",
+          "totals"
+        ],
+        "title": "PlanSnapshot",
+        "type": "object"
+      },
+      "PointPool": {
+        "additionalProperties": false,
+        "properties": {
+          "available_units": {
+            "title": "Available Units",
+            "type": "string"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "expired_units": {
+            "title": "Expired Units",
+            "type": "string"
+          },
+          "issued_units": {
+            "title": "Issued Units",
+            "type": "string"
+          },
+          "pending_units": {
+            "title": "Pending Units",
+            "type": "string"
+          },
+          "reserved_units": {
+            "title": "Reserved Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issued_units",
+          "consumed_units",
+          "reserved_units",
+          "expired_units",
+          "available_units",
+          "pending_units"
+        ],
+        "title": "PointPool",
         "type": "object"
       },
       "PositionInfo": {
@@ -7548,6 +8107,143 @@
         "title": "PracticeSummary",
         "type": "object"
       },
+      "PricePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "base_price_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Price Version"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "title": "PricePreview",
+        "type": "object"
+      },
+      "PriceSave": {
+        "additionalProperties": false,
+        "properties": {
+          "base_price_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Price Version"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "operation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "preview_digest": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "save_as": {
+            "enum": [
+              "draft",
+              "ready"
+            ],
+            "title": "Save As",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document",
+          "operation_id",
+          "preview_digest",
+          "save_as"
+        ],
+        "title": "PriceSave",
+        "type": "object"
+      },
+      "PricingReference": {
+        "additionalProperties": false,
+        "properties": {
+          "conversion_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Conversion Version",
+            "type": "string"
+          },
+          "expected_conversion_revision": {
+            "minimum": 0.0,
+            "title": "Expected Conversion Revision",
+            "type": "integer"
+          },
+          "expected_price_revision": {
+            "minimum": 0.0,
+            "title": "Expected Price Revision",
+            "type": "integer"
+          },
+          "price_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Price Version",
+            "type": "string"
+          },
+          "rate_preview_digest": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Rate Preview Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price_version",
+          "conversion_version",
+          "expected_price_revision",
+          "expected_conversion_revision",
+          "rate_preview_digest"
+        ],
+        "title": "PricingReference",
+        "type": "object"
+      },
       "ProbeFolderRequest": {
         "properties": {
           "folder_path": {
@@ -7806,6 +8502,90 @@
           }
         },
         "title": "ProviderProbePayload",
+        "type": "object"
+      },
+      "PublicModelRate": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "profile_id": {
+            "title": "Profile Id",
+            "type": "string"
+          },
+          "rates_units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Rates Units",
+            "type": "object"
+          }
+        },
+        "required": [
+          "profile_id",
+          "model_id",
+          "label",
+          "rates_units"
+        ],
+        "title": "PublicModelRate",
+        "type": "object"
+      },
+      "PublicPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_days": {
+            "title": "Duration Days",
+            "type": "integer"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/PublicModelRate"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "total_units": {
+            "title": "Total Units",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weekly_units": {
+            "title": "Weekly Units",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "version",
+          "name",
+          "level",
+          "total_units",
+          "weekly_units",
+          "duration_days",
+          "models"
+        ],
+        "title": "PublicPlan",
         "type": "object"
       },
       "QuestionBankMaterial": {
@@ -8088,6 +8868,49 @@
         "title": "QuizResultsRequest",
         "type": "object"
       },
+      "RatesPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "conversion_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Conversion Version",
+            "type": "string"
+          },
+          "expected_conversion_revision": {
+            "minimum": 0.0,
+            "title": "Expected Conversion Revision",
+            "type": "integer"
+          },
+          "expected_price_revision": {
+            "minimum": 0.0,
+            "title": "Expected Price Revision",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelIdentity"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "price_version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Price Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price_version",
+          "conversion_version",
+          "expected_price_revision",
+          "expected_conversion_revision",
+          "models"
+        ],
+        "title": "RatesPreview",
+        "type": "object"
+      },
       "ReactEditRequest": {
         "properties": {
           "instruction": {
@@ -8127,6 +8950,19 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           },
           "selected_text": {
             "maxLength": 120000,
@@ -8453,6 +9289,12 @@
           "book_id"
         ],
         "title": "RebuildBookRequest",
+        "type": "object"
+      },
+      "ReconcileRequest": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "ReconcileRequest",
         "type": "object"
       },
       "RegenerateBlockRequest": {
@@ -8795,6 +9637,19 @@
       },
       "RoundSummaryRequest": {
         "properties": {
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
           "partner_id": {
             "maxLength": 80,
             "minLength": 1,
@@ -8871,6 +9726,19 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "required": [
@@ -9782,6 +10650,26 @@
         "title": "SubagentSettingsPayload",
         "type": "object"
       },
+      "SuggestionRefreshRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          }
+        },
+        "title": "SuggestionRefreshRequest",
+        "type": "object"
+      },
       "SupplementRequest": {
         "properties": {
           "book_id": {
@@ -10271,6 +11159,155 @@
           "updated_at"
         ],
         "title": "TaskCard",
+        "type": "object"
+      },
+      "TemplateSave": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "CNY",
+            "default": "CNY",
+            "title": "Currency",
+            "type": "string"
+          },
+          "duration_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Days"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "grant_points": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Points"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "addon"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelIdentity"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "operation_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "pricing_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PricingReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "total_points": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Points"
+          },
+          "weekly_points": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekly Points"
+          }
+        },
+        "required": [
+          "operation_id",
+          "kind",
+          "name"
+        ],
+        "title": "TemplateSave",
         "type": "object"
       },
       "TestResponse": {
@@ -12154,6 +13191,19 @@
                 "type": "null"
               }
             ]
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
           }
         },
         "title": "UpdateRequest",
@@ -13070,6 +14120,55 @@
           "next_run_at"
         ],
         "title": "WebSourceSyncJobInfo",
+        "type": "object"
+      },
+      "WeekSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "limit_units": {
+            "title": "Limit Units",
+            "type": "string"
+          },
+          "pending_units": {
+            "title": "Pending Units",
+            "type": "string"
+          },
+          "remaining_units": {
+            "title": "Remaining Units",
+            "type": "string"
+          },
+          "reserved_units": {
+            "title": "Reserved Units",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "started_at",
+          "expires_at",
+          "limit_units",
+          "consumed_units",
+          "reserved_units",
+          "remaining_units",
+          "pending_units"
+        ],
+        "title": "WeekSnapshot",
         "type": "object"
       },
       "WhiteboardPinRequest": {
@@ -19535,6 +20634,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionRefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -40511,6 +41620,943 @@
         "summary": "Update Persona",
         "tags": [
           "personas"
+        ]
+      }
+    },
+    "/api/plans/actions": {
+      "post": {
+        "operationId": "apply_action_api_plans_actions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Action",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin": {
+      "get": {
+        "operationId": "administration_api_plans_admin_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Administration",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/me": {
+      "get": {
+        "operationId": "my_plan_api_plans_me_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Plan",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/operations/{operation_id}": {
+      "get": {
+        "operationId": "operation_result_api_plans_operations__operation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Operation Result",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/operations/{operation_id}/reconcile": {
+      "post": {
+        "operationId": "reconcile_execution_api_plans_operations__operation_id__reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReconcileRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconcile Execution",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/operations/{operation_id}/settlement": {
+      "get": {
+        "operationId": "execution_settlement_api_plans_operations__operation_id__settlement_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operation_id",
+            "required": true,
+            "schema": {
+              "title": "Operation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execution Settlement",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/preview": {
+      "post": {
+        "operationId": "preview_action_api_plans_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Action",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/pricing": {
+      "get": {
+        "operationId": "pricing_versions_api_plans_pricing_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pricing Versions",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/pricing/conversions": {
+      "post": {
+        "operationId": "save_conversion_api_plans_pricing_conversions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Conversion",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/pricing/preview": {
+      "post": {
+        "operationId": "preview_prices_api_plans_pricing_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Prices",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/pricing/rates-preview": {
+      "post": {
+        "operationId": "preview_rates_api_plans_pricing_rates_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatesPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Rates",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/pricing/versions": {
+      "post": {
+        "operationId": "save_prices_api_plans_pricing_versions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Prices",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/templates": {
+      "post": {
+        "operationId": "save_template_api_plans_templates_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Template",
+        "tags": [
+          "plans"
         ]
       }
     },

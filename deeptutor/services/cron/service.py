@@ -53,7 +53,7 @@ class CronOwner:
 
     kind: str  # "chat" | "partner"
     user_id: str = ""  # chat: owning user
-    is_admin: bool = True  # chat: scope restore
+    is_admin: bool = False  # restored only from a server-authenticated owner
     session_id: str = ""  # chat: reply lands in this session
     language: str = "en"
     partner_id: str = ""  # partner: owning partner
@@ -83,6 +83,8 @@ class CronJobState:
     last_run_at_ms: int | None = None
     last_status: str | None = None
     last_error: str | None = None
+    dispatch_operation_id: str | None = None
+    dispatch_due_at_ms: int | None = None
     run_history: list[CronRunRecord] = field(default_factory=list)
 
 
@@ -366,6 +368,10 @@ class CronService:
 
     async def _run_job(self, job: CronJob) -> None:
         started = _now_ms()
+        if job.state.dispatch_due_at_ms != job.state.next_run_at_ms:
+            job.state.dispatch_due_at_ms = job.state.next_run_at_ms
+            job.state.dispatch_operation_id = f"cron-{job.id}-{job.state.next_run_at_ms}"
+            self.repository.upsert(asdict(job))
         status, error = "skipped", None
         if self.on_job is not None:
             try:
@@ -387,7 +393,10 @@ class CronService:
         )
         job.state.run_history = job.state.run_history[-_MAX_RUN_HISTORY:]
 
-        if job.delete_after_run or job.schedule.kind == "at":
+        if status != "ok" and error and (error.startswith("billing:") or "reconciliation" in error):
+            job.enabled = False
+            self.repository.upsert(asdict(job))
+        elif status == "ok" and (job.delete_after_run or job.schedule.kind == "at"):
             self._jobs.pop(job.id, None)
             self.repository.delete(job.id)
         else:

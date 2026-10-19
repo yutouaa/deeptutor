@@ -210,3 +210,5 @@ it("recovers usage after retry and clears the previous model's error", async () 
   await screen.findByText("No knowledge bases use this model.");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ enabled: true, authenticated: true, isAdmin: true, userId: "fixture-admin", statusAvailable: true, loading: false, learningPolicy: null }) }));

@@ -379,9 +379,11 @@ class TurnStreamRenderer:
         tokens = cost.get("total_tokens")
         if isinstance(tokens, (int, float)) and tokens > 0:
             parts.append(f"tokens={_format_tokens(int(tokens))}")
-        cost_usd = cost.get("total_cost_usd")
-        if isinstance(cost_usd, (int, float)) and cost_usd > 0:
-            parts.append(f"cost=${cost_usd:.4f}")
+        if cost:
+            from deeptutor.logging.stats.llm_stats import can_view_costs, format_cost_cny
+
+            if can_view_costs():
+                parts.append(format_cost_cny(cost.get("total_cost_cny")))
         return (" " + " ".join(parts)) if parts else ""
 
     # ---- event handlers --------------------------------------------------

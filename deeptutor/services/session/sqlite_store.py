@@ -1383,18 +1383,7 @@ class SQLiteSessionStore:
                         (submission_id, session_id),
                     ).fetchone()
                     if old is not None:
-                        if old["status"] not in {"failed", "cancelled"}:
-                            return {**self._serialize_turn(old), SUBMISSION_REPLAY_FIELD: True}
-                        user = conn.execute(
-                            "SELECT id FROM messages WHERE session_id=? AND role='user' AND json_valid(metadata_json) AND json_extract(metadata_json, '$.client_submission_id')=? ORDER BY id LIMIT 1",
-                            (session_id, submission_id),
-                        ).fetchone()
-                        if user is not None:
-                            replay_fields = {
-                                SUBMISSION_USER_FIELD: user["id"],
-                                SUBMISSION_ASSISTANT_FIELD: old["assistant_message_id"],
-                                SUBMISSION_PREVIOUS_TURN_FIELD: old["id"],
-                            }
+                        return {**self._serialize_turn(old), SUBMISSION_REPLAY_FIELD: True}
                 active = conn.execute(
                     """
                     SELECT id

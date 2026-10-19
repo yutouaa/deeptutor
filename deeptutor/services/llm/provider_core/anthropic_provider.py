@@ -73,6 +73,8 @@ class AnthropicProvider(LLMProvider):
 
     @classmethod
     def _handle_error(cls, e: Exception) -> LLMResponse:
+        if isinstance(e, PermissionError):
+            raise e
         payload = (
             getattr(e, "body", None)
             or getattr(e, "doc", None)
@@ -532,7 +534,10 @@ class AnthropicProvider(LLMProvider):
             extra_kwargs.pop(key, None)
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         try:
-            response = await self._client.messages.create(**kwargs)
+            from deeptutor.services.llm.metrics import plan_physical_call
+            response = await plan_physical_call(self._client.messages.create,
+                config=getattr(self, "_billing_config", None), kind="anthropic",
+                endpoint=self.api_base or "https://api.anthropic.com", body=kwargs)
             return self._parse_response(response)
         except Exception as e:
             return self._handle_error(e)
@@ -564,7 +569,10 @@ class AnthropicProvider(LLMProvider):
         kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = 90
         try:
-            async with self._client.messages.stream(**kwargs) as stream:
+            from deeptutor.services.llm.metrics import PlanAnthropicStream
+            async with PlanAnthropicStream(self._client.messages.stream(**kwargs),
+                config=getattr(self, "_billing_config", None), body=kwargs,
+                endpoint=self.api_base or "https://api.anthropic.com") as stream:
                 if on_content_delta or on_reasoning_delta:
                     # Iterate the raw event stream rather than ``text_stream``.
                     # ``text_stream`` yields text blocks only, so an extended

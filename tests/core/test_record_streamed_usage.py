@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from deeptutor.runtime.agentic.usage import (
     UsageTracker,
     message_content_chars,
@@ -102,3 +104,34 @@ def test_message_content_chars_handles_all_shapes() -> None:
         == 4
     )
     assert message_content_chars({"content": 1234}) == 4  # len(str(content))
+
+
+@pytest.mark.parametrize("mode", ["direct_missing", "missing", "malformed", "exception"])
+def test_unpriced_stream_never_leaves_known_subtotal_as_total(mode, monkeypatch):
+    tracker = UsageTracker()
+    tracker.add_from_response(
+        _frame(1, 0),
+        provider="fixture-only",
+        model="fixture-only",
+        price_cny={
+            "currency": "CNY", "provider": "fixture-only", "model": "fixture-only",
+            "version": "fixture-v1", "rates_per_million": {"input": "1"},
+        },
+        billable_tokens={"input": 1, "cache_read": 0, "cache_write": 0, "output": 0, "reasoning": 0},
+    )
+    assert tracker.summary()["total_cost_cny"] == "0.000001"
+    if mode == "direct_missing":
+        tracker.add_from_response({})
+    elif mode == "exception":
+        def broken_recorder(_):
+            raise ValueError("fixture diagnostic failure")
+
+        monkeypatch.setattr(tracker, "add_from_response", broken_recorder)
+        record_streamed_usage(tracker, _frame(1, 0))
+    else:
+        frame = None if mode == "missing" else SimpleNamespace(prompt_tokens="invalid")
+        record_streamed_usage(tracker, frame)
+    summary = tracker.summary()
+    assert summary["total_cost_cny"] is None
+    assert summary["total_calls"] == 1
+    assert summary["total_tokens"] == 1

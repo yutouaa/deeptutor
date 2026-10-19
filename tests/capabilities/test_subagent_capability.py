@@ -26,6 +26,18 @@ from deeptutor.services.subagent.config import BackendConfig
 from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
 
 
+@pytest.fixture(autouse=True)
+def _trusted_admin_execution():
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.paths import local_admin_user
+
+    token = set_current_user(local_admin_user())
+    try:
+        yield
+    finally:
+        reset_current_user(token)
+
+
 def _bind(monkeypatch, *, kind: str = "claude_code", cwd: str = "", name: str = "myagent") -> None:
     """Make ``resolve_kb_metadata`` report ``name`` as a connected subagent."""
     monkeypatch.setattr(

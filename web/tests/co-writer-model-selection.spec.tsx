@@ -5,10 +5,15 @@ import CoWriterWorkspace from "@/features/co-writer/components/CoWriterWorkspace
 import { apiFetch } from "@/lib/api";
 
 const fetcher = vi.hoisted(() => vi.fn());
+const query = vi.hoisted(() => vi.fn());
+vi.mock("@/features/plans/api", () => ({ fetchPlanOperation: query }));
+const translate = (key: string) => key;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ authenticated: true, loading: false, statusAvailable: true, enabled: true, isAdmin: false, userId: "student" }) }));
+vi.mock("@/features/plans/MyPlanSection", () => ({ PlanAdmissionStatus: () => null, usePlanAdmission: () => ({ allowed: true, reload: vi.fn() }) }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({ t: translate, i18n: { language: "en" } }),
 }));
 vi.mock("@/lib/api", () => ({
   apiUrl: (path: string) => path,
@@ -100,8 +105,35 @@ it("sends the selected model with a full-draft edit", async () => {
       source: null,
       kb_name: null,
       llm_selection: { profile_id: "profile-2", model_id: "writing-model" },
+      operation_id: expect.any(String),
     });
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("queries unknown AI edits by the original ID and restores partial body only on explicit action", async () => {
+  fetcher.mockRejectedValueOnce(new TypeError("lost response"));
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const user = userEvent.setup();
+  try {
+    render(<CoWriterWorkspace docId="document-1" />);
+    await screen.findByDisplayValue("Existing draft content");
+    await user.click(screen.getByRole("button", { name: "Full Draft" }));
+    await user.click(screen.getByRole("button", { name: "Select model" }));
+    await user.click(screen.getByRole("button", { name: "Writing model | Writing profile" }));
+    await user.type(screen.getByPlaceholderText("Describe how you want the text edited..."), "Keep partial output");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await screen.findByRole("button", { name: "Confirm original result" });
+    const id = JSON.parse(String(fetcher.mock.calls[0][1].body)).operation_id;
+    query.mockResolvedValue({ operation_id: id, status: "unknown", result: null, partial_result: { edited_text: "Unfinished paragraph", operation_id: id, unfinished: true } });
+    await user.click(screen.getByRole("button", { name: "Confirm original result" }));
+    expect(await screen.findByRole("textbox", { name: "Partial" })).toHaveValue("Unfinished paragraph");
+    expect(screen.getByDisplayValue("Existing draft content")).toBeInTheDocument();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(query).toHaveBeenCalledWith(id);
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.queryByDisplayValue("Existing draft content")).toBeNull());
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
 });

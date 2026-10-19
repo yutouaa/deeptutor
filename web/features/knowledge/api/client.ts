@@ -769,7 +769,7 @@ function appendFilesWithPaths(form: FormData, files: File[]): void {
 
 export async function createKnowledgeBase(payload: {
   name: string;
-  provider: string;
+  provider?: string;
   files: File[];
   storageWorkspaceId?: string;
   pageindexMode?: "flash" | "standard";
@@ -778,7 +778,7 @@ export async function createKnowledgeBase(payload: {
 }): Promise<KnowledgeTaskResponse> {
   const form = new FormData();
   form.append("name", payload.name);
-  form.append("rag_provider", payload.provider);
+  if (payload.provider) form.append("rag_provider", payload.provider);
   if (payload.storageWorkspaceId !== undefined)
     form.append("storage_workspace_id", payload.storageWorkspaceId);
   if (payload.pageindexMode) {

@@ -1,4 +1,5 @@
 import multiprocessing
+import json
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -8,6 +9,32 @@ from deeptutor.api.routers import settings as settings_router
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.grants import save_grant
 from deeptutor.multi_user.models import CurrentUser, UserScope
+
+
+def test_historical_model_grants_survive_resource_edits(mu_isolated_root, seed_user):
+    from deeptutor.multi_user.grants import empty_grant, grant_path, load_grant
+
+    seed_user("bootstrap-admin")
+    student = seed_user("student-standard")
+    historical = empty_grant(student["id"])
+    historical["models"] = {"llm": [{"profile_id": "old", "model_ids": ["m"]}]}
+    path = grant_path(student["id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(historical), encoding="utf-8")
+    save_grant(student["id"], {"enabled_tools": ["reason"]})
+    assert load_grant(student["id"])["models"] == historical["models"]
+    before = path.read_bytes()
+    for models in ({"llm": []}, {"llm": [{"profile_id": "new", "model_ids": ["other"]}]}):
+        with pytest.raises(ValueError, match="plans"):
+            save_grant(student["id"], {"models": models})
+        assert path.read_bytes() == before
+
+
+def test_new_model_grants_are_refused(mu_isolated_root, seed_user):
+    seed_user("bootstrap-admin")
+    student = seed_user("student-standard")
+    with pytest.raises(ValueError, match="plans"):
+        save_grant(student["id"], {"models": {"llm": [{"profile_id": "p", "model_ids": ["m"]}]}})
 
 
 def _hold_grant_file_lock(path: str, ready, release) -> None:

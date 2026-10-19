@@ -9,6 +9,7 @@ import hashlib
 import json
 import time
 from typing import Any
+from uuid import uuid4
 
 from deeptutor.runtime.coordination import RuntimeCoordinator
 from deeptutor.services.session.protocol import ActiveTurnConflict, SessionStoreProtocol
@@ -33,8 +34,48 @@ class TurnApplicationService:
         store = self.store_provider.get()
         return store, self.runtime_registry.get(store)
 
-    @workspace_writer
     async def start_turn(
+        self, payload: TurnRequest | dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        from deeptutor.multi_user.context import get_current_user_or_none, reset_current_user, set_current_user
+        from deeptutor.multi_user.paths import local_admin_user
+        from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+        from deeptutor.services.plans.store import get_plan_store
+        from deeptutor.services.workspace.context import current_workspace_id
+
+        request = payload if isinstance(payload, TurnRequest) else TurnRequest.model_validate(payload)
+        data = request.to_payload()
+        operation_id = request.client_submission_id or uuid4().hex
+        data["client_submission_id"] = operation_id
+        # Local SDK/CLI is the explicit maintenance entry; HTTP installs its
+        # authenticated principal before reaching this shared application service.
+        token = set_current_user(local_admin_user()) if get_current_user_or_none() is None else None
+        try:
+            identity = capture_billing_identity(operation_id, "turn")
+            ledger = get_plan_store()
+            claim = await asyncio.to_thread(ledger.begin_execution, identity,
+                {**data, "effective_workspace_id": current_workspace_id()})
+            if not claim["created"]:
+                store, _ = self._resolve()
+                session = await store.get_session(claim.get("session_id", "")) if claim.get("session_id") else None
+                turn = await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                if session is not None and turn is not None:
+                    return session, turn
+                raise PlanAccessError("operation_result_pending", "The original execution is being recovered; do not resend")
+            with billing_scope(identity):
+                try:
+                    result = await self._start_turn_impl(data)
+                    await asyncio.to_thread(ledger.bind_execution, identity, result[0]["id"], result[1]["id"])
+                    return result
+                except Exception:
+                    await asyncio.to_thread(ledger.finish_execution, identity, "failed")
+                    raise
+        finally:
+            if token is not None:
+                reset_current_user(token)
+
+    @workspace_writer
+    async def _start_turn_impl(
         self, payload: TurnRequest | dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         request = (
@@ -48,7 +89,7 @@ class TurnApplicationService:
         # the store/runtime, and let the spawned turn inherit this context.
         if get_workspace_scope() is None and "workspace_id" in payload:
             with workspace_context(payload.get("workspace_id")):
-                return await self.start_turn(payload)
+                return await self._start_turn_impl(payload)
         store, runtime = self._resolve()
         reserve = getattr(store, "reserve_submission", None)
         submission_turn = getattr(store, "submission_turn", None)
@@ -71,7 +112,7 @@ class TurnApplicationService:
                 request.client_submission_id, digest, request.session_id
             )
             prior = await submission_turn(request.client_submission_id)
-            if prior is not None and prior["status"] not in {"failed", "cancelled"}:
+            if prior is not None:
                 session = await store.get_session(payload["session_id"])
                 if session is None:
                     raise RuntimeError("Conversation not found in this workspace.")
@@ -134,14 +175,44 @@ class TurnApplicationService:
         self,
         session_id: str,
         overrides: dict[str, Any] | None = None,
+        operation_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        _store, runtime = self._resolve()
+        from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+        from deeptutor.services.plans.store import get_plan_store
+        from deeptutor.multi_user.context import get_current_user_or_none, reset_current_user, set_current_user
+        from deeptutor.multi_user.paths import local_admin_user
+        from deeptutor.services.workspace.context import current_workspace_id
+
+        store, runtime = self._resolve()
+        token = set_current_user(local_admin_user()) if get_current_user_or_none() is None else None
         try:
-            return await runtime.regenerate_last_turn(session_id, overrides=overrides)
-        except ActiveTurnConflict:
-            if not await self._reclaim_unowned_active_turn(session_id):
-                raise
-            return await runtime.regenerate_last_turn(session_id, overrides=overrides)
+            identity = capture_billing_identity(operation_id or uuid4().hex, "regenerate")
+            ledger = get_plan_store()
+            claim = await asyncio.to_thread(ledger.begin_execution, identity,
+                {"session_id": session_id, "overrides": overrides,
+                 "effective_workspace_id": current_workspace_id()})
+            if not claim["created"]:
+                turn = await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                session = await store.get_session(session_id)
+                if turn is not None and session is not None:
+                    return session, turn
+                raise PlanAccessError("operation_result_pending", "Recover the original regeneration operation")
+            with billing_scope(identity):
+                try:
+                    try:
+                        result = await runtime.regenerate_last_turn(session_id, overrides=overrides)
+                    except ActiveTurnConflict:
+                        if not await self._reclaim_unowned_active_turn(session_id):
+                            raise
+                        result = await runtime.regenerate_last_turn(session_id, overrides=overrides)
+                    await asyncio.to_thread(ledger.bind_execution, identity, result[0]["id"], result[1]["id"])
+                    return result
+                except Exception:
+                    await asyncio.to_thread(ledger.finish_execution, identity, "failed")
+                    raise
+        finally:
+            if token is not None:
+                reset_current_user(token)
 
     # How long to keep reading after DONE before closing the stream.
     #
@@ -174,7 +245,7 @@ class TurnApplicationService:
     def _done_has_tail(event: dict[str, Any]) -> bool:
         """Can more events follow this DONE?"""
         status = str((event.get("metadata") or {}).get("status") or "completed")
-        return status == "completed"
+        return status == "completed" or bool((event.get("metadata") or {}).get("operation_id"))
 
     async def subscribe_turn(
         self,
@@ -206,7 +277,9 @@ class TurnApplicationService:
             # running with a DONE in its journal is mid-teardown and its title
             # may not be written yet.
             turn = await store.get_turn(turn_id)
-            if not tail_possible or turn is None or str(turn.get("status") or "") != "running":
+            if not tail_possible or turn is None:
+                return
+            if str(turn.get("status") or "") != "running" and await self.coordinator.get_lease(turn_id) is None:
                 return
 
         first_done_at: float | None = time.monotonic() if done else None
@@ -423,75 +496,11 @@ class TurnApplicationService:
         return reclaimed
 
     async def _reap_unowned_live_turn(self, turn_id: str) -> bool:
-        """Fail a persisted live turn that has no live lease.
+        """Use the leader's fenced recovery, including persisted partials and accounting retry."""
+        from deeptutor.runtime.coordination.recovery import TurnRecoveryService
 
-        ``queued``, ``running`` and ``waiting_input`` are all rows
-        ``_begin_turn_sync`` counts as active, so any of them left behind by a
-        lost worker blocks the whole session, not just the card on screen.
-
-        Mirrors :class:`TurnRecoveryService`'s terminal write (CAS on status
-        with the fencing token, ``worker_lost`` failure code, error+done
-        events) so whatever raced us wins cleanly and subscribed clients
-        stop deterministically. Returns ``True`` when a zombie was reaped.
-        """
         store, _runtime = self._resolve()
-        try:
-            turn = await store.get_turn(turn_id)
-        except Exception:
-            return False
-        if turn is None or str(turn.get("status") or "") not in {
-            "queued",
-            "running",
-            "waiting_input",
-        }:
-            return False
-        error = "The worker executing this turn was lost; resend your answer as a new message"
-        metadata = {
-            "turn_terminal": True,
-            "status": "failed",
-            "error_code": "worker_lost",
-            "retryable": True,
-        }
-        reap_event: dict[str, Any] = {
-            "type": "error",
-            "source": "turn_recovery",
-            "stage": "recovery",
-            "content": error,
-            "metadata": metadata,
-            "session_id": turn.get("session_id", ""),
-        }
-        done_event: dict[str, Any] = {
-            "type": "done",
-            "source": "turn_recovery",
-            "stage": "recovery",
-            "content": "",
-            "metadata": {"status": "failed", "error_code": "worker_lost", "retryable": True},
-            "session_id": turn.get("session_id", ""),
-        }
-        try:
-            transitioned = await store.transition_turn(
-                turn_id,
-                "failed",
-                expected_status=str(turn["status"]),
-                fencing_token=int(turn.get("fencing_token") or 0),
-                error=error,
-                failure_code="worker_lost",
-                retryable=True,
-            )
-            if not transitioned:
-                # A recovery pass or a late executor write beat us to it.
-                return False
-            await store.append_events(
-                turn_id,
-                [reap_event, done_event],
-                fencing_token=int(turn.get("fencing_token") or 0),
-            )
-        except Exception:
-            return False
-        for event in (reap_event, done_event):
-            with contextlib.suppress(Exception):
-                await self.coordinator.publish_event(turn_id, event)
-        return True
+        return bool(await TurnRecoveryService(self.coordinator, store)._recover_turn(turn_id))
 
     async def submit_user_input(
         self,

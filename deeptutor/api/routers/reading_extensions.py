@@ -215,6 +215,16 @@ async def run_extension_action(
     declared_action = next((row for row in extension.manifest.actions if row.id == action), None)
     if declared_action is None:
         raise HTTPException(status_code=404, detail="Reading extension action not found.")
+    from deeptutor.reading.read_aloud import ReadAloudExtension
+    from deeptutor.services.plans.access import PlanAccessError, require_student_llm_path
+
+    # This exact bundled implementation only returns verified text. Unknown
+    # plugins have no trusted LLM declaration/meter in protocol v1.
+    if type(extension) is not ReadAloudExtension:
+        try:
+            require_student_llm_path("reading_extension")
+        except PlanAccessError as exc:
+            raise HTTPException(status_code=403, detail=exc.detail) from None
     store = ReadingStore()
     try:
         unit_text = store.unit_text(material_id, payload.locator)

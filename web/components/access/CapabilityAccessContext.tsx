@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import type { Capability } from "@/lib/capability-routes";
-import { apiFetch, apiUrl } from "@/lib/api";
+import { fetchAuthStatus } from "@/lib/auth";
 import { listLLMOptions } from "@/lib/llm-options";
 
 type CapabilityAccessValue = {
@@ -26,14 +26,12 @@ type CapabilityAccessValue = {
   refresh: () => Promise<void>;
 };
 
-// Default value keeps the hook safe outside a provider (e.g. shared components
-// rendered in the admin tree): everything reads as available, and the backend
-// remains the real enforcement boundary.
+// A missing provider must not imply model access.
 const DEFAULT_VALUE: CapabilityAccessValue = {
   loading: false,
-  isAdmin: true,
-  hasLlm: true,
-  has: () => true,
+  isAdmin: false,
+  hasLlm: false,
+  has: () => false,
   refresh: async () => {},
 };
 
@@ -49,30 +47,27 @@ export function CapabilityAccessProvider({
 }: {
   children: ReactNode;
 }) {
-  // Optimistic until the first probe resolves so we never flash a locked UI
-  // (admins and users-with-access stay unlocked; the backend enforces anyway).
-  const [isAdmin, setIsAdmin] = useState(true);
-  const [hasLlm, setHasLlm] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [hasLlm, setHasLlm] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
-      // The settings payload only exposes the catalog to admins, so its
-      // presence is our admin signal — admins are never gated.
-      const res = await apiFetch(apiUrl("/api/settings"));
-      if (!res.ok) return;
-      const payload = (await res.json()) as { catalog?: unknown };
-      if (payload.catalog) {
+      // Resolve role before requesting the safe account-specific catalog.
+      const auth = await fetchAuthStatus();
+      if (!auth) throw new Error("Account access unavailable");
+      if (!auth.enabled || auth.is_admin || auth.role === "admin") {
         setIsAdmin(true);
         setHasLlm(true);
         return;
       }
       setIsAdmin(false);
       // Non-admins: their grant-filtered LLM options decide access.
-      const { options } = await listLLMOptions();
+      const { options } = await listLLMOptions({ force: true });
       setHasLlm(options.length > 0);
     } catch {
-      // Keep last known state; the backend still enforces access on every call.
+      setIsAdmin(false);
+      setHasLlm(false);
     } finally {
       setLoading(false);
     }
@@ -101,7 +96,8 @@ export function CapabilityAccessProvider({
   const has = useCallback(
     (_capability: Capability): boolean => {
       // Only LLM is gated today. Admins and the pre-load window are never gated.
-      if (isAdmin || loading) return true;
+      if (loading) return false;
+      if (isAdmin) return true;
       return hasLlm;
     },
     [isAdmin, loading, hasLlm],

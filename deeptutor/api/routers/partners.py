@@ -449,17 +449,20 @@ def _validate_avatar_payload(value: str | None) -> str:
 
 def _validate_llm_selection_payload(
     value: dict[str, str] | None,
+    *, optional: bool = False,
 ) -> dict[str, str] | None:
     """Validate a partner model selection against the shared LLM catalog."""
-    from deeptutor.multi_user.model_access import apply_allowed_llm_selection
-    from deeptutor.services.config import get_model_catalog_service
+    from deeptutor.multi_user.model_access import admin_catalog, apply_allowed_llm_selection
     from deeptutor.services.model_selection import apply_llm_selection_to_catalog
     from deeptutor.services.partners.model_runtime import normalize_partner_llm_selection
 
     try:
+        if value is None and optional:
+            return None
         selection = normalize_partner_llm_selection(value)
         if selection:
-            apply_llm_selection_to_catalog(get_model_catalog_service().load(), selection)
+            apply_allowed_llm_selection(selection)
+            apply_llm_selection_to_catalog(admin_catalog(), selection)
         # A partner must not reach a model its creator cannot: the runtime
         # executes in the partner's synthetic scope, where the owner's grants
         # are no longer visible, so the check has to land here.
@@ -765,7 +768,7 @@ async def _create_partner(payload: CreatePartnerRequest) -> dict[str, Any]:
     if payload.channels is not None:
         _validate_channels_payload(payload.channels)
     llm_selection = _validate_llm_selection_payload(payload.llm_selection)
-    backup_llm_selection = _validate_llm_selection_payload(payload.backup_llm_selection)
+    backup_llm_selection = _validate_llm_selection_payload(payload.backup_llm_selection, optional=True)
     soul_content, soul_origin = _resolve_soul_content(payload.soul)
 
     workspace_id = _validate_workspace(payload.workspace_id, get_current_user().id)
@@ -994,6 +997,10 @@ def _validate_workspace(workspace_id: str, owner_id: str) -> str:
 
 
 def _apply_update(cfg: PartnerConfig, payload: UpdatePartnerRequest) -> None:
+    selection = (_validate_llm_selection_payload(payload.llm_selection)
+                 if "llm_selection" in payload.model_fields_set else cfg.llm_selection)
+    backup = (_validate_llm_selection_payload(payload.backup_llm_selection, optional=True)
+              if "backup_llm_selection" in payload.model_fields_set else cfg.backup_llm_selection)
     if "workspace_id" in payload.model_fields_set:
         cfg.workspace_id = _validate_workspace(payload.workspace_id or "", cfg.owner_id)
     if payload.name is not None:
@@ -1011,10 +1018,10 @@ def _apply_update(cfg: PartnerConfig, payload: UpdatePartnerRequest) -> None:
     if payload.avatar is not None:
         cfg.avatar = _validate_avatar_payload(payload.avatar)
     if "llm_selection" in payload.model_fields_set:
-        cfg.llm_selection = _validate_llm_selection_payload(payload.llm_selection)
+        cfg.llm_selection = selection
         cfg.model = None  # selection supersedes any legacy model string
     if "backup_llm_selection" in payload.model_fields_set:
-        cfg.backup_llm_selection = _validate_llm_selection_payload(payload.backup_llm_selection)
+        cfg.backup_llm_selection = backup
     if "enabled_tools" in payload.model_fields_set:
         cfg.enabled_tools = payload.enabled_tools
     if "builtin_tools" in payload.model_fields_set:
@@ -1869,10 +1876,16 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
-                if not await _safe_send({"type": "error", "content": "Invalid JSON"}):
+                if not await _safe_send({"type": "error", "content": "Invalid JSON", "code": "invalid_json"}):
                     break
                 continue
 
+            if not isinstance(data, dict):
+                if not await _safe_send({"type": "error", "content": "Invalid message", "code": "invalid_message"}):
+                    break
+                continue
+            operation_id = str(data.get("operation_id") or data.get("client_submission_id") or "").strip()
+            operation_fields = {"operation_id": operation_id} if operation_id else {}
             action = data.get("action")
             if action == "stop":
                 mgr.stop_web_turn(partner_id, _resolve_key(data))
@@ -1889,9 +1902,11 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                 # streaming answer the user was watching survives the reload.
                 turn = mgr.subscribe_web_turn(partner_id, _resolve_key(data))
                 if turn is not None:
-                    await _safe_send({"type": "resuming"})
+                    resumed_fields = ({"operation_id": turn.billing_identity.operation_id}
+                                      if turn.billing_identity is not None else {})
+                    await _safe_send({"type": "resuming", **resumed_fields})
                     if turn.user_content:
-                        await _safe_send({"type": "user_echo", "content": turn.user_content})
+                        await _safe_send({"type": "user_echo", "content": turn.user_content, **resumed_fields})
                     _start_drain(turn.subscribe())
                 else:
                     key = _resolve_key(data)
@@ -1909,16 +1924,25 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                     if isinstance(item, dict)
                 ]
             except ValidationError:
-                if not await _safe_send({"type": "error", "content": "Invalid attachments"}):
+                if not await _safe_send({"type": "error", "content": "Invalid attachments",
+                                         "code": "invalid_attachments", **operation_fields}):
                     break
                 continue
 
             if not content and not attachments:
                 continue
+            actor = get_current_user_or_none()
+            if actor is None or len(operation_id) > 128 or (not operation_id and not actor.is_admin):
+                if not await _safe_send({"type": "error", "code": "operation_id_required",
+                    "content": "A stable operation_id is required for this action",
+                    **({"operation_id": operation_id} if operation_id else {})}):
+                    break
+                continue
             try:
                 media_paths = _materialize_partner_attachments(partner_id, attachments)
             except HTTPException as exc:
-                if not await _safe_send({"type": "error", "content": str(exc.detail)}):
+                if not await _safe_send({"type": "error", "content": str(exc.detail),
+                                         "code": "invalid_attachments", **operation_fields}):
                     break
                 continue
             if not content and media_paths:
@@ -1934,7 +1958,14 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                     account_id=get_current_user_or_none().id
                     if get_current_user_or_none()
                     else None,
+                    operation_id=operation_id or None,
                 )
+            except PermissionError as exc:
+                if not await _safe_send({"type": "error", "content": str(exc),
+                                         "code": getattr(exc, "code", "operation_forbidden"),
+                                         **({"operation_id": operation_id} if operation_id else {})}):
+                    break
+                continue
             except PartnerStaleSessionError as exc:
                 if not await _safe_send(
                     {
@@ -1950,17 +1981,22 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                     break
                 continue
             except ValueError as exc:
-                if not await _safe_send({"type": "error", "content": str(exc)}):
+                if not await _safe_send({"type": "error", "content": str(exc),
+                                         "code": "invalid_message", **operation_fields}):
                     break
                 continue
             except RuntimeError as exc:
-                if not await _safe_send({"type": "error", "content": str(exc)}):
+                if not await _safe_send({"type": "error", "content": str(exc),
+                                         "code": "partner_unavailable", **operation_fields}):
                     break
                 continue
             # Admission is distinct from execution: a later error can happen
             # after the question was persisted, so clients must not restore it
             # as a rejected draft and accidentally submit it twice.
-            if not await _safe_send({"type": "accepted", "session_key": session_key}):
+            accepted = {"type": "accepted", "session_key": session_key}
+            if turn.billing_identity is not None:
+                accepted["operation_id"] = turn.billing_identity.operation_id
+            if not await _safe_send(accepted):
                 break
             _start_drain(turn.subscribe())
 

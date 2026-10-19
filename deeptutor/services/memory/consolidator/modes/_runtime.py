@@ -161,6 +161,16 @@ async def call_llm(
             )
         return response
     except Exception as exc:  # noqa: BLE001
+        from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
+
+        billing = current_billing_identity()
+        if isinstance(exc, PlanAccessError) or (billing is not None and not billing.is_admin):
+            if on_event is not None:
+                await on_event({"stage": "llm_io_end", "turn": turn, "chunk_index": chunk_index,
+                                "label": label, "model": model_label,
+                                "response": clean_thinking_tags("".join(response_parts) or getattr(exc, "partial_text", "")),
+                                "error": str(exc), "unfinished": True})
+            raise
         # Some providers still do not implement streaming. Fall back to the
         # non-streaming path so memory jobs remain usable.
         logger.warning("consolidator streaming LLM call failed; falling back: %s", exc)
@@ -204,11 +214,13 @@ async def call_llm(
                         "turn": turn,
                         "chunk_index": chunk_index,
                         "label": label,
-                        "response": "",
+                        "response": clean_thinking_tags(getattr(fallback_exc, "partial_text", "")),
                         "error": str(fallback_exc),
                         "model": model_label,
                     }
                 )
+            if isinstance(fallback_exc, PlanAccessError):
+                raise
             return ""
 
 

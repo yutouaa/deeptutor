@@ -17,6 +17,8 @@ import type {
   LearningPolicy,
   MultiUserResources,
 } from "../types";
+import { fetchAdminPlans } from "@/features/plans/api";
+import type { PlanSnapshot } from "@/features/plans/types";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -50,14 +52,6 @@ function conservativeLearningPolicy(): LearningPolicy {
       extensions: [],
     },
   };
-}
-
-function hasModel(grant: GrantPayload, profileId: string, modelId?: string) {
-  return grant.models.llm.some((item) => {
-    if (item.profile_id !== profileId) return false;
-    if (!modelId) return true;
-    return Array.isArray(item.model_ids) && item.model_ids.includes(modelId);
-  });
 }
 
 function grantFingerprint(grant: GrantPayload): string {
@@ -174,14 +168,16 @@ export function GrantEditor({
   const [savedFingerprint, setSavedFingerprint] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [message, setMessage] = useState("");
+  const [plan, setPlan] = useState<PlanSnapshot | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchAdminResources(), fetchUserGrant(userId)])
-      .then(([nextResources, nextGrant]) => {
+    Promise.all([fetchAdminResources(), fetchUserGrant(userId), fetchAdminPlans()])
+      .then(([nextResources, nextGrant, plans]) => {
         if (cancelled) return;
         setResources(nextResources);
         setGrant(nextGrant);
+        setPlan(plans.accounts.find(account => account.account_id === userId)?.snapshot ?? null);
         setSavedFingerprint(grantFingerprint(nextGrant));
       })
       .catch((error) => {
@@ -230,43 +226,11 @@ export function GrantEditor({
     [grant.partners],
   );
 
-  const selectedModelCount = useMemo(
-    () =>
-      grant.models.llm.reduce((total, item) => {
-        if (Array.isArray(item.model_ids)) return total + item.model_ids.length;
-        return total + 1;
-      }, 0),
-    [grant.models.llm],
-  );
+  const effectiveModels = plan?.status === "active" ? plan.plan?.models ?? [] : [];
+  const selectedModelCount = effectiveModels.length;
 
   const saving = saveState === "saving";
   const controlsDisabled = loading || saving;
-
-  function toggleModel(profileId: string, modelId: string) {
-    setGrant((current) => {
-      const next = structuredClone(current) as GrantPayload;
-      const items = next.models.llm;
-      const existing = items.find((item) => item.profile_id === profileId);
-      if (!existing) {
-        items.push({
-          profile_id: profileId,
-          model_ids: [modelId],
-          source: "admin",
-        });
-        return next;
-      }
-      const modelIds = new Set(
-        Array.isArray(existing.model_ids) ? existing.model_ids : [],
-      );
-      if (modelIds.has(modelId)) modelIds.delete(modelId);
-      else modelIds.add(modelId);
-      existing.model_ids = Array.from(modelIds);
-      next.models.llm = items.filter((item) =>
-        Array.isArray(item.model_ids) ? item.model_ids.length > 0 : true,
-      );
-      return next;
-    });
-  }
 
   function toggleKb(resourceId: string, name: string) {
     setGrant((current) => {
@@ -621,37 +585,17 @@ export function GrantEditor({
             </section>
             <section className="min-w-0">
               <SectionTitle>{t("Models")}</SectionTitle>
+              <p className="mb-2 text-xs text-muted-foreground">{t("Effective models are derived from the active plan. Historical grants are retained and cannot change access.")}</p>
+              <p className="mb-2 text-xs">{plan?.status === "active" ? plan.plan?.models.map(model => model.model_id).join(" · ") : t("No active plan")}</p>
               <div className="space-y-1.5 text-xs">
-                {(resources?.models.llm || []).map((profile) => (
-                  <div
-                    key={profile.profile_id}
-                    className="rounded-lg border border-[var(--border)]/60 p-2"
-                  >
-                    <div className="mb-1 truncate text-[var(--muted-foreground)]">
-                      {profile.name}
-                    </div>
-                    {(profile.models || []).map((model) => (
-                      <label
-                        key={model.model_id}
-                        className="flex cursor-pointer items-center gap-2 py-1 text-[var(--foreground)]"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={hasModel(
-                            grant,
-                            profile.profile_id,
-                            model.model_id,
-                          )}
-                          disabled={controlsDisabled}
-                          onChange={() =>
-                            toggleModel(profile.profile_id, model.model_id)
-                          }
-                        />
-                        <span className="truncate">{model.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                ))}
+                {effectiveModels.map(model => {
+                  const profile = resources?.models.llm.find(item => item.profile_id === model.profile_id);
+                  const label = profile?.models?.find(item => item.model_id === model.model_id)?.name ?? model.model_id;
+                  return <label key={model.profile_id + ":" + model.model_id} className="flex items-center gap-2 rounded-lg border border-border p-2"><input type="checkbox" checked readOnly disabled /><span>{label} · {profile?.name ?? model.profile_id}</span></label>;
+                })}
+                <details className="rounded-lg border border-border p-2"><summary>{t("Historical model grants (inactive)")}</summary>
+                  {grant.models.llm.map((profile, index) => <p key={String(profile.profile_id ?? index)} className="mt-2 break-all">{String(profile.profile_id ?? "—")}: {Array.isArray(profile.model_ids) ? profile.model_ids.map(String).join(" · ") : "—"}</p>)}
+                </details>
               </div>
             </section>
             <section className="min-w-0">

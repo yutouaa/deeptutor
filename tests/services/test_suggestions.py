@@ -42,6 +42,7 @@ def isolated_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(suggestions, "_render_l3", lambda cap: "")
     suggestions._inflight.clear()
     suggestions._last_probe.clear()
+    suggestions._failures.clear()
     yield tmp_path
     suggestions._inflight.clear()
     suggestions._last_probe.clear()
@@ -630,11 +631,33 @@ async def test_a_failed_generation_is_not_cached_over_the_material(
 
     assert not (isolated_scope / "suggestions" / "starters.json").exists()
 
-    # And the retry lands, rather than being skipped as "nothing due".
+    # A page load cannot retry a failed economic operation; a new explicit one can.
     calls = _stub_llm(monkeypatch, _THREE)
     await suggestions._regenerate_if_due()
+    assert calls == []
+    await suggestions.refresh_suggestions("explicit-retry")
     assert len(calls) == 1
     assert len((await suggestions.get_suggestions())["suggestions"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_manual_refresh_replays_original_receipt_and_unknown_never_resends(monkeypatch):
+    from deeptutor.services.plans.access import PlanAccessError, capture_billing_identity
+    from deeptutor.services.plans.store import get_plan_store
+    from deeptutor.services.workspace.context import current_workspace_id
+
+    _stub_material(monkeypatch, [_hit("chat", "Chain rule")])
+    calls = _stub_llm(monkeypatch, _THREE)
+    value = await suggestions.refresh_suggestions("manual-one")
+    replay = await suggestions.refresh_suggestions("manual-one")
+    assert value == replay and len(calls) == 1
+    ledger = get_plan_store()
+    identity = capture_billing_identity("manual-unknown", "suggestions_refresh")
+    ledger.begin_execution(identity, {"action": "suggestions_refresh", "workspace_id": current_workspace_id()})
+    with pytest.raises(PlanAccessError) as unknown:
+        await suggestions.refresh_suggestions("manual-unknown")
+    assert unknown.value.code == "operation_unknown" and len(calls) == 1
+    assert ledger.operation("manual-one", identity.account_id, is_admin=True)["result"] == value.to_dict()
 
 
 @pytest.mark.asyncio

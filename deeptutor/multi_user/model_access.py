@@ -1,16 +1,4 @@
-"""Server-side model grant resolution and redacted model views.
-
-Grants carry LLM assignments only (grant v2): embedding and search always
-resolve from the deployment's active profiles, so per-user grants for them
-were never enforced and are not stored.
-
-Two sources reach an ordinary user, and :func:`redacted_model_access` is the
-one place both are resolved: ``admin`` models assigned through a grant, and
-the ``personal`` owner-bound profiles the user signed in for themselves (see
-:mod:`deeptutor.multi_user.personal_models`). Everything downstream — the
-option list, the capability gate, and selection validation — reads that one
-function, so the three can never disagree about what a user may use.
-"""
+"""Frozen plan model access; legacy grants and personal OAuth remain stored."""
 
 from __future__ import annotations
 
@@ -21,7 +9,6 @@ from deeptutor.services.config.provider_links import resolve_profile_provider
 from deeptutor.services.model_selection import list_llm_options
 
 from .context import get_current_user
-from .grants import load_grant
 from .paths import get_admin_path_service
 
 
@@ -70,67 +57,35 @@ def is_owner_bound(profile: dict[str, Any]) -> bool:
 
 
 def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str, Any]]]:
-    user = get_current_user()
-    if user_id is None:
-        user_id = user.id
-    grant = load_grant(user_id)
-    catalog = admin_catalog()
-    result: dict[str, list[dict[str, Any]]] = {"llm": []}
-    for item in grant.get("models", {}).get("llm", []) or []:
-        profile_id = str(item.get("profile_id") or item.get("id") or "")
-        profile = _profile_by_id(catalog, "llm", profile_id)
-        if profile is not None and is_owner_bound(profile):
-            # A grant may predate the profile becoming owner-bound. Drop it here,
-            # the one place every caller resolves grants through, so the option
-            # list, the capability gate, and selection validation all agree.
-            continue
-        if not profile:
-            result["llm"].append(
-                {
-                    "profile_id": profile_id,
-                    "name": item.get("name") or profile_id or "Unavailable profile",
-                    "source": "admin",
-                    "available": False,
-                }
-            )
-            continue
-        for model_id in item.get("model_ids") or []:
-            model = _model_by_id(profile, str(model_id))
-            try:
-                effective = resolve_profile_provider(catalog, "llm", profile, model)
-            except ValueError:
-                continue
-            if is_owner_bound(effective):
-                continue
-            result["llm"].append(
-                {
-                    "profile_id": profile_id,
-                    "model_id": str(model_id),
-                    "name": (model or {}).get("name") or str(model_id),
-                    "model": (model or {}).get("model") or "",
-                    "provider": effective.get("binding") or "",
-                    "profile_name": effective.get("name") or profile_id,
-                    "reasoning_effort": (model or {}).get("reasoning_effort"),
-                    "supported_reasoning_efforts": (model or {}).get(
-                        "codex_supported_reasoning_levels"
-                    ),
-                    **{
-                        f"declared_{key}": value
-                        for key, value in ((model or {}).get("capabilities") or {}).items()
-                        if key in {"reasoning", "vision"} and type(value) is bool
-                    },
-                    "source": "admin",
-                    "available": model is not None,
-                }
-            )
-    if user_id == user.id:
-        # Only ever the caller's OWN personal models. An administrator
-        # inspecting somebody's grants asks for that user's id, and their
-        # personal sign-in is not the administrator's business — nor is it in
-        # the grant editor's gift to assign.
-        from .personal_models import personal_llm_rows
+    from deeptutor.services.llm.metrics import validate_plan_meter
+    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError
+    from deeptutor.services.plans.store import get_plan_store
 
-        result["llm"].extend(personal_llm_rows())
+    user = get_current_user()
+    billing = current_billing_identity()
+    account_id = user_id or (billing.account_id if billing else user.id)
+    store = get_plan_store()
+    snapshot = store.snapshot(account_id)
+    result: dict[str, list[dict[str, Any]]] = {"llm": []}
+    if snapshot["status"] != "active":
+        return result
+    catalog = admin_catalog()
+    for item in snapshot["plan"]["models"]:
+        profile_id, model_id = item["profile_id"], item["model_id"]
+        profile = _profile_by_id(catalog, "llm", profile_id)
+        model = _model_by_id(profile, model_id) if profile else None
+        try:
+            rate = store.model_rate(account_id, profile_id, model_id)
+            validate_plan_meter(profile_id, model_id, rate["meter_id"])
+            effective = resolve_profile_provider(catalog, "llm", profile, model)
+        except (PlanAccessError, ValueError):
+            continue
+        if not profile or not model or is_owner_bound(effective):
+            continue
+        result["llm"].append({"profile_id": profile_id, "model_id": model_id,
+            "label": item["label"], "name": item["label"], "model": model_id,
+            "provider": "", "profile_name": profile_id, "rates_units": item["rates_units"],
+            "source": "plan", "available": True})
     return result
 
 
@@ -185,10 +140,13 @@ def has_capability_access(capability: str, user_id: str | None = None) -> bool:
     frontend, so the server-side gate and the UI lock always agree.
     """
     user = get_current_user()
-    if user.is_admin:
+    from deeptutor.services.plans.access import current_billing_identity
+
+    billing = current_billing_identity()
+    if billing.is_admin if billing else user.is_admin:
         return True
     if user_id is None:
-        user_id = user.id
+        user_id = billing.account_id if billing else user.id
     items = redacted_model_access(user_id).get(capability, []) or []
     return any(item.get("available") for item in items)
 
@@ -196,11 +154,16 @@ def has_capability_access(capability: str, user_id: str | None = None) -> bool:
 def apply_allowed_llm_selection(selection: dict[str, Any] | None) -> dict[str, Any] | None:
     """Allow only admin-granted LLM profile/model selections for ordinary users."""
     user = get_current_user()
-    if user.is_admin or not selection:
+    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError
+
+    billing = current_billing_identity()
+    if billing.is_admin if billing else user.is_admin:
         return selection
+    if not selection:
+        raise PlanAccessError("model_selection_missing", "Select a model included in the active plan")
     profile_id = str(selection.get("profile_id") or "")
     model_id = str(selection.get("model_id") or "")
-    for item in redacted_model_access(user.id).get("llm", []):
-        if item.get("profile_id") == profile_id and item.get("model_id") == model_id:
+    for item in redacted_model_access(billing.account_id if billing else user.id).get("llm", []):
+        if item.get("available") and item.get("profile_id") == profile_id and item.get("model_id") == model_id:
             return selection
-    raise PermissionError("This model is not assigned to your account.")
+    raise PlanAccessError("model_forbidden", "This model is not available in the active plan.")

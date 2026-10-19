@@ -39,6 +39,8 @@ class LLMConfigUpdate(TypedDict, total=False):
     """Fields allowed when cloning an LLMConfig instance."""
 
     model: str
+    profile_id: str
+    model_id: str
     api_key: str | list[str]
     base_url: str | None
     effective_url: str | None
@@ -129,6 +131,8 @@ class LLMConfig:
     max_concurrency: int = 20
     requests_per_minute: int = 600
     traffic_controller: TrafficController | None = None
+    profile_id: str = ""
+    model_id: str = ""
 
     def __post_init__(self) -> None:
         if self.effective_url is None:
@@ -218,6 +222,8 @@ def _get_llm_config_from_resolver() -> LLMConfig:
     return LLMConfig(
         model=resolved.model,
         api_key=resolved.api_key,
+        profile_id=resolved.profile_id,
+        model_id=resolved.model_id,
         base_url=resolved.base_url,
         effective_url=resolved.effective_url,
         binding=resolved.binding,

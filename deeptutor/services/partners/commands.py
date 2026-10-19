@@ -7,7 +7,7 @@ import shlex
 from typing import Any, Callable
 
 from deeptutor.agents._shared.tool_composition import default_optional_tools
-from deeptutor.multi_user.model_access import allowed_llm_options, apply_allowed_llm_selection
+from deeptutor.multi_user.model_access import admin_catalog, allowed_llm_options, apply_allowed_llm_selection
 from deeptutor.multi_user.partner_access import can_manage_partner
 from deeptutor.multi_user.paths import user_context
 from deeptutor.partners.bus.events import InboundMessage
@@ -122,6 +122,8 @@ class PartnerCommandHandler:
         if command == "/history":
             return self._history(msg, args)
         if command == "/tool":
+            if args and (msg.actor is None or not can_manage_partner(self.partner_id, msg.actor)):
+                return PartnerCommandResult("You cannot manage this partner's tools.")
             return self._tool(args)
         if command == "/link":
             return self._link(msg, args)
@@ -249,7 +251,7 @@ class PartnerCommandHandler:
             return PartnerCommandResult("You cannot manage this partner's models.")
 
         try:
-            catalog = get_model_catalog_service().load()
+            catalog = admin_catalog() if msg.actor is not None and not msg.actor.is_admin else get_model_catalog_service().load()
             all_options = list_llm_options(catalog)
             options = all_options["options"]
             if msg.actor is not None and not msg.actor.is_admin:

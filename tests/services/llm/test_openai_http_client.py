@@ -37,6 +37,10 @@ def _capture_async_openai(monkeypatch: pytest.MonkeyPatch, module: Any) -> list[
     class AsyncOpenAIStub:
         def __init__(self, **kwargs: Any) -> None:
             captured.append(kwargs)
+            self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
+
+        async def create(self, **_kwargs: Any) -> Any:
+            raise AssertionError("Construction fixture must not send a request")
 
     monkeypatch.setattr(module, "AsyncOpenAI", AsyncOpenAIStub)
     return captured

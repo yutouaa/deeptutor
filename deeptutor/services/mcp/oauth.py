@@ -40,6 +40,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import time
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - import-time typing only
@@ -310,6 +311,8 @@ class _PendingFlow:
     server: str
     #: Resolved by the callback route with ``(code, state)``.
     result: "asyncio.Future[tuple[str, str | None]]"
+    actor_id: str = ""
+    deadline: float = 0.0
     #: Set once the SDK hands us the URL to send the person to.
     authorize_url: str = ""
     task: "asyncio.Task[None] | None" = None
@@ -345,10 +348,25 @@ async def begin_authorization(
     """
     import asyncio
 
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.multi_user.paths import current_owner_id
+    from deeptutor.services.partners.scope import is_partner_user_id
+    from deeptutor.services.plans.access import current_billing_identity
+
+    actor = get_current_user_or_none()
+    billing = current_billing_identity()
+    if (actor is None or not actor.is_admin or is_partner_user_id(actor.id)
+        or owner_id != current_owner_id()
+        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))):
+        raise PermissionError("MCP OAuth configuration is managed by an administrator.")
+
     forget(owner_id, server_name)
     loop = asyncio.get_running_loop()
     url_ready: asyncio.Future[str] = loop.create_future()
-    flow = _PendingFlow(owner_id=owner_id, server=server_name, result=loop.create_future())
+    flow = _PendingFlow(
+        owner_id=owner_id, server=server_name, result=loop.create_future(),
+        actor_id=actor.id, deadline=time.monotonic() + FLOW_TIMEOUT_S,
+    )
 
     async def _redirect(authorize_url: str) -> None:
         flow.authorize_url = authorize_url
@@ -366,7 +384,7 @@ async def begin_authorization(
             url_ready.set_result(authorize_url)
 
     async def _callback() -> tuple[str, str | None]:
-        return await flow.result
+        return await asyncio.wait_for(flow.result, max(0.0, flow.deadline - time.monotonic()))
 
     async def _drive() -> None:
         # Touching the server is what makes the SDK notice it has no token and
@@ -408,7 +426,13 @@ def complete_authorization(state: str, code: str) -> bool:
     callback, which must not be able to complete anything.
     """
     flow = _PENDING.pop(state, None)
-    if flow is None or flow.result.done():
+    from deeptutor.services.mcp.manager import _admin_owner
+
+    if (
+        flow is None or flow.result.done() or not code
+        or not _admin_owner(flow.actor_id) or not _admin_owner(flow.owner_id)
+        or time.monotonic() >= flow.deadline
+    ):
         return False
     flow.result.set_result((code, state))
     return True

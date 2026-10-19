@@ -30,6 +30,7 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -834,6 +835,8 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
     from deeptutor.services.rag.embedding_binding import EMBEDDING_PROVIDERS, default_selection
 
     value = value if isinstance(value, str) else ""
+    if value and not get_current_user().is_admin:
+        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
     if provider not in EMBEDDING_PROVIDERS:
         if value:
             raise HTTPException(
@@ -1381,7 +1384,7 @@ async def run_upload_processing_task(
             task_stream_manager.emit_failed(task_id, error_msg, **failure_metadata)
 
 
-@router.get("/knowledge-bases/health")
+@router.get("/knowledge-bases/health", dependencies=[Depends(require_admin)])
 async def health_check():
     """Count registered KBs without constructing/probing the catalog (#1711)."""
     return await asyncio.to_thread(_knowledge_health)
@@ -1410,7 +1413,7 @@ def _knowledge_health():
         return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
 
 
-@router.get("/knowledge-bases/rag-providers")
+@router.get("/knowledge-bases/rag-providers", dependencies=[Depends(require_admin)])
 async def get_rag_providers():
     """Get list of available RAG providers (with the active per-engine mode)."""
     try:
@@ -1440,7 +1443,7 @@ class ProviderModeUpdate(BaseModel):
     mode: str
 
 
-@router.put("/knowledge-bases/rag-providers/{provider}/mode")
+@router.put("/knowledge-bases/rag-providers/{provider}/mode", dependencies=[Depends(require_admin)])
 async def set_rag_provider_mode(provider: str, payload: ProviderModeUpdate):
     """Persist the default retrieval mode for a mode-aware engine.
 
@@ -1483,7 +1486,7 @@ def _pageindex_config_payload() -> dict:
     }
 
 
-@router.get("/knowledge-bases/rag-pipelines/pageindex/config")
+@router.get("/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)])
 async def get_pageindex_pipeline_config():
     """Read the PageIndex credential state (key redacted to a boolean)."""
     try:
@@ -1493,7 +1496,7 @@ async def get_pageindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/pageindex/config")
+@router.put("/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)])
 async def update_pageindex_pipeline_config(payload: PageIndexConfigUpdate):
     """Persist the deployment-level PageIndex Cloud credential."""
     try:
@@ -1536,7 +1539,7 @@ def _ima_config_payload() -> dict:
     }
 
 
-@router.get("/knowledge-bases/rag-pipelines/ima/config")
+@router.get("/knowledge-bases/rag-pipelines/ima/config", dependencies=[Depends(require_admin)])
 async def get_ima_pipeline_config():
     """Read the account-level IMA credentials (key redacted to a boolean)."""
     try:
@@ -1546,7 +1549,7 @@ async def get_ima_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/ima/config")
+@router.put("/knowledge-bases/rag-pipelines/ima/config", dependencies=[Depends(require_admin)])
 async def update_ima_pipeline_config(payload: ImaConfigUpdate):
     """Persist the account-level IMA Client ID / API key."""
     try:
@@ -1590,7 +1593,7 @@ class LlamaIndexConfigUpdate(BaseModel):
     image_description_timeout_seconds: int | None = None
 
 
-@router.get("/knowledge-bases/rag-pipelines/llamaindex/config")
+@router.get("/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)])
 async def get_llamaindex_pipeline_config():
     """Read the LlamaIndex engine's retrieval + chunking knobs.
 
@@ -1616,7 +1619,7 @@ async def get_llamaindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/llamaindex/config")
+@router.put("/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)])
 async def update_llamaindex_pipeline_config(payload: LlamaIndexConfigUpdate):
     """Persist the LlamaIndex engine knobs.
 
@@ -1644,7 +1647,7 @@ class GraphRagConfigUpdate(BaseModel):
     dynamic_community_selection: bool | None = None
 
 
-@router.get("/knowledge-bases/rag-pipelines/graphrag/config")
+@router.get("/knowledge-bases/rag-pipelines/graphrag/config", dependencies=[Depends(require_admin)])
 async def get_graphrag_pipeline_config():
     """Read GraphRAG's query knobs (response style, community granularity)."""
     try:
@@ -1656,7 +1659,7 @@ async def get_graphrag_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/graphrag/config")
+@router.put("/knowledge-bases/rag-pipelines/graphrag/config", dependencies=[Depends(require_admin)])
 async def update_graphrag_pipeline_config(payload: GraphRagConfigUpdate):
     """Persist GraphRAG's query knobs. Takes effect on the next query."""
     try:
@@ -1707,7 +1710,7 @@ def _validate_lightrag_llm_selection(profile_id: str, model_id: str) -> None:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
-@router.get("/knowledge-bases/rag-pipelines/lightrag/config")
+@router.get("/knowledge-bases/rag-pipelines/lightrag/config", dependencies=[Depends(require_admin)])
 async def get_lightrag_pipeline_config():
     """Read LightRAG's query knobs plus its indexing concurrency/extraction knobs."""
     try:
@@ -1719,7 +1722,7 @@ async def get_lightrag_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/knowledge-bases/rag-pipelines/lightrag/model-options", response_model=None)
+@router.get("/knowledge-bases/rag-pipelines/lightrag/model-options", response_model=None, dependencies=[Depends(require_admin)])
 async def get_lightrag_model_options() -> dict[str, Any]:
     """Return accessible catalog models with supported role capabilities."""
     from deeptutor.services.rag.pipelines.lightrag.roles import model_options
@@ -1792,7 +1795,7 @@ def _lightrag_server_config_payload() -> dict:
     }
 
 
-@router.get("/knowledge-bases/rag-pipelines/lightrag-server/config")
+@router.get("/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)])
 async def get_lightrag_server_pipeline_config():
     """Read reusable server defaults with the API key redacted."""
     try:
@@ -1802,7 +1805,7 @@ async def get_lightrag_server_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/lightrag-server/config")
+@router.put("/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)])
 async def update_lightrag_server_pipeline_config(payload: LightRagServerConfigUpdate):
     """Persist reusable defaults without changing existing KB bindings."""
     try:
@@ -1824,7 +1827,7 @@ async def update_lightrag_server_pipeline_config(payload: LightRagServerConfigUp
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/knowledge-bases/rag-pipelines/{provider}/preflight")
+@router.get("/knowledge-bases/rag-pipelines/{provider}/preflight", dependencies=[Depends(require_admin)])
 async def get_rag_pipeline_preflight(provider: str):
     """Check whether ``provider`` can run in the current environment.
 
@@ -1887,7 +1890,7 @@ def _model_options_payload(kinds: list[str]) -> dict:
     return out
 
 
-@router.get("/knowledge-bases/rag-pipelines/model-options")
+@router.get("/knowledge-bases/rag-pipelines/model-options", dependencies=[Depends(require_admin)])
 async def get_rag_model_options(kinds: str = "llm,embedding"):
     """List configured models (secret-free) for the requested model kinds."""
     try:
@@ -1900,7 +1903,7 @@ async def get_rag_model_options(kinds: str = "llm,embedding"):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/knowledge-bases/embedding-usage")
+@router.get("/knowledge-bases/embedding-usage", dependencies=[Depends(require_admin)])
 async def get_embedding_usage():
     """References in this account's workspaces; no provider secrets or other users' KBs."""
     from deeptutor.multi_user.paths import get_account_path_service
@@ -1961,7 +1964,7 @@ async def _probe_graphrag_model_compatibility(profile_id: str, model_id: str) ->
     return await probe_configured_completion_model(profile_id, model_id)
 
 
-@router.post("/knowledge-bases/rag-pipelines/graphrag/model-compatibility")
+@router.post("/knowledge-bases/rag-pipelines/graphrag/model-compatibility", dependencies=[Depends(require_admin)])
 async def test_graphrag_model_compatibility(payload: GraphRagModelCompatibilityRequest):
     """Test GraphRAG structured output without changing the active chat model."""
     try:
@@ -1984,7 +1987,7 @@ class ActiveModelUpdate(BaseModel):
     model_id: str
 
 
-@router.put("/knowledge-bases/rag-pipelines/active-model")
+@router.put("/knowledge-bases/rag-pipelines/active-model", dependencies=[Depends(require_admin)])
 async def set_rag_active_model(payload: ActiveModelUpdate):
     """Set the active model for an engine's required kind, applied immediately.
 
@@ -2045,6 +2048,30 @@ async def get_supported_file_types():
     )
 
 
+def _public_kb_config(config: dict) -> dict:
+    if get_current_user().is_admin:
+        return config
+    return {key: value for key, value in config.items() if key in {
+        "status", "needs_reindex", "description", "display_name",
+    }}
+
+
+def _student_kb_payload(value):
+    """Remove service credentials, bindings and raw provider errors from metadata."""
+    if get_current_user().is_admin:
+        return value
+    if isinstance(value, dict):
+        hidden = {"base_url", "api_base", "server_url", "headers", "env", "token",
+                  "password", "secret", "api_key", "embedding_selection", "embedding_config",
+                  "indexing_llm", "indexing_policy", "role_models", "llm_profile_id", "llm_model_id",
+                  "last_error", "error", "traceback"}
+        return {key: _student_kb_payload(child) for key, child in value.items()
+                if str(key).lower() not in hidden and not str(key).lower().endswith(("_key", "_token", "_secret", "_password"))}
+    if isinstance(value, list):
+        return [_student_kb_payload(child) for child in value]
+    return value
+
+
 @router.get("/knowledge-bases/configs")
 async def get_all_kb_configs():
     """Get all knowledge base configurations from centralized config file."""
@@ -2052,7 +2079,16 @@ async def get_all_kb_configs():
         from deeptutor.services.config import get_kb_config_service
 
         service = get_kb_config_service()
-        return service.get_all_configs()
+        payload = service.get_all_configs()
+        if get_current_user().is_admin:
+            return payload
+        return {
+            "defaults": {"default_kb": payload.get("defaults", {}).get("default_kb")},
+            "knowledge_bases": {
+                name: _public_kb_config(config)
+                for name, config in payload.get("knowledge_bases", {}).items()
+            },
+        }
     except Exception as e:
         logger.error(f"Error getting KB configs: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2066,7 +2102,7 @@ async def get_kb_config(kb_name: str):
 
         service = get_kb_config_service()
         config = service.get_kb_config(kb_name)
-        return {"kb_name": kb_name, "config": config}
+        return {"kb_name": kb_name, "config": _public_kb_config(config)}
     except Exception as e:
         logger.error(f"Error getting config for KB '{kb_name}': {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2075,6 +2111,8 @@ async def get_kb_config(kb_name: str):
 @router.put("/knowledge-bases/{kb_name}/config")
 async def update_kb_config(kb_name: str, config: dict):
     """Update configuration for a specific knowledge base."""
+    if not get_current_user().is_admin and set(config or {}) - {"description", "display_name"}:
+        raise HTTPException(status_code=403, detail="Knowledge service configuration requires an administrator.")
     try:
         from deeptutor.services.config import get_kb_config_service
         from deeptutor.services.rag.index_probe import has_ready_provider_index
@@ -2126,7 +2164,7 @@ async def update_kb_config(kb_name: str, config: dict):
             service = get_kb_config_service()
 
         service.set_kb_config(kb_name, config)
-        return {"status": "success", "kb_name": kb_name, "config": service.get_kb_config(kb_name)}
+        return {"status": "success", "kb_name": kb_name, "config": _public_kb_config(service.get_kb_config(kb_name))}
     except HTTPException:
         raise
     except Exception as e:
@@ -2353,7 +2391,7 @@ class ConnectWeKnoraRequest(BaseModel):
     knowledge_base_id: str
 
 
-@router.post("/knowledge-bases/probe-lightrag-server")
+@router.post("/knowledge-bases/probe-lightrag-server", dependencies=[Depends(require_admin)])
 async def probe_lightrag_server_route(payload: ProbeLightRagServerRequest):
     """Test-connect to an external LightRAG server before binding a KB to it.
 
@@ -2377,7 +2415,7 @@ async def probe_lightrag_server_route(payload: ProbeLightRagServerRequest):
     return result.to_dict()
 
 
-@router.post("/knowledge-bases/connect-lightrag-server")
+@router.post("/knowledge-bases/connect-lightrag-server", dependencies=[Depends(require_admin)])
 async def connect_lightrag_server_route(payload: ConnectLightRagServerRequest):
     """Connect an external LightRAG server as a retrieval-only knowledge base.
 
@@ -2542,7 +2580,7 @@ def _resolve_ima_credentials(client_id: str, api_key: str) -> ImaCredentials:
     return get_account_credentials()
 
 
-@router.post("/knowledge-bases/list-ima", response_model=ListImaResponse)
+@router.post("/knowledge-bases/list-ima", response_model=ListImaResponse, dependencies=[Depends(require_admin)])
 async def list_ima_route(payload: ListImaRequest):
     """List IMA knowledge bases without storing or echoing credentials."""
     credentials = _resolve_ima_credentials(payload.client_id, payload.api_key)
@@ -2678,7 +2716,7 @@ async def search_kiwix_articles(
     }
 
 
-@router.post("/knowledge-bases/probe-ima")
+@router.post("/knowledge-bases/probe-ima", dependencies=[Depends(require_admin)])
 async def probe_ima_route(payload: ProbeImaRequest):
     """Test-connect to a Tencent IMA knowledge base before binding a KB to it.
 
@@ -2697,7 +2735,7 @@ async def probe_ima_route(payload: ProbeImaRequest):
     return result.to_dict()
 
 
-@router.post("/knowledge-bases/connect-ima")
+@router.post("/knowledge-bases/connect-ima", dependencies=[Depends(require_admin)])
 async def connect_ima_route(payload: ConnectImaRequest):
     """Connect a Tencent IMA knowledge base as a retrieval-only knowledge base.
 
@@ -2972,6 +3010,8 @@ def _list_knowledge_bases():
                             provenance_label=str(access.get("provenance_label") or ""),
                         )
                     )
+        if not get_current_user().is_admin:
+            result = [item.model_copy(update={"metadata": _student_kb_payload(item.metadata)}) for item in result]
         return result
     except HTTPException:
         raise
@@ -3013,7 +3053,7 @@ async def get_knowledge_base_details(kb_name: str):
         )
         if resource.assigned:
             info.pop("path", None)
-        return info
+        return _student_kb_payload(info)
     except HTTPException:
         raise
     except HTTPException:
@@ -3516,7 +3556,19 @@ async def create_knowledge_base(
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
     storage_workspace_id: str | None = Form(None),
+    request: Request = None,
 ):
+    if not get_current_user().is_admin:
+        service_fields = {"rag_provider", "pageindex_mode", "search_mode", "indexing_llm", "embedding_model"}
+        explicit = set(await request.form()) & service_fields if request is not None else {
+            key for key, value in {
+                "pageindex_mode": pageindex_mode, "search_mode": search_mode,
+                "indexing_llm": indexing_llm, "embedding_model": embedding_model,
+                "rag_provider": rag_provider if rag_provider != DEFAULT_PROVIDER else "",
+            }.items() if isinstance(value, str) and value
+        }
+        if explicit:
+            raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
     from contextlib import nullcontext
 
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
@@ -3595,6 +3647,12 @@ async def _create_knowledge_base_owned(
     embedding_model: str = Form(""),
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
+    if not get_current_user().is_admin and any(
+        isinstance(value, str) and value
+        for value in (pageindex_mode, search_mode, indexing_llm, embedding_model,
+                      rag_provider if rag_provider != DEFAULT_PROVIDER else "")
+    ):
+        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -4079,7 +4137,7 @@ async def run_reindex_task(
             task_stream_manager.emit_failed(task_id, error_msg, **failure_metadata)
 
 
-@router.get("/knowledge-bases/{kb_name}/reindex-config")
+@router.get("/knowledge-bases/{kb_name}/reindex-config", dependencies=[Depends(require_admin)])
 async def get_reindex_config(kb_name: str, embedding_model: str = "") -> dict[str, Any]:
     """Read selected embedding and current role defaults for rebuild confirmation."""
     manager, kb_name, _ = _writable_kb(kb_name)
@@ -4109,6 +4167,10 @@ async def reindex_knowledge_base(
     providers keep synthetic provider-keyed versions, so they should rebuild
     without requiring an embedding-signature precheck.
     """
+    if not get_current_user().is_admin and any(
+        isinstance(value, str) and value for value in (indexing_llm, embedding_model)
+    ):
+        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
@@ -4274,7 +4336,7 @@ async def reindex_knowledge_base(
         raise HTTPException(status_code=500, detail=format_exception_message(e))
 
 
-@router.put("/knowledge-bases/{kb_name}/indexing-policy")
+@router.put("/knowledge-bases/{kb_name}/indexing-policy", dependencies=[Depends(require_admin)])
 async def update_pending_indexing_policy(
     kb_name: str,
     payload: LightRagIndexingSelection | IndexingLLMSelectionRequest,

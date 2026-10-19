@@ -62,6 +62,9 @@ class PerplexityProvider(BaseSearchProvider):
         Returns:
             WebSearchResponse: Standardized search response.
         """
+        from deeptutor.services.plans.access import require_student_llm_path
+
+        require_student_llm_path("search_perplexity")
         self.logger.debug(f"Calling Perplexity API with model={model}")
         from deeptutor.services.llm.metrics import CallMeasurement
 
@@ -83,21 +86,16 @@ class PerplexityProvider(BaseSearchProvider):
         answer = completion.choices[0].message.content
 
         # Build usage info with safe attribute access
-        usage_info: dict[str, Any] = {}
+        # Protocol cost has no verified native CNY quote; never relabel it as yuan.
+        usage_info: dict[str, Any] = {"cost_cny": None}
         if hasattr(completion, "usage") and completion.usage is not None:
             usage = completion.usage
             usage_info = {
+                "cost_cny": None,
                 "prompt_tokens": getattr(usage, "prompt_tokens", 0),
                 "completion_tokens": getattr(usage, "completion_tokens", 0),
                 "total_tokens": getattr(usage, "total_tokens", 0),
             }
-            if hasattr(usage, "cost") and usage.cost is not None:
-                cost = usage.cost
-                usage_info["cost"] = {
-                    "total_cost": getattr(cost, "total_cost", 0),
-                    "input_tokens_cost": getattr(cost, "input_tokens_cost", 0),
-                    "output_tokens_cost": getattr(cost, "output_tokens_cost", 0),
-                }
 
         # Build search results list
         search_results: list[SearchResult] = []

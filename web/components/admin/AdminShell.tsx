@@ -6,12 +6,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchAuthStatus } from "@/lib/auth";
-import { LayoutDashboard, ShieldCheck, Users } from "lucide-react";
+import { LayoutDashboard, ShieldCheck, Users, ListChecks } from "lucide-react";
 
 const nav = [
   { href: "/admin", key: "Admin overview", icon: LayoutDashboard },
   { href: "/admin/users", key: "Student users", icon: Users },
   { href: "/admin/access", key: "Authorization", icon: ShieldCheck },
+  { href: "/admin/plans", key: "Plans and add-ons", icon: ListChecks },
 ] as const;
 
 /** Hallmark · admin desktop shell · existing theme tokens and fonts only. */

@@ -128,10 +128,12 @@ export function buildCancelTurn(
 
 export function buildRegenerate(input: {
   sessionId: string;
+  operationId?: string;
   overrides?: Record<string, unknown>;
 }): RegenerateCommand {
   return {
     type: "regenerate",
+    operation_id: commandId(input.operationId),
     session_id: id(input.sessionId, "session_id"),
     overrides: input.overrides ?? {},
     protocol_version: PROTOCOL_VERSION,

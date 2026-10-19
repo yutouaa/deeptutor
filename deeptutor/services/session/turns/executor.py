@@ -147,6 +147,7 @@ class TurnExecutor:
         attachment_records = []
         assistant_events: list[dict[str, Any]] = []
         assistant_content = ""
+        assistant_message_id: str | None = None
         provider_response_state: dict[str, Any] | None = None
         context: UnifiedContext | None = None
         # Per-round content segments + retracted call_ids: every chat-loop
@@ -221,6 +222,9 @@ class TurnExecutor:
         from deeptutor.services.workspace.resources import turn_resource_selection
 
         resource_scope = contextlib.ExitStack()
+        from deeptutor.services.plans.access import current_billing_identity
+
+        billing = current_billing_identity()
         resource_scope.enter_context(
             turn_resource_selection(
                 skills=list(payload.get("skills") or []),
@@ -1053,6 +1057,7 @@ class TurnExecutor:
                 context.runtime.provider_response_state
             )
             assistant_provider_metadata = {
+                **({"operation_id": billing.operation_id} if billing else {}),
                 **(
                     {"provider_response_state": provider_response_state}
                     if provider_response_state
@@ -1188,11 +1193,17 @@ class TurnExecutor:
             }
             if persisted_ids:
                 pending_done_event.metadata = {**pending_done_event.metadata, **persisted_ids}
+            if billing:
+                pending_done_event.metadata.update(operation_id=billing.operation_id,
+                                                   settlement_state="running")
             # Commit all non-terminal events and the terminal row before DONE
             # becomes visible. The DONE envelope itself is then appended and
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
+            replacement_id = payload.get("_replace_assistant_message_id")
+            if replacement_id is not None and assistant_message_id is not None and turn_status == "completed":
+                await self.store.delete_message(replacement_id)
             transitioned = await self._transition_execution(
                 execution,
                 turn_status,
@@ -1324,6 +1335,7 @@ class TurnExecutor:
                         source=capability_name,
                         metadata={
                             "status": terminal_status,
+                            **({"operation_id": billing.operation_id} if billing else {}),
                             "error_code": failure_code,
                             "retryable": retryable,
                         },
@@ -1334,7 +1346,12 @@ class TurnExecutor:
                     await self._flush_buffered_events(execution)
             raise
         except Exception as exc:
-            failure_code = str(getattr(exc, "error_code", "") or "")
+            failure_code = str(getattr(exc, "error_code", "") or getattr(exc, "code", "") or "")
+            from deeptutor.services.plans.access import PlanAccessError
+
+            plan_error_code = exc.code if isinstance(exc, PlanAccessError) else None
+            if plan_error_code:
+                failure_code = "rejected"
             retryable_attr = getattr(exc, "retryable", None)
             retryable = retryable_attr if isinstance(retryable_attr, bool) else False
             resolved_failure_code = failure_code or "internal_error"
@@ -1361,6 +1378,16 @@ class TurnExecutor:
                     )
             else:
                 logger.error("Turn %s failed: %s", turn_id, exc, exc_info=True)
+                partial_content = _persisted_answer() or _assemble_persisted_answer(
+                    [(None, getattr(exc, "partial_text", ""))], set())
+                if assistant_message_id is None and (partial_content or generated_attachments):
+                    assistant_message_id = await self.store.add_message(
+                        session_id=session_id, role="assistant", content=partial_content,
+                        capability=capability_name, events=assistant_events,
+                        attachments=generated_attachments or None,
+                        metadata={"partial": True, **({"operation_id": billing.operation_id} if billing else {})},
+                    )
+                    await self.store.link_turn_message(turn_id, assistant_message_id)
                 await self._publish_live_event(
                     execution,
                     StreamEvent(
@@ -1372,6 +1399,7 @@ class TurnExecutor:
                             "status": "failed",
                             "error_code": resolved_failure_code,
                             "retryable": resolved_retryable,
+                            **({"plan_error_code": plan_error_code} if plan_error_code else {}),
                         },
                     ),
                 )
@@ -1382,6 +1410,7 @@ class TurnExecutor:
                         source=capability_name,
                         metadata={
                             "status": "failed",
+                            **({"operation_id": billing.operation_id} if billing else {}),
                             "error_code": resolved_failure_code,
                             "retryable": resolved_retryable,
                         },
@@ -1397,6 +1426,26 @@ class TurnExecutor:
                     retryable=resolved_retryable,
                 )
         finally:
+            settlement_error = None
+            try:
+                if billing is not None:
+                    from deeptutor.services.plans.store import get_plan_store
+
+                    ledger = get_plan_store()
+                    terminal = await self.store.get_turn(turn_id)
+                    if terminal and terminal.get("status") in {"completed", "failed", "cancelled"}:
+                        await asyncio.to_thread(ledger.update_execution, billing, result={
+                            "session_id": session_id, "turn_id": turn_id,
+                            "status": terminal["status"], "assistant_message_id": assistant_message_id})
+                    await asyncio.shield(asyncio.to_thread(ledger.finish_execution, billing))
+                    settlement = await asyncio.to_thread(ledger.settlement, billing.operation_id,
+                                                         billing.account_id, is_admin=billing.is_admin)
+                    await self._publish_live_event(execution, StreamEvent(
+                        type=StreamEventType.SESSION_META, source="turn_runtime", stage="settlement",
+                        metadata={"operation_id": billing.operation_id,
+                                  "settlement_state": settlement["state"], "settlement": settlement}))
+            except BaseException as exc:
+                settlement_error = exc
             resource_scope.close()
             if llm_scope_token is not None and reset_active_llm_selection is not None:
                 reset_active_llm_selection(llm_scope_token)
@@ -1440,3 +1489,5 @@ class TurnExecutor:
             from deeptutor.runtime.memory_reclaim import schedule_memory_reclaim
 
             schedule_memory_reclaim()
+            if settlement_error is not None:
+                raise settlement_error

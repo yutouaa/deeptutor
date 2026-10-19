@@ -19,6 +19,13 @@ from deeptutor.services.search.types import Citation, SearchResult, WebSearchRes
 
 
 @pytest.fixture(autouse=True)
+def _trusted_admin_execution(monkeypatch):
+    from deeptutor.multi_user.paths import local_admin_user
+
+    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", local_admin_user)
+
+
+@pytest.fixture(autouse=True)
 def _reset_web_risk_cache():
     """Keep the module-level Web Risk TTL cache from leaking between tests."""
     from deeptutor.services.search import source_filter
@@ -146,6 +153,46 @@ def test_web_search_perplexity_missing_key_hard_fails(monkeypatch) -> None:
     )
     with pytest.raises(ValueError, match="perplexity requires api_key"):
         web_search("hello")
+
+
+@pytest.mark.parametrize("raw_cost", [None, {}, {"total_cost": 0, "currency": "USD"},
+                                      {"total_cost": 0.123456, "currency": "USD"},
+                                      {"total_cost": "1.23", "currency": "CNY"}])
+def test_perplexity_unverified_cash_stays_unknown_in_response_tool_and_json(monkeypatch, tmp_path, raw_cost):
+    import asyncio
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from deeptutor.services.search.providers.perplexity import PerplexityProvider
+    from deeptutor.tools.builtin import WebSearchTool
+
+    _patch_runtime(monkeypatch, ResolvedSearchConfig(
+        provider="perplexity", requested_provider="perplexity", api_key="offline-fixture", max_results=5))
+    response = SimpleNamespace(model="sonar", choices=[SimpleNamespace(
+        message=SimpleNamespace(content="保留搜索正文"), finish_reason="stop")],
+        usage=SimpleNamespace(prompt_tokens=12, completion_tokens=3, total_tokens=15,
+                              cost=SimpleNamespace(**raw_cost) if raw_cost is not None else None),
+        citations=[], search_results=[])
+    calls = []
+
+    def create(**body):
+        calls.append(body)
+        return response
+
+    provider = PerplexityProvider(api_key="offline-fixture")
+    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr("deeptutor.services.search.get_provider", lambda *_args, **_kwargs: provider)
+    direct = provider.search("query").to_dict()
+    tool = asyncio.run(WebSearchTool().execute(query="query", output_dir=str(tmp_path)))
+    exported = json.loads(Path(tool.metadata["result_file"]).read_text(encoding="utf-8"))
+    for product in (direct, tool.metadata, exported):
+        assert product["usage"] == {"prompt_tokens": 12, "completion_tokens": 3,
+                                     "total_tokens": 15, "cost_cny": None}
+        assert product["answer"] == "保留搜索正文"
+        assert "total_cost" not in json.dumps(product)
+        assert "USD" not in json.dumps(product)
+    assert tool.content == "保留搜索正文" and len(calls) == 2
 
 
 def test_web_search_missing_key_falls_back_to_duckduckgo(monkeypatch) -> None:

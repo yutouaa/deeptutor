@@ -27,6 +27,14 @@ type Tab = "installed" | "store";
  */
 export default function McpStoreSection() {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  if (auth.loading || !auth.statusAvailable) return <p role="status">{t("Unable to confirm account access.")}</p>;
+  if (auth.enabled && !auth.isAdmin) return <p>{t("Models and services are managed by the administrator.")}</p>;
+  return <McpStoreManager />;
+}
+
+function McpStoreManager() {
+  const { t } = useTranslation();
   const { isAdmin, loading: authLoading } = useAuthStatus();
   const mcp = useMcpServers(SPACE_MCP_SURFACE);
   const [tab, setTab] = useState<Tab>("installed");

@@ -7,13 +7,577 @@ one collector; different turns/users get different ContextVar bindings.
 from __future__ import annotations
 
 from contextvars import ContextVar
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import inspect
 import logging
 import time
 from typing import Any
+from urllib.parse import urlsplit
 import uuid
 
 from .usage_estimation import estimate_prompt_tokens
 from .usage_frame import usage_breakdown
+
+# 固定版本的硬界来自官方模型契约；不可用用户填写的 context_window 或字符估算替代。
+# https://developers.openai.com/api/docs/models/gpt-4o
+# https://developers.openai.com/api/docs/models/gpt-4o-mini
+# https://platform.claude.com/docs/en/models/sonnet-4-5/overview
+# Azure 的 wire model 是可重绑定的 deployment 名称；当前没有可信 deployment→版本
+# 映射，不能证明发送前的硬上界，因此没有公开/学生 meter。管理员仅作独立维护审计。
+_PLAN_METERS = {
+    "openai_text_v1": ("openai", {"gpt-4o-2024-08-06", "gpt-4o-mini-2024-07-18"}, 128000, 16384),
+    "anthropic_text_v1": ("anthropic", {"claude-sonnet-4-5-20250929"}, 200000, 64000),
+}
+_CATEGORIES = ("input", "output", "cache_read", "cache_write", "reasoning")
+_SAFE_HEADERS = {"authorization", "api-key", "x-api-key", "anthropic-version", "openai-organization",
+                 "openai-project", "x-session-affinity", "x-request-id"}
+
+
+def public_plan_meters() -> list[dict[str, Any]]:
+    return [{"meter_id": name, "provider": row[0], "models": sorted(row[1]),
+             "input_limit": row[2], "output_limit": row[3]} for name, row in _PLAN_METERS.items()]
+
+
+def _plan_error(code: str, message: str) -> Exception:
+    from deeptutor.services.plans.access import PlanAccessError
+    return PlanAccessError(code, message)
+
+
+def require_unmetered_admin(path: str) -> None:
+    from deeptutor.services.plans.access import current_billing_identity, require_billing_account_active
+    identity = current_billing_identity()
+    if identity is None:
+        raise _plan_error("billing_identity_missing", "A trusted billing identity is required")
+    require_billing_account_active(identity)
+    if not identity.is_admin:
+        raise _plan_error("unmetered_path", f"This transport has no reliable physical-attempt meter: {path}")
+
+
+def _catalog_binding(profile_id: str, model_id: str) -> Any:
+    from deeptutor.multi_user.model_access import admin_catalog, is_owner_bound
+    from deeptutor.services.config.provider_links import resolve_profile_provider
+    from deeptutor.services.config.provider_runtime import resolve_llm_runtime_config
+    if not profile_id or not model_id:
+        raise _plan_error("unmetered_path", "A catalog profile and model are required")
+    try:
+        catalog = admin_catalog()
+        profile = next((p for p in catalog.get("services", {}).get("llm", {}).get("profiles", [])
+                        if p.get("id") == profile_id), None)
+        model = next((m for m in profile.get("models", []) if m.get("id") == model_id), None) if profile else None
+        if profile is None or model is None:
+            raise _plan_error("unmetered_path", "The catalog model is unavailable")
+        if is_owner_bound(resolve_profile_provider(catalog, "llm", profile, model)):
+            raise _plan_error("unmetered_path", "A private subscription profile cannot be sold to students")
+        return resolve_llm_runtime_config(catalog=catalog,
+                                         llm_selection={"profile_id": profile_id, "model_id": model_id})
+    except (ValueError, KeyError) as exc:
+        raise _plan_error("unmetered_path", "The catalog model is unavailable") from exc
+
+
+def _validate_endpoint(endpoint: str, backend: str) -> None:
+    parsed = urlsplit(endpoint or "")
+    host = parsed.hostname or ""
+    if (parsed.scheme != "https" or parsed.username or parsed.password or parsed.query
+            or parsed.fragment or parsed.port not in (None, 443)):
+        raise _plan_error("unmetered_path", "The endpoint is outside the fixed meter contract")
+    path = parsed.path.rstrip("/")
+    valid = ((backend == "openai" and host == "api.openai.com" and path == "/v1")
+             or (backend == "azure_openai" and host.endswith(".openai.azure.com")
+                 and host.count(".") == 3 and path in {"", "/openai/v1"})
+             or (backend == "anthropic" and host == "api.anthropic.com" and path in {"", "/v1"}))
+    if not valid:
+        raise _plan_error("unmetered_path", "This gateway or endpoint has no reliable meter")
+
+
+def _validate_meter_binding(config: Any, meter_id: str) -> tuple:
+    row = _PLAN_METERS.get(meter_id)
+    if row is None:
+        raise _plan_error("unmetered_path", "Unknown meter version")
+    backend, models, _, _ = row
+    binding = getattr(config, "provider_name", None) or getattr(config, "binding", "")
+    if binding != backend or getattr(config, "model", "") not in models:
+        raise _plan_error("unmetered_path", "The model is outside the fixed meter contract")
+    _validate_endpoint(getattr(config, "effective_url", None) or config.base_url or "", backend)
+    if getattr(config, "reasoning_effort", None) not in (None, "", "none", "off", "disabled"):
+        raise _plan_error("unmetered_path", "Thinking requires a separate reliable meter")
+    if backend == "azure_openai" and getattr(config, "api_version", None) == "preview":
+        raise _plan_error("unmetered_path", "Preview Azure parameters have no fixed meter")
+    _validate_headers(getattr(config, "extra_headers", None) or {})
+    return row
+
+
+def validate_plan_meter(profile_id: str, model_id: str, meter_id: str, *, rates: dict[str, int] | None = None) -> None:
+    """API 保存边界核实当前管理员目录的实际 vendor、endpoint 和固定模型。"""
+    backend = _validate_meter_binding(_catalog_binding(profile_id, model_id), meter_id)[0]
+    if rates is not None:
+        _validate_rates(rates, "anthropic" if backend == "anthropic" else "chat")
+
+
+def _validate_rates(rates: dict[str, int], kind: str) -> None:
+    if set(rates) != set(_CATEGORIES) or any(type(v) is not int or v < 0 for v in rates.values()):
+        raise _plan_error("unmetered_path", "All disjoint token categories need integer rates")
+    if rates["reasoning"] or kind != "anthropic" and rates["cache_write"]:
+        raise _plan_error("unmetered_path", "This meter cannot sell reasoning or unsupported cache writes")
+
+
+def _validate_headers(headers: Any) -> None:
+    if not isinstance(headers, dict) or any(str(key).lower() not in _SAFE_HEADERS for key in headers):
+        raise _plan_error("unmetered_path", "Unknown header semantics are not metered")
+
+
+def _text_only(value: Any, *, anthropic: bool = False) -> None:
+    if isinstance(value, dict):
+        kind = value.get("type")
+        if isinstance(kind, str) and kind not in {"object", "array", "string", "integer", "number", "boolean", "null",
+            "text", "input_text", "output_text", "message", "function", "function_call", "function_call_output",
+            "tool_use", "tool_result", "ephemeral", "auto", "any", "tool", "json_schema", "json_object"}:
+            raise _plan_error("unmetered_path", "Unknown content or tool parameter semantics")
+        if kind in {"image", "image_url", "input_image", "input_file", "file", "audio", "input_audio",
+                    "document", "thinking", "redacted_thinking", "reasoning", "computer_call"}:
+            raise _plan_error("unmetered_path", "This non-text input has no reliable meter")
+        if any(key in value for key in ("image_url", "file_id", "file_data", "audio", "encrypted_content")):
+            raise _plan_error("unmetered_path", "This input has unbounded external content")
+        if "cache_control" in value:
+            cache = value["cache_control"]
+            if not anthropic or not isinstance(cache, dict) or cache not in (
+                {"type": "ephemeral"}, {"type": "ephemeral", "ttl": "5m"}
+            ):
+                raise _plan_error("unmetered_path", "This cache mode has no reliable meter")
+        for item in value.values():
+            _text_only(item, anthropic=anthropic)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _text_only(item, anthropic=anthropic)
+
+
+def plan_request_bound(config: Any, meter_id: str, kind: str, body: dict,
+                       rates: dict[str, int]) -> int:
+    """最终 wire 请求硬上界，整数 units；整次请求只向上取整一次。"""
+    backend, _, input_limit, output_limit = _validate_meter_binding(config, meter_id)
+    if kind not in ({"chat", "responses"} if backend == "openai" else
+                    {"responses"} if backend == "azure_openai" else {"anthropic"}):
+        raise _plan_error("unmetered_path", "The wire API is outside this meter")
+    common = {"model", "temperature", "top_p", "tools", "tool_choice", "stream", "extra_headers", "timeout"}
+    allowed = common | ({"messages", "max_tokens", "max_completion_tokens", "stream_options", "n",
+                         "stop", "seed", "logit_bias", "frequency_penalty", "presence_penalty",
+                         "response_format", "parallel_tool_calls", "user", "store", "metadata"} if kind == "chat" else
+                        {"input", "instructions", "max_output_tokens", "store", "parallel_tool_calls",
+                         "text", "metadata", "truncation"} if kind == "responses" else
+                        {"messages", "system", "max_tokens", "stop_sequences", "metadata", "top_k", "extra_body"})
+    if set(body) - allowed or body.get("model") != config.model:
+        raise _plan_error("unmetered_path", "Unknown or overridden final wire parameters")
+    _validate_headers(body.get("extra_headers") or {})
+    if kind == "chat" and body.get("n", 1) != 1:
+        raise _plan_error("unmetered_path", "Multiple outputs require a separate meter")
+    if kind == "anthropic" and set(body.get("extra_body") or {}) - {"temperature"}:
+        raise _plan_error("unmetered_path", "Unknown Anthropic body overrides")
+    if kind == "responses" and body.get("truncation", "disabled") != "disabled":
+        raise _plan_error("unmetered_path", "Automatic context truncation has no fixed meter")
+    cap_keys = ("max_tokens", "max_completion_tokens") if kind == "chat" else (
+        "max_output_tokens",) if kind == "responses" else ("max_tokens",)
+    caps = [body[k] for k in cap_keys if k in body]
+    if len(caps) != 1 or type(caps[0]) is not int or not 0 < caps[0] <= output_limit:
+        raise _plan_error("unmetered_path", "A finite final output token cap is required")
+    for tool in body.get("tools") or []:
+        if not isinstance(tool, dict) or tool.get("type") not in ((None,) if kind == "anthropic" else ("function",)):
+            raise _plan_error("unmetered_path", "Hosted tools require a separate reliable meter")
+    _text_only(body, anthropic=kind == "anthropic")
+    _validate_rates(rates, kind)
+    # 输入可能命中或写入缓存，预占所有适用类别中的最高费率。
+    input_rate = max(rates["input"], rates["cache_read"], rates["cache_write"] if kind == "anthropic" else 0)
+    return (input_limit * input_rate + caps[0] * rates["output"] + 999999) // 1000000
+
+
+def _raw(value: Any, key: str, default: Any = None) -> Any:
+    return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
+
+
+def normalize_plan_usage(usage: Any, kind: str) -> dict[str, int]:
+    """仅接受 provider 原始整数计量；不调用诊断估算、裁剪或默认补零。"""
+    def count(obj: Any, key: str, default: Any = None) -> int:
+        value = _raw(obj, key, default)
+        if type(value) is not int or value < 0:
+            raise ValueError(f"Missing or invalid raw usage: {key}")
+        return value
+    counts = dict.fromkeys(_CATEGORIES, 0)
+    if kind == "anthropic":
+        counts["input"] = count(usage, "input_tokens")
+        counts["output"] = count(usage, "output_tokens")
+        counts["cache_read"] = count(usage, "cache_read_input_tokens")
+        counts["cache_write"] = count(usage, "cache_creation_input_tokens")
+        cache = _raw(usage, "cache_creation")
+        if cache is not None:
+            if count(cache, "ephemeral_1h_input_tokens", 0) != 0:
+                raise ValueError("Unexpected 1h cache usage")
+            if count(cache, "ephemeral_5m_input_tokens") != counts["cache_write"]:
+                raise ValueError("Inconsistent cache creation usage")
+        if _raw(usage, "server_tool_use") not in (None, {}):
+            raise ValueError("Unexpected server tool usage")
+    else:
+        input_key, output_key = ("prompt_tokens", "completion_tokens") if kind == "chat" else ("input_tokens", "output_tokens")
+        prompt = count(usage, input_key)
+        counts["output"] = count(usage, output_key)
+        details = _raw(usage, "prompt_tokens_details" if kind == "chat" else "input_tokens_details")
+        counts["cache_read"] = count(details, "cached_tokens")
+        if counts["cache_read"] > prompt:
+            raise ValueError("Cache input exceeds total input")
+        counts["input"] = prompt - counts["cache_read"]
+        output_details = _raw(usage, "completion_tokens_details" if kind == "chat" else "output_tokens_details")
+        if count(output_details, "reasoning_tokens", 0) != 0:
+            raise ValueError("Unexpected hidden reasoning usage")
+        for key in ("audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"):
+            if count(output_details, key, 0) != 0:
+                raise ValueError("Unexpected output token category")
+        if count(details, "audio_tokens", 0) != 0:
+            raise ValueError("Unexpected audio input usage")
+        if count(usage, "total_tokens") != prompt + counts["output"]:
+            raise ValueError("Inconsistent total raw usage")
+    return counts
+
+
+def _plan_partial_text(response: Any, kind: str) -> str:
+    """仅提取 SDK 正文字段供失败保存；不附带配置、usage 或原始 response。"""
+    parts = []
+    if kind == "chat":
+        choices = _raw(response, "choices")
+        if isinstance(choices, (list, tuple)):
+            for choice in choices:
+                text = _raw(_raw(choice, "message"), "content")
+                if isinstance(text, str):
+                    parts.append(text)
+    elif kind in {"responses", "anthropic"}:
+        blocks = _raw(response, "output" if kind == "responses" else "content")
+        if isinstance(blocks, (list, tuple)):
+            for block in blocks:
+                if kind == "responses":
+                    if _raw(block, "type") != "message":
+                        continue
+                    content = _raw(block, "content")
+                    if not isinstance(content, (list, tuple)):
+                        continue
+                else:
+                    content = [block]
+                for item in content:
+                    if _raw(item, "type") == ("output_text" if kind == "responses" else "text"):
+                        text = _raw(item, "text")
+                        if isinstance(text, str):
+                            parts.append(text)
+    return "".join(parts)
+
+
+@dataclass
+class PlanAttempt:
+    identity: Any
+    store: Any
+    attempt_id: str
+    fence: str | int | None
+    config: Any
+    kind: str
+    meter_id: str
+    output_cap: int | None = None
+    rates: dict[str, int] | None = None
+    upper_bound_units: int | None = None
+    finished: bool = False
+    cost_context: dict | None = None
+
+    def pending(self, reason: str) -> None:
+        if self.finished:
+            return
+        if self.identity.is_admin:
+            self.store.audit_admin_attempt(self.identity, attempt_id=self.attempt_id,
+                profile_id=getattr(self.config, "profile_id", ""), model_id=getattr(self.config, "model_id", ""),
+                meter_id=self.meter_id, usage=None, error=reason)
+        else:
+            self.store.pending(self.attempt_id, self.fence, reason)
+        self.finished = True
+
+    def pending_on_error(self, error: BaseException, reason: str) -> None:
+        try:
+            self.pending(reason)
+        except BaseException as reconciliation_error:
+            # 发送/结算原错必须继续传播；二次故障不转成功，也不释放可能已发的占用。
+            error.reconciliation_error = reconciliation_error
+
+    def complete(self, response: Any) -> None:
+        if self.finished:
+            return
+        try:
+            model = _raw(response, "model")
+            if not self.identity.is_admin and model != self.config.model:
+                raise ValueError("Unexpected or missing response model")
+            usage = normalize_plan_usage(_raw(response, "usage"), self.kind)
+        except (ValueError, TypeError, AttributeError):
+            self.pending("raw_usage_unavailable")
+            return
+        request_id, response_id = _raw(response, "_request_id"), _raw(response, "id")
+        evidence = {"reliable": True, "source": "provider_raw_usage", "meter_id": self.meter_id, "wire_api": self.kind,
+                    "provider_request_id": request_id if type(request_id) is str and request_id else None,
+                    "provider_response_id": response_id if type(response_id) is str and response_id else None}
+        if not self.identity.is_admin:
+            from deeptutor.services.plans.points import charge_units
+            if charge_units(usage, self.rates) > self.upper_bound_units:
+                # 由账本原子保留占用并停用 meter，不能先将已验证 usage 降格为估算。
+                self.store.save_server_receipt(self.attempt_id, self.fence, usage, evidence)
+                self.store.settle(self.attempt_id, self.fence, usage, evidence)
+            input_limit = _PLAN_METERS[self.meter_id][2]
+            if sum(usage[k] for k in ("input", "cache_read", "cache_write")) > input_limit or usage["output"] > self.output_cap:
+                self.store.disable_meter(self.meter_id, "raw_token_contract_exceeded")
+                self.pending("raw_token_contract_exceeded")
+                return
+        if self.identity.is_admin:
+            self.store.audit_admin_attempt(self.identity, attempt_id=self.attempt_id,
+                profile_id=getattr(self.config, "profile_id", ""), model_id=getattr(self.config, "model_id", ""),
+                meter_id=self.meter_id, usage=usage, error=None)
+        else:
+            self.store.save_server_receipt(self.attempt_id, self.fence, usage, evidence)
+            self.store.settle(self.attempt_id, self.fence, usage, evidence)
+        self.finished = True
+
+
+def begin_plan_attempt(config: Any, kind: str, body: dict, endpoint: str) -> PlanAttempt:
+    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError, require_billing_account_active
+    from deeptutor.services.plans.store import get_plan_store
+    from .config import get_llm_config
+    identity = current_billing_identity()
+    if identity is None:
+        raise _plan_error("billing_identity_missing", "A trusted billing identity is required before sending")
+    require_billing_account_active(identity)
+    config = config or get_llm_config()
+    store = get_plan_store()
+    if identity.is_admin:
+        return PlanAttempt(identity, store, uuid.uuid4().hex, None, config, kind, "admin_unmetered",
+                           cost_context=_freeze_cost_quote(store, config, kind, endpoint, body))
+    if not getattr(config, "profile_id", "") or not getattr(config, "model_id", ""):
+        scoped = get_llm_config()
+        scoped_keys = scoped.api_key if isinstance(scoped.api_key, list) else [scoped.api_key]
+        configured_key = getattr(config, "api_key", None)
+        if (config.model != scoped.model or (getattr(config, "base_url", None) or "") != (scoped.effective_url or scoped.base_url or "")
+            or getattr(config, "binding", "") != scoped.binding
+            or configured_key != scoped.api_key and configured_key not in scoped_keys
+            or (getattr(config, "extra_headers", None) or {}) != (scoped.extra_headers or {})
+            or getattr(config, "api_version", None) != scoped.api_version):
+            raise _plan_error("unmetered_path", "An unbound model override is not allowed")
+        config = scoped
+    # 重读目录可阻断旧连接池/历史任务保留的凭据或 endpoint；payer 不来自凭据 owner。
+    current = _catalog_binding(config.profile_id, config.model_id)
+    if (current.model != config.model or (current.effective_url or "").rstrip("/") !=
+            (getattr(config, "effective_url", None) or config.base_url or "").rstrip("/")):
+        raise _plan_error("admission_changed", "The catalog binding changed before sending")
+    configured_key = getattr(config, "api_key", None)
+    keys = current.api_key if isinstance(current.api_key, list) else [current.api_key]
+    if ((configured_key != current.api_key and configured_key not in keys) or
+            getattr(config, "extra_headers", None) != current.extra_headers and
+            bool(getattr(config, "extra_headers", None) or current.extra_headers) or
+            getattr(config, "binding", "") != current.binding):
+        raise _plan_error("admission_changed", "The catalog credentials or provider changed before sending")
+    for _ in range(3):
+        rate = store.model_rate(identity.account_id, config.profile_id, config.model_id)
+        _assert_frozen_binding(rate, current, kind, body, endpoint)
+        meter_id = rate["meter_id"]
+        backend = _validate_meter_binding(current, meter_id)[0]
+        _validate_endpoint(endpoint, backend)
+        selected = urlsplit(current.effective_url or current.base_url or "")
+        if urlsplit(endpoint).hostname != selected.hostname:
+            raise _plan_error("admission_changed", "The actual SDK endpoint differs from the catalog")
+        upper = plan_request_bound(current, meter_id, kind, body, rate["rates"])
+        try:
+            hold = store.reserve_attempt(identity, config.profile_id, config.model_id, upper, meter_id,
+                                         expected_rate=rate, wire_api=kind)
+        except PlanAccessError as exc:
+            if exc.code == "admission_changed":
+                continue
+            raise
+        try:
+            cost_context = _freeze_cost_quote(store, current, kind, endpoint, body)
+            latest = _catalog_binding(config.profile_id, config.model_id)
+            _assert_frozen_binding(rate, latest, kind, body, endpoint)
+            _assert_frozen_binding(rate, config, kind, body, endpoint)
+            store.mark_sent(hold["attempt_id"], hold["fence"])
+        except PlanAccessError as exc:
+            # Only our still-reserved fence can be released without provider evidence.
+            try:
+                store.release_unsent(hold["attempt_id"], hold["fence"])
+            except PlanAccessError as release_error:
+                if release_error.code != "attempt_possibly_sent":
+                    raise
+                raise exc
+            if exc.code == "admission_changed":
+                continue
+            raise
+        cap = body.get("max_output_tokens") if kind == "responses" else body.get("max_completion_tokens", body.get("max_tokens"))
+        return PlanAttempt(identity, store, hold["attempt_id"], hold["fence"], current, kind, meter_id,
+                           output_cap=cap, rates=hold["rate"]["rates"], upper_bound_units=hold["upper_bound_units"],
+                           cost_context=cost_context)
+    raise _plan_error("admission_changed", "Admission changed repeatedly before sending")
+
+
+def _assert_frozen_binding(rate: dict, config: Any, kind: str, body: dict, endpoint: str) -> None:
+    from deeptutor.services.plans.pricing import assert_binding
+
+    try:
+        assert_binding(rate.get("binding_proof"), config, wire_api=kind, body_model=body.get("model"))
+        if endpoint.rstrip("/") != (getattr(config, "effective_url", None) or config.base_url or "").rstrip("/"):
+            raise ValueError("The actual SDK endpoint changed")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise _plan_error("admission_changed", "The saved price binding no longer matches this model") from exc
+
+
+def _freeze_cost_quote(store: Any, config: Any, kind: str, endpoint: str, body: dict) -> dict | None:
+    """Freeze a saved cash source without using or changing student point rates."""
+    if body.get("model") != getattr(config, "model", None):
+        return None
+    if endpoint.rstrip("/") != (getattr(config, "effective_url", None) or getattr(config, "base_url", None) or "").rstrip("/"):
+        return None
+    try:
+        quote = deepcopy(store.cost_quote(config, wire_api=kind, at=datetime.now(timezone.utc)))
+        if quote is not None and isinstance(quote.get("started_at"), datetime):
+            quote["started_at"] = quote["started_at"].astimezone(timezone.utc).isoformat()
+        return quote
+    except Exception:
+        logging.getLogger(__name__).debug("Native CNY cash quote unavailable", exc_info=True)
+        return None
+
+
+class PlanMeteredStream:
+    def __init__(self, stream: Any, attempt: PlanAttempt):
+        self.stream, self.attempt, self.iterator = stream, attempt, None
+        self.error: BaseException | None = None
+        self.cash_meter = active_measurement.get()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+    def __aiter__(self) -> Any:
+        return self
+
+    async def __anext__(self) -> Any:
+        try:
+            if self.iterator is None:
+                self.iterator = self.stream.__aiter__()
+            chunk = await self.iterator.__anext__()
+            raw_response = _raw(chunk, "response") if self.attempt.kind == "responses" else chunk
+            if self.cash_meter is not None and _raw(raw_response, "usage") is not None:
+                self.cash_meter.observe_cash_usage(_raw(raw_response, "usage"))
+            if self.attempt.kind == "responses":
+                if _raw(chunk, "type") in {"response.completed", "response.incomplete", "response.failed"}:
+                    self.attempt.complete(_raw(chunk, "response"))
+            elif _raw(chunk, "usage") is not None:
+                self.attempt.complete(chunk)
+            return chunk
+        except StopAsyncIteration:
+            self.attempt.pending("stream_ended_without_raw_usage")
+            raise
+        except BaseException as exc:
+            self.error = exc
+            self.attempt.pending_on_error(exc, "stream_interrupted")
+            raise
+
+    async def close(self) -> None:
+        if self.error is not None:
+            self.attempt.pending_on_error(self.error, "stream_closed_without_raw_usage")
+        else:
+            self.attempt.pending("stream_closed_without_raw_usage")
+        close = getattr(self.stream, "close", None) or getattr(self.stream, "aclose", None)
+        if close:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+
+    async def aclose(self) -> None:
+        await self.close()
+
+    async def __aenter__(self) -> Any:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        if len(args) > 1 and isinstance(args[1], BaseException):
+            self.error = args[1]
+        await self.close()
+
+
+async def plan_physical_call(create: Any, *, config: Any, kind: str, endpoint: str, body: dict) -> Any:
+    attempt = begin_plan_attempt(config, kind, body, endpoint)
+    meter = active_measurement.get()
+    if meter is not None:
+        meter.bind_cash(attempt.cost_context, kind=kind, config=attempt.config)
+    response = None
+    try:
+        response = await create(**body)
+        if body.get("stream"):
+            return PlanMeteredStream(response, attempt)
+        if meter is not None:
+            meter.observe_cash_usage(_raw(response, "usage"))
+        attempt.complete(response)
+        return response
+    except BaseException as exc:
+        if response is not None and not body.get("stream"):
+            text = _plan_partial_text(response, kind)
+            if text:
+                exc.partial_text = text
+        attempt.pending_on_error(exc, "settlement_failed" if response is not None else "provider_dispatch_failed")
+        raise
+
+
+def instrument_plan_client(client: Any, *, config: Any, kind: str = "chat", endpoint: str = "") -> Any:
+    """只包真正 SDK create；key rotation 的每个底层 client 各有一个发送边界。"""
+    resource = client.responses if kind == "responses" else client.chat.completions
+    create = resource.create
+    if getattr(create, "_plan_metered", False):
+        return client
+    async def create_metered(**body: Any) -> Any:
+        resolved = config() if callable(config) else config
+        return await plan_physical_call(create, config=resolved, kind=kind,
+                                        endpoint=endpoint or str(client.base_url), body=body)
+    create_metered._plan_metered = True
+    resource.create = create_metered
+    return client
+
+
+class PlanAnthropicStream:
+    """Anthropic stream 在 manager enter 时出网，在 final_message 上结算。"""
+    def __init__(self, manager: Any, *, config: Any, body: dict, endpoint: str):
+        self.manager, self.config, self.body, self.endpoint = manager, config, body, endpoint
+        self.attempt: PlanAttempt | None = None
+        self.stream: Any = None
+        self.cash_meter: Any = None
+
+    async def __aenter__(self) -> Any:
+        self.attempt = begin_plan_attempt(self.config, "anthropic", self.body, self.endpoint)
+        self.cash_meter = active_measurement.get()
+        if self.cash_meter is not None:
+            self.cash_meter.bind_cash(self.attempt.cost_context, kind="anthropic", config=self.attempt.config)
+        try:
+            self.stream = await self.manager.__aenter__()
+            return self
+        except BaseException as exc:
+            self.attempt.pending_on_error(exc, "provider_dispatch_failed")
+            raise
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.stream, name)
+
+    def __aiter__(self) -> Any:
+        return self.stream.__aiter__()
+
+    async def get_final_message(self) -> Any:
+        try:
+            response = await self.stream.get_final_message()
+            if self.cash_meter is not None:
+                self.cash_meter.observe_cash_usage(_raw(response, "usage"))
+            self.attempt.complete(response)
+            return response
+        except BaseException as exc:
+            self.attempt.pending_on_error(exc, "stream_interrupted")
+            raise
+
+    async def __aexit__(self, *args: Any) -> Any:
+        if len(args) > 1 and isinstance(args[1], BaseException):
+            self.attempt.pending_on_error(args[1], "stream_closed_without_raw_usage")
+        else:
+            self.attempt.pending("stream_closed_without_raw_usage")
+        return await self.manager.__aexit__(*args)
 
 
 class TurnUsage:
@@ -44,7 +608,7 @@ class TurnUsage:
         timed = [c for c in calls if c.get("ttft_seconds") is not None]
         generated = [c for c in calls if c.get("generation_seconds") and not c["estimated"]]
         generation_seconds = sum(c["generation_seconds"] for c in generated)
-        return {
+        result = {
             **totals,
             "total_calls": len(calls),
             "cache_reported_calls": len(cache_calls),
@@ -64,17 +628,102 @@ class TurnUsage:
             "estimated_calls": sum(c["estimated"] for c in calls),
             "call_details": list(calls),
         }
+        from deeptutor.logging.stats.llm_stats import can_view_costs, sum_costs_cny
+
+        if can_view_costs():
+            result["total_cost_cny"] = sum_costs_cny(call.get("cost_cny") for call in calls)
+        return project_usage_summary(result)
+
+
+def project_usage_summary(summary: dict) -> dict:
+    from deeptutor.logging.stats.llm_stats import can_view_costs
+    from .usage_ledger import _CALL_FIELDS
+
+    if can_view_costs():
+        return deepcopy(summary)
+    allowed = _CALL_FIELDS | {"total_calls", "cache_reported_calls", "cache_input_tokens", "ttft_calls",
+                             "timed_completion_tokens", "estimated_calls", "call_details"}
+    result = {key: value for key, value in summary.items() if key in allowed
+              and (key == "call_details" or value is None or type(value) in (str, int, float, bool))}
+    if isinstance(result.get("call_details"), list):
+        result["call_details"] = [
+            {key: value for key, value in call.items() if key in _CALL_FIELDS
+             and (value is None or type(value) in (str, int, float, bool))}
+            for call in result["call_details"] if isinstance(call, dict)
+        ]
+    return result
 
 
 current_usage: ContextVar[TurnUsage | None] = ContextVar("llm_turn_usage", default=None)
 # Prevent native adapter and factory instrumentation from counting the same call twice.
 measurement_active: ContextVar[bool] = ContextVar("llm_measurement_active", default=False)
+active_measurement: ContextVar[CallMeasurement | None] = ContextVar("llm_active_measurement", default=None)
+call_observer: ContextVar[list[dict] | None] = ContextVar("llm_call_observer", default=None)
+
+
+def _cash_usage(raw_usage: Any, kind: str, categories: dict) -> dict[str, int]:
+    """Cash-only disjoint usage; strict point normalization stays independent."""
+    def count(obj, key, *, required=True):
+        value = _raw(obj, key)
+        if value is None and not required:
+            return 0
+        if type(value) is not int or value < 0:
+            raise ValueError("Missing or invalid cash usage")
+        return value
+
+    def detail(category, candidates, *, independent=False):
+        values = [value for value in candidates if value is not None]
+        if not values:
+            if independent or categories[category]["status"] == "priced":
+                raise ValueError("Missing applicable cash token category")
+            return 0
+        if any(type(value) is not int or value < 0 or value != values[0] for value in values):
+            raise ValueError("Contradictory cash token categories")
+        return values[0]
+
+    native = kind == "anthropic"
+    prompt_key, output_key = (("input_tokens", "output_tokens") if kind != "chat"
+                              else ("prompt_tokens", "completion_tokens"))
+    prompt, output = count(raw_usage, prompt_key), count(raw_usage, output_key)
+    pd = _raw(raw_usage, "input_tokens_details" if kind == "responses" else "prompt_tokens_details")
+    od = _raw(raw_usage, "output_tokens_details" if kind == "responses" else "completion_tokens_details")
+    read = detail("cache_read", [_raw(pd, "cached_tokens"), _raw(raw_usage, "cached_tokens"),
+                   _raw(raw_usage, "cache_read_input_tokens"), _raw(raw_usage, "prompt_cache_hit_tokens")],
+                  independent=native)
+    write = detail("cache_write", [_raw(raw_usage, "cache_creation_input_tokens")], independent=native)
+    reasoning = detail("reasoning", [_raw(od, "reasoning_tokens"), _raw(raw_usage, "reasoning_tokens")])
+    if reasoning > output or not native and read + write > prompt:
+        raise ValueError("Cash token subset exceeds its total")
+    if not native and _raw(raw_usage, "total_tokens") is not None:
+        if count(raw_usage, "total_tokens") != prompt + output:
+            raise ValueError("Inconsistent total cash usage")
+    for details in (pd, od):
+        for key in ("audio_tokens", "accepted_prediction_tokens", "rejected_prediction_tokens"):
+            if count(details, key, required=False):
+                raise ValueError("Unpriced cash usage category")
+    usage = {"input": prompt if native else prompt - read - write, "cache_read": read,
+             "cache_write": write, "output": output - reasoning, "reasoning": reasoning}
+    for category in _CATEGORIES:
+        contract = categories[category]
+        status = contract["status"]
+        if status == "not_applicable" and usage[category]:
+            raise ValueError("Unexpected non-applicable cash category")
+        if status == "included":
+            target = contract.get("included_in")
+            if (category, target) not in {("reasoning", "output"), ("cache_read", "input"), ("cache_write", "input")}:
+                raise ValueError("Unsupported cash inclusion contract")
+            usage[target] += usage[category]
+            usage[category] = 0
+        elif status not in {"priced", "not_applicable"}:
+            raise ValueError("Unknown cash category contract")
+    return usage
 
 
 class CallMeasurement:
     def __init__(self, *, model: str = "", provider: str = "", messages: Any = None):
         self.enabled = not measurement_active.get()
         self.collector = current_usage.get() if self.enabled else None
+        self.observer = call_observer.get() if self.enabled else None
         self.call_id = uuid.uuid4().hex
         self.started_at = time.time()
         self.ledger = None
@@ -94,6 +743,22 @@ class CallMeasurement:
         self.estimated_prompt_tokens = estimate_prompt_tokens(messages) if self.enabled else 0
         self.usage: Any = None
         self.finished = False
+        self.cost_context: dict | None = None
+        self.cash_kind: str | None = None
+        self.physical_calls = 0
+        self.cash_raw_usage: Any = None
+        self._has_physical_usage = False
+
+    def bind_cash(self, context: dict | None, *, kind: str, config: Any) -> None:
+        self.physical_calls += 1
+        self.cost_context = deepcopy(context) if self.physical_calls == 1 else None
+        self.cash_kind = kind
+        self.model = getattr(config, "model", self.model)
+        self.provider = getattr(config, "provider_name", None) or getattr(config, "binding", self.provider)
+
+    def observe_cash_usage(self, raw_usage: Any) -> None:
+        self.cash_raw_usage = raw_usage
+        self._has_physical_usage = True
 
     def delta(self, value: Any) -> None:
         if not value:
@@ -105,6 +770,8 @@ class CallMeasurement:
         self.output_chars += len(str(value))
 
     def chunk(self, chunk: Any) -> None:
+        if not self._has_physical_usage and _raw(chunk, "usage") is not None:
+            self.cash_raw_usage = _raw(chunk, "usage")
         if usage := usage_breakdown(getattr(chunk, "usage", None)):
             self.usage = usage
         for choice in getattr(chunk, "choices", []) or []:
@@ -123,6 +790,8 @@ class CallMeasurement:
         self.finished = True
         if response is not None:
             self.usage = getattr(response, "usage", None) or self.usage
+            if not self._has_physical_usage:
+                self.cash_raw_usage = _raw(response, "usage")
         counts = usage_breakdown(self.usage)
         estimated = not bool(counts)
         if estimated:
@@ -162,8 +831,27 @@ class CallMeasurement:
                 else None
             ),
         }
+        record["cost_cny"] = None
+        if self.cost_context is not None and status == "completed":
+            from deeptutor.services.plans.pricing import cash_quote
+
+            entry = self.cost_context["entry"]
+            args = {"started_at": self.cost_context["started_at"],
+                    "ended_at": datetime.now(timezone.utc)}
+            quote = cash_quote(entry, **args)
+            cash_usage = None
+            try:
+                cash_usage = _cash_usage(self.cash_raw_usage, self.cash_kind, quote["categories"])
+                quote = cash_quote(entry, usage=cash_usage, **args)
+            except (ValueError, TypeError, KeyError):
+                pass
+            record["cost_cny"] = quote["cost_cny"]
+            record["cost_quote"] = {**deepcopy(self.cost_context), "estimate": quote,
+                                    "billable_tokens": cash_usage}
         if self.collector is not None:
             self.collector.calls.append(record)
+        if self.observer is not None:
+            self.observer.append(record)
         if self.ledger is not None:
             from .usage_ledger import record_call
 
@@ -198,6 +886,7 @@ async def measure_provider_call(call: Any, *, provider: str = "", **kwargs: Any)
 
             kwargs[key] = wrap(callback)
     token = measurement_active.set(True)
+    active = active_measurement.set(meter) if meter.enabled else None
     try:
         response = await call(**kwargs)
         meter.finish(
@@ -208,6 +897,8 @@ async def measure_provider_call(call: Any, *, provider: str = "", **kwargs: Any)
         meter.finish(status="interrupted")
         raise
     finally:
+        if active is not None:
+            active_measurement.reset(active)
         measurement_active.reset(token)
 
 
@@ -263,6 +954,7 @@ def instrument_client(client: Any, *, model: str = "", provider: str = "") -> An
             model=kwargs.get("model") or model, provider=provider, messages=kwargs.get("messages")
         )
         token = measurement_active.set(True)
+        active = active_measurement.set(meter) if meter.enabled else None
         try:
             result = await create(**kwargs)
             if kwargs.get("stream"):
@@ -273,6 +965,8 @@ def instrument_client(client: Any, *, model: str = "", provider: str = "") -> An
             meter.finish(status="failed")
             raise
         finally:
+            if active is not None:
+                active_measurement.reset(active)
             measurement_active.reset(token)
 
     client.chat.completions.create = measured_create

@@ -209,8 +209,10 @@ def _resolve_call_config(
         config = LLMConfig(
             model=model,
             api_key=api_key,
-            base_url=base_url,
-            effective_url=base_url,
+            profile_id=current.profile_id if current is not None else "",
+            model_id=current.model_id if current is not None else "",
+            base_url=base_url if base_url is not None else current.base_url if current is not None else None,
+            effective_url=base_url if base_url is not None else current.effective_url if current is not None else None,
             binding=provider_name,
             provider_name=provider_name,
             provider_mode=provider_mode,

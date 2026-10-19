@@ -356,3 +356,5 @@ it.each(["header", "documents"])(
     expect(retry).not.toHaveBeenCalled();
   },
 );
+
+vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ enabled: true, authenticated: true, isAdmin: true, userId: "fixture-admin", statusAvailable: true, loading: false, learningPolicy: null }) }));

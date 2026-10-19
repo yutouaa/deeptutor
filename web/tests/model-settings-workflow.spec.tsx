@@ -265,3 +265,5 @@ describe("provider/model settings", () => {
     expect(onPickMany).toHaveBeenCalledWith(["new-a", "new-b"]);
   });
 });
+
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));

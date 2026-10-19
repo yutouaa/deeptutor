@@ -1,4 +1,5 @@
 "use client";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 /**
  * Always-expanded model picker for the partner wizard — a plain radio list
@@ -88,6 +89,8 @@ export default function PartnerModelPicker({
   onChange: (selection: LLMSelection | null) => void;
 }) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const manager = auth.statusAvailable && (!auth.enabled || auth.isAdmin);
 
   if (loading) {
     return (
@@ -101,7 +104,7 @@ export default function PartnerModelPicker({
     return (
       <p className="text-[13px] text-[var(--muted-foreground)]">
         {t(
-          "Could not load the model catalog — the partner will use the system default.",
+          "Could not load plan models. Select an available model before starting.",
         )}
       </p>
     );
@@ -116,14 +119,14 @@ export default function PartnerModelPicker({
 
   return (
     <div className="max-h-[340px] space-y-1.5 overflow-y-auto pr-1">
-      <Row
+      {manager && <Row
         title={t("System default")}
         subtitle={
           defaultDetail ?? t("Follows whatever the system default model is.")
         }
         selected={value === null}
         onClick={() => onChange(null)}
-      />
+      />}
       {options.map((option) => (
         <Row
           key={llmSelectionKey(option)}
@@ -141,7 +144,7 @@ export default function PartnerModelPicker({
       ))}
       {options.length === 0 && (
         <p className="py-1 text-[13px] text-[var(--muted-foreground)]">
-          {t("No models configured yet — add providers in Settings → LLM.")}
+          {t("No active plan models. Contact the administrator.")}
         </p>
       )}
     </div>

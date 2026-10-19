@@ -69,10 +69,25 @@ class _LoginOperation:
     authorize_url: str
     deadline: float
     expected_generation: int
+    actor_id: str = ""
+    callback_received: bool = False
     operation_state: str = "waiting"
     error_code: str | None = None
     activated: bool = False
     task: asyncio.Task[None] | None = None
+
+
+def _require_admin_actor():
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.partners.scope import is_partner_user_id
+    from deeptutor.services.plans.access import current_billing_identity
+
+    actor = get_current_user_or_none()
+    billing = current_billing_identity()
+    if (actor is None or not actor.is_admin or is_partner_user_id(actor.id)
+        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))):
+        raise CodexAuthError("admin_required", "OAuth configuration requires an administrator.", 403)
+    return actor
 
 
 def parse_oauth_callback_url(
@@ -469,6 +484,7 @@ class CodexOAuthService:
         )
 
     async def start_login(self) -> dict[str, Any]:
+        actor = _require_admin_actor()
         async with self._operation_lock:
             if self._operation_is_active():
                 return self._login_start_payload(self._operation)
@@ -490,6 +506,7 @@ class CodexOAuthService:
                 ),
                 deadline=self._clock() + CODEX_LOGIN_TIMEOUT_SECONDS,
                 expected_generation=self._store.current_generation(),
+                actor_id=actor.id,
             )
             self._operation = operation
             operation.task = asyncio.create_task(self._run_login(operation))
@@ -531,9 +548,17 @@ class CodexOAuthService:
         recipient, and :meth:`receive_callback` revalidates under the lock.
         """
         operation = self._operation
-        if operation is None or not self._operation_is_active():
+        if operation is None or not self._callback_allowed(operation):
             return False
         return oauth_state_matches(state, operation.state_secret)
+
+    def _callback_allowed(self, operation: _LoginOperation) -> bool:
+        from deeptutor.services.mcp.manager import _admin_owner
+
+        return bool(
+            self._operation_is_active() and _admin_owner(operation.actor_id)
+            and self._clock() < operation.deadline and not operation.callback_received
+        )
 
     def awaits_callback(self) -> bool:
         """Whether this instance has a login waiting for a browser callback."""
@@ -547,7 +572,7 @@ class CodexOAuthService:
     ) -> None:
         async with self._operation_lock:
             operation = self._operation
-            if operation is None or not self._operation_is_active():
+            if operation is None or not self._callback_allowed(operation):
                 raise CodexAuthError(
                     "login_not_active",
                     "Codex sign-in is not waiting for a callback.",
@@ -559,6 +584,7 @@ class CodexOAuthService:
                     "Codex sign-in returned an invalid state.",
                     400,
                 )
+            operation.callback_received = True
             operation.callback.submit(OAuthCallbackResult(code=code, state=state, error=error))
 
     async def complete_login_with_callback_url(self, callback_url: str) -> dict[str, Any]:
@@ -573,6 +599,7 @@ class CodexOAuthService:
         same state check and hands the code to the same exchange, so PKCE, the
         registered redirect URI and owner binding are unchanged.
         """
+        _require_admin_actor()
         operation = self._operation
         if operation is None or not self._operation_is_active():
             raise CodexAuthError(
@@ -589,6 +616,11 @@ class CodexOAuthService:
             callback = await operation.callback.wait(
                 timeout=max(0, operation.deadline - self._clock())
             )
+            from deeptutor.services.mcp.manager import _admin_owner
+
+            if not _admin_owner(operation.actor_id) or self._clock() >= operation.deadline:
+                raise CodexAuthError("login_not_active", "Codex sign-in is no longer authorized.", 409)
+            operation.callback_received = True
             self._validate_callback(callback, operation.state_secret)
             operation.operation_state = "exchanging"
             payload = await self._oauth.exchange_code(
@@ -671,6 +703,7 @@ class CodexOAuthService:
             )
 
     async def cancel_login(self) -> dict[str, Any]:
+        _require_admin_actor()
         async with self._operation_lock:
             operation = self._operation
             if not self._operation_is_active() or operation is None:
@@ -685,6 +718,7 @@ class CodexOAuthService:
         return self.public_status()
 
     async def refresh_models(self) -> dict[str, Any]:
+        _require_admin_actor()
         async with self._catalog_sync_lock:
             token = await self.get_token()
             credentials = self._store.load_credentials()
@@ -849,6 +883,7 @@ class CodexOAuthService:
                 self._active_inferences -= 1
 
     async def logout(self) -> dict[str, Any]:
+        _require_admin_actor()
         async with self._inference_lock:
             if self._active_inferences:
                 raise CodexAuthError(
@@ -896,6 +931,7 @@ class CodexOAuthService:
         model_slug: str,
         reasoning_effort: str | None,
     ) -> dict[str, Any]:
+        _require_admin_actor()
         async with self._catalog_sync_lock:
 
             def mutate(catalog: dict[str, Any]) -> None:
@@ -1278,6 +1314,7 @@ def _owner_model_catalog_service() -> ModelCatalogService:
 
 
 def get_codex_oauth_service() -> CodexOAuthService:
+    _require_admin_actor()
     secrets_root = _codex_secrets_root()
     key = str(secrets_root)
     service = _SERVICE_INSTANCES.get(key)

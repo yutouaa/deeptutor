@@ -15,9 +15,39 @@ logger = logging.getLogger(__name__)
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
     """Returns ``(status, error)`` — status is ok/error/skipped."""
-    if job.owner.kind == "partner":
-        return await _execute_partner_job(job)
-    return await _execute_chat_job(job)
+    from deeptutor.multi_user.identity import get_user_by_id
+    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.paths import scope_for_user, user_context
+    from deeptutor.services.auth import AUTH_ENABLED
+    from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope
+    from deeptutor.services.plans.store import get_plan_store
+
+    if not job.owner.user_id or not job.state.dispatch_operation_id:
+        return "skipped", "billing: trusted account or saved dispatch operation is missing"
+    found = get_user_by_id(job.owner.user_id)
+    local = job.owner.user_id == "local-admin" and job.owner.is_admin and not AUTH_ENABLED
+    if not local and (not found or found[1].get("disabled") or (found[1].get("role") == "admin") != job.owner.is_admin):
+        return "skipped", "billing: saved account is no longer available"
+    user = CurrentUser(job.owner.user_id, found[0] if found else "local", "admin" if job.owner.is_admin else "user",
+                       scope_for_user(job.owner.user_id, is_admin=job.owner.is_admin))
+    identity = BillingIdentity(user.id, job.state.dispatch_operation_id, uuid.uuid4().hex, "cron", user.is_admin)
+    ledger = get_plan_store()
+    try:
+        with user_context(user), billing_scope(identity):
+            claim = await asyncio.to_thread(ledger.begin_execution, identity,
+                                           {"job_id": job.id, "due_at_ms": job.state.dispatch_due_at_ms,
+                                            "message": job.message, "owner": vars(job.owner)})
+            if not claim["created"]:
+                saved = ledger.operation(identity.operation_id, user.id, is_admin=user.is_admin)
+                if saved["status"] == "complete":
+                    return tuple(saved["result"]["outcome"])
+                return "skipped", "billing: original dispatch requires reconciliation; it will not be resent"
+            result = await (_execute_partner_job(job) if job.owner.kind == "partner" else _execute_chat_job(job))
+            await asyncio.to_thread(ledger.update_execution, identity, result={"outcome": list(result)})
+            await asyncio.to_thread(ledger.finish_execution, identity, "settled" if result[0] == "ok" else "failed")
+            return result
+    except PlanAccessError as exc:
+        return "skipped", f"billing: {exc.code}"
 
 
 def _reminder_prompt(job: CronJob) -> str:
@@ -129,6 +159,10 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
     from deeptutor.multi_user.paths import local_admin_user, scope_for_user, user_context
     from deeptutor.runtime.turn_engine import get_turn_engine
     from deeptutor.services.session import get_sqlite_session_store
+    from deeptutor.services.session._turn_runtime_shared import (
+        _assemble_persisted_answer, _retracted_round_call_id, _should_capture_assistant_content,
+    )
+    from deeptutor.services.plans.access import current_billing_identity
 
     if job.owner.is_admin:
         user = local_admin_user()
@@ -146,6 +180,11 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
         session = await store.get_session(job.owner.session_id)
         if session is None:
             return "error", "session no longer exists"
+        from deeptutor.services.model_selection.runtime import activate_llm_selection, reset_llm_selection
+        from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+
+        selection = apply_allowed_llm_selection((session.get("preferences") or {}).get("llm_selection"))
+        _, llm_token = activate_llm_selection(selection)
 
         history = await store.get_messages_for_context(job.owner.session_id)
         context = UnifiedContext(
@@ -167,30 +206,62 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
 
         final_text = ""
         errors: list[str] = []
-        async for event in get_turn_engine().execute(context):
-            meta: dict[str, Any] = event.metadata or {}
-            if event.type == StreamEventType.RESULT and event.source == "chat":
-                final_text = str(meta.get("response") or "")
-            elif event.type == StreamEventType.ERROR and event.content:
-                errors.append(event.content)
+        segments: list[tuple[str | None, str]] = []
+        retracted: set[str] = set()
+        failure = None
+        try:
+            async for event in get_turn_engine().execute(context):
+                meta: dict[str, Any] = event.metadata or {}
+                if event.type == StreamEventType.RESULT and event.source == "chat":
+                    final_text = str(meta.get("response") or "")
+                elif event.type == StreamEventType.ERROR and event.content:
+                    errors.append(event.content)
+                if _should_capture_assistant_content(event):
+                    segments.append((meta.get("call_id"), event.content))
+                call_id = _retracted_round_call_id(event)
+                if call_id:
+                    retracted.add(call_id)
+        except Exception as exc:
+            failure = exc
+            errors.append(str(exc))
+            if not segments and getattr(exc, "partial_text", ""):
+                segments.append((None, exc.partial_text))
+        finally:
+            reset_llm_selection(llm_token)
 
+        unfinished = bool(failure or errors or not final_text.strip())
+        final_text = final_text or _assemble_persisted_answer(segments, retracted)
         if not final_text.strip():
+            if failure:
+                raise failure
             return "error", (errors[-1] if errors else "turn produced no answer")
 
+        billing = current_billing_identity()
+        metadata = {"cron_job_id": job.id, "partial": unfinished,
+                    **({"operation_id": billing.operation_id} if billing else {})}
         await store.add_message(
             session_id=job.owner.session_id,
             role="user",
             content=prompt,
             capability="chat",
-            metadata={"cron_job_id": job.id},
+            metadata=metadata,
         )
         await store.add_message(
             session_id=job.owner.session_id,
             role="assistant",
             content=final_text,
             capability="chat",
-            metadata={"cron_job_id": job.id},
+            metadata=metadata,
         )
+        if unfinished:
+            if billing:
+                from deeptutor.services.plans.store import get_plan_store
+                await asyncio.to_thread(get_plan_store().update_execution, billing,
+                                        partial_result={"session_id": job.owner.session_id,
+                                                        "content": final_text, "unfinished": True})
+            if failure:
+                raise failure
+            return "error", (errors[-1] if errors else "turn produced no final answer")
         await _maybe_send_desktop_notification(job, final_text)
     return "ok", None
 

@@ -1851,7 +1851,15 @@ function EnvRequirements({
 
 /* ------------------------------ Main component ---------------------------- */
 
-export default function EngineDetail({
+export default function EngineDetail(props: EngineDetailProps) {
+  const { t } = useTranslation();
+  const auth = useAuthStatus();
+  if (auth.loading || !auth.statusAvailable) return <p role="status">{t("Unable to confirm account access.")}</p>;
+  if (auth.enabled && !auth.isAdmin) return <div className="p-6"><p>{t("Models and services are managed by the administrator.")}</p><button type="button" onClick={props.onBack}>{t("Knowledge Center")}</button></div>;
+  return <EngineDetailManager {...props} />;
+}
+
+function EngineDetailManager({
   provider,
   kbs,
   onBack,

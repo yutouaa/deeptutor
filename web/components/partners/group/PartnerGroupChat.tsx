@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/shared/ui";
+import { PlanAdmissionStatus } from "@/features/plans/MyPlanSection";
 
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
@@ -75,6 +77,9 @@ export default function PartnerGroupChat({
     askPeer,
     summarizeRound,
     cancel,
+    pendingOperation,
+    operationId,
+    confirmOperation,
   } = useGroupSession(group, sessionKey);
 
   // Match direct Partner chat: export only persisted messages, never a
@@ -239,7 +244,12 @@ export default function PartnerGroupChat({
                   />
                 ))
               )}
-              {error ? (
+              {pendingOperation && <div role="status" className="space-y-2 rounded-xl border border-border p-3 text-sm">
+                <p>{t("Confirm the original request before starting another attempt.")}</p>
+                {typeof pendingOperation.body.content === "string" && <p className="whitespace-pre-wrap break-words text-muted-foreground">{pendingOperation.body.content}</p>}
+                <Button variant="secondary" size="sm" onClick={() => void confirmOperation()}>{t("Confirm original result")}</Button>
+              </div>}
+              {error && !pendingOperation ? (
                 // The raw backend reason is kept — it is what makes a failure
                 // diagnosable — but it is framed so the user knows what it means.
                 <div className="flex items-start gap-2 rounded-xl border border-red-500/25 bg-red-500/[0.04] px-3.5 py-2.5">
@@ -272,7 +282,7 @@ export default function PartnerGroupChat({
           onDraftChange={reportDraft}
           members={group.members}
           running={running}
-          connected={connected}
+          connected={connected && !pendingOperation}
           quote={quote}
           onClearQuote={() => setQuote(null)}
           onSend={(content, mentions) => {
@@ -283,6 +293,7 @@ export default function PartnerGroupChat({
           }}
           onCancel={cancel}
         />
+        <div className="px-4 py-2"><PlanAdmissionStatus operationId={operationId} replyComplete={!running} /></div>
       </div>
 
       <GroupSidePanel

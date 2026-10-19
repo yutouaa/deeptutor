@@ -115,6 +115,7 @@ class CancelTurnCommand(WireModel):
 class RegenerateCommand(WireModel):
     type: Literal["regenerate"] = "regenerate"
     session_id: str = Field(min_length=1)
+    operation_id: str = Field(min_length=1, max_length=128)
     overrides: dict[str, Any] = Field(default_factory=dict)
     protocol_version: Literal["2.0"]
 

@@ -1739,6 +1739,8 @@ class AgentLoop:
             return await self._single_shot_stream(kwargs)
         try:
             return await self.client.chat.completions.create(**kwargs)
+        except PermissionError:
+            raise
         except Exception as exc:
             if (
                 kwargs.get("tools")

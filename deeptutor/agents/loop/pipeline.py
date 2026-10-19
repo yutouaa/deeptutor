@@ -1375,11 +1375,17 @@ class AgenticLoopPipeline:
             kwargs["language"] = context.language or "en"
         elif tool_name in {"reason", "brainstorm"}:
             kwargs["_language"] = context.language or "en"
+            kwargs.setdefault("context", context.user_message)
         elif tool_name == "load_tools":
             kwargs["_tool_loader"] = self._deferred_loader
         elif tool_name == "cron":
             # Owner routing is supplied server-side — the model never picks
             # where a scheduled task's output lands.
+            from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
+
+            billing = current_billing_identity()
+            if billing is None:
+                raise PlanAccessError("billing_identity_missing", "The scheduled task payer is missing")
             meta = context.metadata or {}
             cron_job_id = str(meta.get("cron_job_id") or meta.get("_cron_job_id") or "")
             kwargs["_cron_in_context"] = bool(
@@ -1397,18 +1403,12 @@ class AgenticLoopPipeline:
                     "language": context.language or "en",
                 }
             else:
-                from deeptutor.multi_user.context import get_current_user
-
-                user = get_current_user()
                 kwargs["_cron_owner"] = {
                     "kind": "chat",
-                    "user_id": user.id,
-                    "is_admin": user.is_admin,
                     "session_id": context.session_id,
                     "language": context.language or "en",
                 }
-        elif tool_name in {"reason", "brainstorm"}:
-            kwargs.setdefault("context", context.user_message)
+            kwargs["_cron_owner"].update(user_id=billing.account_id, is_admin=billing.is_admin)
         elif tool_name == "paper_search":
             kwargs.setdefault("max_results", 3)
             kwargs.setdefault("years_limit", 3)

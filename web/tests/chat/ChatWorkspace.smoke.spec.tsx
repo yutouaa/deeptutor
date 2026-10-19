@@ -7,6 +7,9 @@ import type { StreamEvent } from '@/features/chat/model/protocol'
 
 initI18n('en')
 
+vi.mock('@/features/plans/MyPlanSection', () => ({ PlanAdmissionStatus: () => null, usePlanAdmission: () => ({ allowed: true, reload: vi.fn() }) }))
+
+
 /**
  * Smoke coverage for the chat home surface (DT-21 top-15 gap #2).
  *
@@ -123,7 +126,7 @@ vi.mock('@/hooks/useComposerResources', () => ({
 
 vi.mock('@/hooks/useLLMOptions', () => ({
   useLLMOptions: () => ({
-    options: [],
+    options: [{ profile_id: 'fixture-profile', model_id: 'fixture-model', model: 'fixture-model', profile_name: 'Fixture', provider: 'openai', model_name: 'Fixture', is_active_default: false }],
     activeDefault: null,
     loading: false,
     error: '',
@@ -235,7 +238,7 @@ function emptyChatState(): ChatState {
     activeCapability: '',
     workspaceMode: null,
     knowledgeBases: [],
-    llmSelection: null,
+    llmSelection: { profile_id: 'fixture-profile', model_id: 'fixture-model' },
     masteryPathId: null,
     masterySessionMode: null,
     workspaceId: null,
