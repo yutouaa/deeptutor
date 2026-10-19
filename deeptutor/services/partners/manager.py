@@ -912,10 +912,14 @@ class PartnerManager:
             self._load_auto_start(partner_id, default=True) if preserve_auto_start else False
         )
 
-        for task in instance.tasks:
+        tasks = [
+            *instance.tasks,
+            *(turn.task for turn in instance.live_turns.values() if turn.task is not None),
+        ]
+        for task in tasks:
             if not task.done():
                 task.cancel()
-        for task in instance.tasks:
+        for task in tasks:
             try:
                 await asyncio.wait_for(asyncio.shield(task), timeout=5.0)
             except (asyncio.CancelledError, asyncio.TimeoutError):
@@ -1360,7 +1364,11 @@ class PartnerManager:
                 self._drive_web_turn(partner_id, session_key, content, media or [], turn),
                 name=f"partner:{partner_id}:webturn",
             )
-            def cancelled_before_run(task):
+
+            def cancelled_before_run(task: asyncio.Task) -> None:
+                # A task cancelled before its first step never enters the
+                # driver's try/except, but subscribers and its lease still need
+                # the terminal notification. 本 fork 另需把终态写入点数账本。
                 if task.cancelled() and not turn.done:
                     turn.finish([{"type": "stopped"}])
                     ledger.update_execution(identity, terminal=turn.terminal, partial_result={
@@ -1836,8 +1844,8 @@ the classroom.
 )
 
 # Verbatim texts of retired seeds (including the TutorBot-era variants).
-# A library entry that still matches one of these — or that sits on a seed
-# id and still mentions TutorBot — is an untouched old seed: safe to swap
+# A library entry that still matches one of these on a known seed
+# id is an untouched old seed: safe to swap
 # for the current template without losing any user writing.
 _TUTORBOT_SEED = (
     "# Soul\n\nI am TutorBot, a personal learning companion.\n\n"
@@ -1885,9 +1893,7 @@ _LEGACY_SOUL_ID_ALIASES = {"default-tutorbot": "companion", "default": "companio
 
 def _is_stale_seed(entry: dict[str, str]) -> bool:
     content = str(entry.get("content") or "")
-    return content.strip() in {c.strip() for c in _SUPERSEDED_SOUL_CONTENTS} or (
-        "tutorbot" in content.lower()
-    )
+    return content.strip() in {c.strip() for c in _SUPERSEDED_SOUL_CONTENTS}
 
 
 def _refresh_stale_default_souls(

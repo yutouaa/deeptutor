@@ -705,7 +705,14 @@ export default memo(function ChatComposer({
   const admissionBlocked = !awaitingUserReply && (modelBlocked || !admission.allowed);
   const doSend = useCallback(
     (content: string) => {
-      if (admissionBlocked) return;
+      // Keyboard and button submissions share the same admission checks.
+      // A refused submission must leave the draft in the input.
+      if (admissionBlocked) return false;
+      if (isStreaming && !awaitingUserReply) return false;
+      if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
+        onRequestConfigConfirm();
+        return false;
+      }
       onSend(content);
       if (!restoreFailedRef.current) {
         void saveWorkspaceDraft({ text: "", attachments: [] }).catch(() => {});
@@ -716,8 +723,10 @@ export default memo(function ChatComposer({
       // composer into the conversation layout. Restore it after that update
       // so the user can keep typing, including after switching back to the tab.
       focusTextarea();
+      return true;
     },
-    [focusTextarea, onSend, admissionBlocked],
+    [admissionBlocked, awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
+      focusTextarea, isStreaming, onRequestConfigConfirm, onSend],
   );
 
   const { board: taskBoard } = useTaskBoard();
@@ -936,14 +945,18 @@ export default memo(function ChatComposer({
       ),
     });
   }
-  if (knowledgeBases.length > 0) {
+  if (onToggleKB) {
     resourceItems.push({
       key: "knowledge",
       group: "Reference materials",
       summary: selectedKnowledgeBases.length
         ? `${selectedKnowledgeBases.length} ${t("selected")}`
-        : t("Default"),
-      onClear: () => [...selectedKnowledgeBases].forEach(onToggleKB),
+        : knowledgeBases.length > 0
+          ? t("Default")
+          : t("No KB"),
+      onClear: selectedKnowledgeBases.length
+        ? () => [...selectedKnowledgeBases].forEach(onToggleKB)
+        : undefined,
       label: t("Knowledge"),
       icon: Database,
       count: selectedKnowledgeBases.length,
@@ -1128,7 +1141,7 @@ export default memo(function ChatComposer({
             ref={inputHandleRef}
             textareaRef={textareaRef}
             isVisualizeMode={isVisualizeMode}
-            isStreaming={isStreaming}
+            isStreaming={streamingBlocksSend}
             canSendEmpty={hasReferences}
             onSend={doSend}
             onInputChange={handleInputChange}
