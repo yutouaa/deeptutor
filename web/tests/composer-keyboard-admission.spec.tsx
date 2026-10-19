@@ -12,6 +12,13 @@ vi.mock("@/lib/workspace-drafts", () => ({
   readWorkspaceDraft: async () => null,
   saveWorkspaceDraft: async () => undefined,
 }));
+// 本 fork：发送还要通过套餐准入；本用例只验证键盘与配置确认，准入固定为放行。
+vi.mock("@/features/plans/MyPlanSection", () => ({
+  usePlanAdmission: () => ({
+    allowed: true, snapshot: null, checking: false, failed: false, reload: async () => undefined,
+  }),
+  PlanAdmissionStatus: () => null,
+}));
 
 function composer(overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) {
   const onSend = vi.fn();
@@ -24,7 +31,12 @@ function composer(overrides: Partial<ComponentProps<typeof ChatComposer>> = {}) 
     attachments: [], attachmentError: null,
     activeCap: { value: "", label: "Chat", description: "Chat", icon: MessageSquare,
       allowedTools: [] },
-    knowledgeBases: [], llmOptions: [], activeLLMDefault: null, llmSelection: null,
+    // 本 fork：发送前必须选中当前套餐内的模型，否则准入会先于配置确认拦下。
+    knowledgeBases: [],
+    llmOptions: [{ profile_id: "fixture", model_id: "allowed", model: "allowed",
+      model_name: "Allowed model", profile_name: "Fixture", provider: "custom",
+      is_active_default: true }],
+    activeLLMDefault: null, llmSelection: { profile_id: "fixture", model_id: "allowed" },
     llmOptionsLoading: false, llmOptionsError: false,
     selectedNotebookRecords: [], selectedBookReferences: [], selectedHistorySessions: [],
     selectedAgentSessions: [], selectedQuestionEntries: [], notebookReferenceGroups: [],

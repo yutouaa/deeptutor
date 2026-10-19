@@ -129,8 +129,14 @@ class TurnApplicationService:
         try:
             identity = capture_billing_identity(operation_id, "turn")
             ledger = get_plan_store()
+            # 与官方 _submission_digest 保持同一规范化：session_id 与 workspace_id
+            # 是服务端分配的路由信息，丢回执后原样重发的请求不带它们，
+            # 不能因此被当成“请求已变更”。内容与工具等仍参与摘要。
+            ledger_request = {
+                key: value for key, value in data.items() if key not in {"session_id", "workspace_id"}
+            }
             claim = await asyncio.to_thread(ledger.begin_execution, identity,
-                {**data, "effective_workspace_id": current_workspace_id()})
+                {**ledger_request, "effective_workspace_id": current_workspace_id()})
             if not claim["created"]:
                 store, _ = self._resolve()
                 session = await store.get_session(claim.get("session_id", "")) if claim.get("session_id") else None

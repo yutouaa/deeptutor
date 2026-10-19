@@ -34,6 +34,7 @@ def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
     maintenance = any(part in filename for part in (
         "/tests/services/llm/", "/tests/core/", "/tests/agents/chat/",
         "/tests/services/memory/", "/tests/api/routers/test_co_writer_contract.py",
+        "/tests/api/test_co_writer.py",
         "/tests/api/test_memory_router_contract.py", "/tests/services/test_suggestions.py"))
     token = set_current_user(local_admin_user()) if maintenance else None
     identity = BillingIdentity("local-admin", uuid4().hex, uuid4().hex,

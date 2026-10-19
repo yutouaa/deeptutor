@@ -20,6 +20,7 @@ import pytest
 from deeptutor.app.service import TurnApplicationService
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.runtime.coordination import MemoryCoordinator
+from deeptutor.services.plans.access import PlanAccessError
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 
@@ -192,10 +193,12 @@ async def test_resend_while_submission_is_still_parked_replays_the_same_turn(
 async def test_resend_after_worker_lost_reap_reuses_session_and_user_message(
     tmp_path, llm_and_context
 ) -> None:
-    """After the zombie is reaped, the resend lands in the same conversation.
+    """After the zombie is reaped, a same-id resend replays the original turn.
 
-    The new turn reuses the original user row (no duplicate answer), the
-    done event points back at it, and no second session is created.
+    官方 v1.6.15 的契约是“同一提交 ID 重发会新开回合并复用原用户消息”。本分支的点数
+    账本把 worker 丢失视为结果未知：原操作的预占保持冻结等待核对，同一操作 ID 不得
+    盲目重发，所以账本按同一操作回放原失败回合，既不 fork 会话、不新增用户消息，
+    也不再次执行。想重试的学习者使用新的提交 ID（前端手动重发即如此）。
     """
     engine = _PausableEngine()
     store, session, turn = await _park_lost_submission(tmp_path, engine)
@@ -216,18 +219,13 @@ async def test_resend_after_worker_lost_reap_reuses_session_and_user_message(
     resent_session, resent_turn = await app_b.start_turn(_payload())
 
     assert resent_session["id"] == session["id"], "the resend must not fork the conversation"
-    assert resent_turn["id"] != turn["id"]
+    assert resent_turn["id"] == turn["id"], "the ledger replays the original failed operation"
+    assert (await store.get_turn(turn["id"]))["status"] == "failed"
     assert len(await store.list_sessions()) == 1
-    async for _event in app_b.subscribe_turn(resent_turn["id"]):
-        pass
     rows = await store.get_messages(session["id"])
-    assert [row["role"] for row in rows] == ["user", "assistant"]
+    assert [row["role"] for row in rows] == ["user"], "no duplicate answer may be recorded"
     assert rows[0]["id"] == original_user["id"], "the original answer must be reused verbatim"
-    done = [
-        event async for event in app_b.subscribe_turn(resent_turn["id"]) if event["type"] == "done"
-    ]
-    assert done and done[-1]["metadata"]["user_message_id"] == original_user["id"]
-    assert engine.started == 2, "only the resend may execute; the replay must not re-run it"
+    assert engine.started == 1, "an unknown-outcome operation must not be blindly re-executed"
 
 
 @pytest.mark.asyncio
@@ -254,14 +252,14 @@ async def test_cancelling_the_zombie_opens_the_same_resend_path(tmp_path, llm_an
     engine.finish_without_waiting = True
     resent_session, resent_turn = await app_b.start_turn(_payload())
 
+    # 与上一用例相同的本分支契约：同一操作 ID 回放原失败回合，不再次执行。
     assert resent_session["id"] == session["id"]
-    assert resent_turn["id"] != turn["id"]
+    assert resent_turn["id"] == turn["id"]
     assert len(await store.list_sessions()) == 1
-    async for _event in app_b.subscribe_turn(resent_turn["id"]):
-        pass
     rows = await store.get_messages(session["id"])
-    assert [row["role"] for row in rows] == ["user", "assistant"]
+    assert [row["role"] for row in rows] == ["user"]
     assert rows[0]["id"] == original_user["id"]
+    assert engine.started == 1
 
 
 @pytest.mark.asyncio
@@ -282,7 +280,9 @@ async def test_resend_cannot_swap_content_after_the_zombie_failed(
     reaped = await _wait_for_status(store, turn["id"], "failed")
     assert reaped["failure_code"] == "worker_lost"
 
-    with pytest.raises(RuntimeError, match="different request"):
+    # 官方由消息预留拒绝（RuntimeError）；本分支的点数账本先按操作摘要拒绝
+    # （PlanAccessError），两者都是“换内容不可劫持同一提交 ID”。
+    with pytest.raises((RuntimeError, PlanAccessError), match="different request|request changed"):
         await app_b.start_turn({**_payload(), "content": "a different answer"})
     assert len(await store.list_sessions()) == 1
     rows = await store.get_messages(session["id"])
