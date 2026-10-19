@@ -248,6 +248,7 @@ class VisualEvidence:
     sources: list[dict[str, Any]] = field(default_factory=list)
     images: list[tuple[dict[str, Any], bytes]] = field(default_factory=list)
     error: str = ""
+    private_content: str = ""
 
     def model_message(self, *, language: str = "en") -> dict[str, Any] | None:
         parts = []
@@ -542,7 +543,7 @@ def retrieve_visual(
                 )
             images.append(loaded)
             break
-    sources, paragraphs = [], []
+    sources, paragraphs, private_paragraphs = [], [], []
     for record, _data in images:
         image_url = source_url(kb_name, record, image=True)
         location = source_url(kb_name, record)
@@ -571,26 +572,39 @@ def retrieve_visual(
                     zh="\n[结构化表格摘录已截断；解读省略的单元格前，请检查原始页面。]",
                 )
             )
-        paragraphs.append(
-            localized_prompt(
-                language,
-                en=f"Source: {record['source_path']}, page {record.get('page_number') or 'unverified'}."
-                f"\n![Original source evidence]({image_url})\n[Original document]({location})"
-                f"\nCaption: {record.get('caption') or missing}"
-                f"\nSection: {record.get('section') or missing}"
-                "\nNearby explanation: "
-                f"{record.get('context') or record.get('text') or missing}"
-                f"\nStructured table (if supplied): {table}"
-                f"\nNotes: {record.get('notes') or missing}",
-                zh=f"来源：{record['source_path']}，第 {record.get('page_number') or '未验证'} 页。"
-                f"\n![原始来源证据]({image_url})\n[原始文档]({location})"
-                f"\n图表标题：{record.get('caption') or missing}"
-                f"\n章节：{record.get('section') or missing}"
-                "\n附近说明："
-                f"{record.get('context') or record.get('text') or missing}"
-                f"\n结构化表格（如已提供）：{table}\n备注：{record.get('notes') or missing}",
-            )
+        # 官方 v1.6.15 把公开段落与私有核验段落共用的 identity / facts 拆出来；
+        # 本 fork 保留中英双语文案，因此两者都经 localized_prompt 生成。
+        identity = localized_prompt(
+            language,
+            en=f"Source: {record['source_path']}, page {record.get('page_number') or 'unverified'}.",
+            zh=f"来源：{record['source_path']}，第 {record.get('page_number') or '未验证'} 页。",
         )
+        facts = localized_prompt(
+            language,
+            en=f"Caption: {record.get('caption') or missing}"
+            f"\nSection: {record.get('section') or missing}"
+            "\nNearby explanation: "
+            f"{record.get('context') or record.get('text') or missing}"
+            f"\nStructured table (if supplied): {table}"
+            f"\nNotes: {record.get('notes') or missing}",
+            zh=f"图表标题：{record.get('caption') or missing}"
+            f"\n章节：{record.get('section') or missing}"
+            "\n附近说明："
+            f"{record.get('context') or record.get('text') or missing}"
+            f"\n结构化表格（如已提供）：{table}\n备注：{record.get('notes') or missing}",
+        )
+        evidence_link = localized_prompt(
+            language,
+            en=f"![Original source evidence]({image_url})\n[Original document]({location})",
+            zh=f"![原始来源证据]({image_url})\n[原始文档]({location})",
+        )
+        source_hash = localized_prompt(
+            language,
+            en=f"Source hash: {record['source_document_id']}",
+            zh=f"来源哈希：{record['source_document_id']}",
+        )
+        paragraphs.append(f"{identity}\n{evidence_link}\n{facts}")
+        private_paragraphs.append(f"{identity}\n{source_hash}\n{facts}")
     return VisualEvidence(
         "\n\n".join(paragraphs)
         + localized_prompt(
@@ -605,4 +619,13 @@ def retrieve_visual(
         ),
         sources,
         images,
+        private_content="\n\n".join(private_paragraphs)
+        + localized_prompt(
+            language,
+            en="\nPrivate source evidence for verification. To display an original view, "
+            "request explicit rag presentation with these exact source selectors. "
+            "Inspect supplied pixels before making visual claims.",
+            zh="\n以下为用于核验的私有来源证据。若要展示原始视图，请使用这些准确的来源选择器"
+            "显式请求 rag 展示。作出视觉判断前，请先检查所提供的像素。",
+        ),
     )
