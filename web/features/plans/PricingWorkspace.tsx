@@ -13,10 +13,39 @@ import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePrevi
 
 type Kind = "price" | "conversion";
 type Pending = { kind: "price"; body: PriceSaveRequest; text: string } | { kind: "conversion"; body: ConversionSaveRequest; text: string };
+type JsonRecord = Record<string, unknown>;
 type Props = {
   catalog: PricingIndex | null; storageKey: string; active: boolean; blocked: boolean;
   refreshCatalog: () => Promise<void>; onBack: () => void;
   onStateChange: (state: { dirty: boolean; pending: boolean }) => void;
+};
+
+const asRecord = (value: unknown): JsonRecord => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
+const documentEntries = (document: JsonRecord | null | undefined): JsonRecord[] => Array.isArray(document?.entries) ? document.entries.filter(entry => entry && typeof entry === "object" && !Array.isArray(entry)) as JsonRecord[] : [];
+const findEntry = (document: JsonRecord | null | undefined, profileId: string, modelId: string) => documentEntries(document).find(entry => String(entry.profile_id ?? "") === profileId && String(entry.model_id ?? "") === modelId);
+const categorySummary = (categories: unknown, t: (key: string) => string) => {
+  const values = asRecord(categories);
+  return ["input", "output", "cache_read", "cache_write", "reasoning"].map(category => {
+    const item = asRecord(values[category]);
+    const status = String(item.status ?? "unknown");
+    const label = t(`Rate: ${category}`);
+    if (status === "priced") return `${label}: ${status} ${String(item.price_cny ?? "—")} CNY`;
+    if (status === "included") return `${label}: ${status} (${String(item.included_in ?? "—")})`;
+    return `${label}: ${status}`;
+  }).join(" · ");
+};
+const entrySummary = (document: JsonRecord | null | undefined, entry: JsonRecord | undefined, t: (key: string) => string) => {
+  if (!entry) return "—";
+  const pricing = asRecord(entry.pricing);
+  const kind = String(pricing.kind ?? "unknown");
+  if (kind === "daily_bands" && Array.isArray(pricing.bands)) {
+    const bands = pricing.bands.map(band => {
+      const value = asRecord(band);
+      return `${String(value.start ?? "—")}–${String(value.end ?? "—")}: ${categorySummary(value.categories, t)}`;
+    }).join(" · ");
+    return `unit ${String(document?.unit ?? "—")}; ${kind}; ${bands || "unknown"}`;
+  }
+  return `unit ${String(document?.unit ?? "—")}; ${kind}; ${categorySummary(pricing.categories, t)}`;
 };
 
 export default function PricingWorkspace({ catalog, storageKey, active, blocked, refreshCatalog, onBack, onStateChange }: Props) {
@@ -135,15 +164,22 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   const pendingRow = (kind: Kind) => {
     const item = pending[kind];
     return item && <div className="space-y-2 rounded-lg border border-border p-3">
-      <p>{t("The result is still being confirmed. Query the original operation.")}</p>
+      <p role="status" aria-live="polite">{t("The result is still being confirmed. Query the original operation.")}</p>
       <p className="break-all text-xs">{item.body.operation_id}</p>
       <div className="flex flex-wrap gap-2"><Button disabled={busy[kind]} onClick={() => void query(item)}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy[kind] || !canResend[kind]} onClick={() => void submit(item)}>{t("Resend the same operation")}</Button></div>
     </div>;
   };
   if (!active) return null;
   const entries = review?.preview.document.entries;
+  const baseDocument = review && catalog?.price_versions.find(version => version.version === review.request.base_price_version)?.document;
+  const differenceSummary = (kind: "added" | "changed" | "missing" | "mapping_changed") => review?.preview.differences[kind].map((identity, index) => {
+    const previous = findEntry(baseDocument, identity.profile_id, identity.model_id);
+    const current = findEntry(review.preview.document, identity.profile_id, identity.model_id);
+    return <div key={index} className="break-words [overflow-wrap:anywhere]"><p>{identity.profile_id} / {identity.model_id}</p><p className="text-xs text-muted-foreground">{entrySummary(baseDocument, previous, t)} → {entrySummary(review.preview.document, current, t)}</p></div>;
+  });
+  const confirmBusy = confirm === "conversion" ? !!busy.conversion : !!busy.price;
   return <section hidden={!active} className="min-w-0 space-y-6" aria-label={t("CNY cost price import")}>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost price import")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" onClick={onBack}>{t("Return to plan draft")}</Button></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost price import")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</Button></div>
     {error && <InlineAlert tone="danger">{error}</InlineAlert>}
     {!catalog && <p role="status">{t("Pricing versions are unavailable. Refresh before saving.")}</p>}
     <Button variant="secondary" disabled={!!busy.price || !!busy.conversion} onClick={() => void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions"))))}>{t("Refresh pricing versions")}</Button>
@@ -159,9 +195,9 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
       </fieldset>
       {review && <div className="min-w-0 space-y-4" aria-label={t("Price review")}>
         {!reviewCurrent && <InlineAlert tone="warning">{t("Pricing versions changed. Refresh and preview again before saving.")}</InlineAlert>}
-        <p>{t(review.preview.blockers.length ? "Draft only: resolve the listed blockers before generating plan rates." : "Price document ready for review")}</p>
+        <p role="status" aria-live="polite">{t(review.preview.blockers.length ? "Draft only: resolve the listed blockers before generating plan rates." : "Price document ready for review")}</p>
         {review.preview.blockers.length > 0 && <ul className="space-y-2 text-sm" aria-label={t("Price blockers")}>{review.preview.blockers.map((item, index) => <li key={index} className="break-words [overflow-wrap:anywhere]"><span>{item.path}</span>: {item.reason}</li>)}</ul>}
-        <dl className="grid min-w-0 gap-4 lg:grid-cols-2">{(["added", "changed", "missing", "mapping_changed"] as const).map(kind => <div key={kind} className="min-w-0"><dt className="font-medium">{t(`Price difference: ${kind}`)}</dt><dd className="mt-1 space-y-1 text-sm">{review.preview.differences[kind].length ? review.preview.differences[kind].map((identity, index) => <p key={index} className="break-words [overflow-wrap:anywhere]">{identity.profile_id} / {identity.model_id}</p>) : "—"}</dd></div>)}</dl>
+        <dl className="grid min-w-0 gap-4 lg:grid-cols-2">{(["added", "changed", "missing", "mapping_changed"] as const).map(kind => <div key={kind} className="min-w-0"><dt className="font-medium">{t(`Price difference: ${kind}`)}</dt><dd className="mt-1 space-y-2 text-sm">{review.preview.differences[kind].length ? differenceSummary(kind) : "—"}</dd></div>)}</dl>
         {Array.isArray(entries) && <div className="space-y-3 text-sm" aria-label={t("Price sources")}>{entries.map((entry: Record<string, unknown>, index) => <div key={index} className="min-w-0 border-t border-border pt-3 [overflow-wrap:anywhere]"><p>{String(entry.profile_id ?? "—")} / {String(entry.model_id ?? "—")} · {String(entry.supplier_model ?? "—")}</p><p>{t("Price source")}: {String(entry.source_url ?? "—")}</p><p>{t("Checked at")}: {String(entry.checked_at ?? "—")} · {t("Effective from")}: {String(entry.effective_from ?? "—")} · {t("Effective until")}: {String(entry.effective_until ?? "—")}</p><p>{t("Billing time basis")}: {String(entry.billing_time_basis ?? "—")}</p></div>)}</div>}
         <details><summary className="cursor-pointer text-sm">{t("Normalized price document")}</summary><pre className="mt-3 min-w-0 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{JSON.stringify(review.preview.document, null, 2)}</pre></details>
         <div className="flex flex-wrap gap-2"><Button disabled={writeBlocked || !!busy.price || !!pending.price || !reviewCurrent || !!review.preview.blockers.length} onClick={() => setConfirm("ready")}>{t("Save price version")}</Button><Button variant="secondary" disabled={writeBlocked || !!busy.price || !!pending.price || !reviewCurrent} onClick={() => setConfirm("draft")}>{t("Save draft version")}</Button></div>
@@ -178,7 +214,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
       {notice.conversion && <p role="status" className="break-words [overflow-wrap:anywhere]">{notice.conversion}</p>}{pendingRow("conversion")}
       <details><summary className="cursor-pointer text-sm">{t("Saved conversion rules")}</summary>{catalog?.conversion_versions.map(version => <p key={version.version} className="break-words text-sm [overflow-wrap:anywhere]">{version.version} · {t("Points per CNY yuan (N)")}: {version.points_per_cny} · {version.saved_at}</p>)}</details>
     </section>
-    <Dialog open={!!confirm} title={t(confirm === "conversion" ? "Confirm conversion rule version" : confirm === "draft" ? "Confirm draft price version" : "Confirm ready price version")} onClose={() => setConfirm(null)} closeLabel={t("Close")} busy={confirm === "conversion" ? busy.conversion : busy.price} footer={<><Button data-autofocus variant="secondary" onClick={() => setConfirm(null)}>{t("Return to review")}</Button><Button onClick={confirmSave}>{t("Confirm")}</Button></>}>
+    <Dialog open={!!confirm} title={t(confirm === "conversion" ? "Confirm conversion rule version" : confirm === "draft" ? "Confirm draft price version" : "Confirm ready price version")} onClose={() => setConfirm(null)} closeLabel={t("Close")} busy={confirmBusy} footer={<><Button data-autofocus variant="secondary" disabled={confirmBusy} onClick={() => setConfirm(null)}>{t("Return to review")}</Button><Button disabled={confirmBusy || writeBlocked} loading={confirmBusy} onClick={confirmSave}>{t("Confirm")}</Button></>}>
       <p>{t("This saves one immutable version. Return to the plan draft and save its next template version separately.")}</p>
       {confirm === "conversion" ? <p className="mt-3 break-all">{t("Points per CNY yuan (N)")}: {conversionReview?.points_per_cny} · {t("Current conversion version")}: {conversionReview?.base_conversion_version ?? "—"}</p> : <p className="mt-3 break-all">{t("Price version basis")}: {review?.request.base_price_version ?? "—"} · {t(confirm === "draft" ? "Draft" : "Ready")}</p>}
     </Dialog>

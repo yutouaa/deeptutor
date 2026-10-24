@@ -12,6 +12,7 @@ import asyncio
 import base64 as _b64
 import logging
 from typing import Any
+import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -19,6 +20,7 @@ from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.utils.error_utils import format_exception_message
+from deeptutor.api.routers._llm_ws_gate import llm_ws_billing_scope
 
 logger = logging.getLogger(__name__)
 _config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -263,12 +265,15 @@ async def websocket_quiz_judge(websocket: WebSocket):
     """
     from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
     from deeptutor.multi_user.context import reset_current_user
+    from deeptutor.services.plans.access import PlanAccessError
 
     user_token = await ws_require_auth(websocket)
     if user_token is ws_auth_failed:
         return
 
     await websocket.accept()
+    billing_scope_cm = None
+    billing_scope_entered = False
 
     async def safe_send(payload: dict[str, Any]) -> bool:
         try:
@@ -400,6 +405,37 @@ async def websocket_quiz_judge(websocket: WebSocket):
                 pass
         return
 
+    try:
+        billing_scope_cm = llm_ws_billing_scope(
+            operation_id=uuid.uuid4().hex,
+            source="quiz_judge_ws",
+            selection=(
+                data.get("llm_selection")
+                if isinstance(data.get("llm_selection"), dict)
+                else None
+            ),
+        )
+        billing_scope_cm.__enter__()
+        billing_scope_entered = True
+    except PlanAccessError as exc:
+        await safe_send(
+            {
+                "type": "error",
+                "code": exc.code,
+                "content": exc.detail.get("message", str(exc)),
+            }
+        )
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+        if user_token is not None:
+            try:
+                reset_current_user(user_token)
+            except Exception:
+                pass
+        return
+
     await safe_send({"type": "started"})
 
     # Build a multimodal user message when ≥1 image was attached. We pass
@@ -453,6 +489,11 @@ async def websocket_quiz_judge(websocket: WebSocket):
         logger.exception("AI judge stream failed")
         await safe_send({"type": "error", "content": format_exception_message(exc)})
     finally:
+        if billing_scope_entered and billing_scope_cm is not None:
+            try:
+                billing_scope_cm.__exit__(None, None, None)
+            except Exception:
+                logger.debug("Failed to reset judge billing scope", exc_info=True)
         try:
             await websocket.close()
         except Exception:

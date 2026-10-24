@@ -532,3 +532,35 @@ CNY冻结接收由03独立核3888源、1427构建输入、3390bundle、13环境�
 ENV-B05-ISOLATION-01：可控Chrome仅用户1且只有viewport能力，about:blank快捷键后无可验证独立context/profile；未登录18484、未清cookie或改保护。B05主帧0/12，中文/主题/版本/滚动/字体调用与字形均未验。01已指示完成可执行接收后释放，不等06唯一*.localhost隔离诊断，待06证据与01续派再采。此为环境门禁，不列产品缺陷。
 
 详见 [CNY BEFORE接收中文索引](C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-before/cny-before-pricing/20261015T090740Z-03-b05/中文索引.md) 与 before-matrix.json。quality_approved=false；候选实现、真实模型/费用、教学质量、真机/学生试用及任务6.2/6.3/7.4–7.6/8.5独立部分均未签收。03仅向当前01回报并释放准备窗，服务启停仍归06，未修改业务/tests/tasks/其他角色文档/主data或Git。
+
+
+## 10. v1.6.15候选独立验收结果（2026-10-24）
+
+日期：2026-10-24（Asia/Tokyo）
+
+候选身份：feature/plan-based-model-access-and-quotas@e8226b49；完整 SHA e8226b497eb3cbe4c48da6d79fca9b5dc86bd133；源文件 4024 个，源清单 SHA c6ebf1962575fc9ec3755f373c1136834c7fd461d6280f36311a7663527ae99e；standalone bundle 3390 个，BUILD_ID 8HjipLKyoz3i8mr6opPvQ；quality_approved=false。
+
+## 独立执行结果
+
+- 独立运行候选源树聚焦测试共 272 passed / 0 failed：Plans/attempts/access/points 130；API plans 52；call-wiring+journal recovery 90。证据类别是 UNIT/PROC fixture，使用临时 SQLite/fixture；不等于候选 HTTP 集成、真实 provider 或真实模型通过。
+- 自有 SQLite ledger 探针只完成一小段幂等结算：同 attempt 重复返回相同结果，异上界重用同 attempt 返回 attempt_conflict，settled 重复结果相同，hold 归零。其余 unknown/周界、未发送跨周、双进程争用未完成；第二次探针因前序消费后请求上界不足返回 admission_insufficient，这是探针流程限制，不能判候选缺陷。第一次模板输入错误已保留在 direct-ledger-probe-failure-1.json。
+- 真实 HTTP/Auth/PlanStore 复核未形成 03 结果：HTTP 探针首个匿名请求即 WinError 10061，因为 06 已按精确 process report 停止候选，随后 18483/18484 无监听。见 live-http-failure.json。06 的 smoke 只作为交接摘要，不作为 03 API 通过。
+- 06 交接 provider 请求数为 0；本轮 03 未调用真实模型、真实 provider、真实价格/metadata API，也未提交成功业务变更。启动/停止、当前 PID、监听和 guard 日志仅作环境边界证据。
+
+## 6.3 浏览器门禁
+
+Chrome 只有用户1 profile，CUA 无新 context/profile 能力；06 的 hostname 报告仍标 browser_profile_isolated=false。因此没有登录、没有清理 cookie、没有认领旧 baseline，会话截图 0/12，主题/视口/模型与计量/字体/键盘/ARIA/滚动均未执行。状态：ENV-B05-ISOLATION-01，环境阻塞，不是产品缺陷。
+
+## 任务与规格结论
+
+逐任务、要求、场景矩阵见 scenario-result-matrix.json。
+
+- 39 tasks：32 个是开发交接勾选，03 不代签；6.2 只有部分 fixture/幂等证据，6.3 环境阻塞；6.4、7.4、7.5、7.6、8.5 未完成。
+- 36 requirements、78 scenarios：没有把 fixture、06 smoke、HTTP 拒绝或旧截图写成候选通过。旧场景最多标为 fixture/源码测试部分覆盖，新增 CNY/JSON/N/真实价格和浏览器场景保持未签。
+- quality_approved=false；真实 SiliconFlow 硬界、完整流终帧、真实校准、真机 D-01—D-03、学生试用 D-04 均未验。
+
+## 释放与限制
+
+03 未修改业务源码、tests、契约、locale、tasks、02/06/07 文档、主数据或 Git；仅写本候选 QA 目录和本 change qa-plan.md。候选服务由 06 负责停止，03 未按端口误杀。
+
+明确未检查：真实 HTTP、跨 worker 真实账务争用、Chrome 12 帧、WebKit/其他浏览器、真实 provider/模型、真机/学生试用；这些缺口阻止 6.2/6.3/7.4–7.6 和最终质量签收。

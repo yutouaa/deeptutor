@@ -188,11 +188,11 @@ operation_id标识一次明确业务操作，execution_id区分新执行，attem
 - 不迁移兼容旧USD开发数据、不重算历史。若确需重置隔离临时账，02先列绝对路径/影响交01核对；不借此删除主data、用户目录、知识库、会话或未决证据。
 
 **B．国内正向meter，协议证据尚未完成**：
-- 国内价表为deepseek-ai/DeepSeek-V4-Flash；公告写2026-09-01起按北京时间02:00–08:00缓存命中/非缓存输入/输出分别0.15/1.50/4.50元/百万Token，其他时段0.30/3.00/9.00。只作原生CNY参考；0731绑定、精确计价版本、02/08点边界和跨时段计费归属仍待证明。按经绑定的最高适用价格做费用上界，不借低谷折扣压低硬预算。
-- Chat max_tokens不含CoT；reasoning指南仅Qwen3的thinking_budget可强制停止，不能以V4的256+32768为总帽，enable_thinking=false亦未获该型号保证。1M/384K及1049K/393K未证明完整计费范围/精确整数，不能自行展开。先取得官方书面全部计费输入/全部生成（含隐藏推理）硬界及价格绑定，再算数值U/人民币硬预算；用户批准和有限测试不能替代普遍上界证明。
-- 为SF增独立严格meter，复用现有provider/factory/OpenAI兼容传输、BillingIdentity、逐物理attempt预占/幂等与不可变receipt，不重造provider或放宽旧meter。验证prompt总量/命中/未命中一致、两套缓存字段一致、completion/reasoning包含关系，后者为子集则不C+R。当前output<=max_tokens及首个非空usage即complete不可直接沿用，移除reasoning拒绝/改host不等于计量支持。
-- 流式须有型号绑定的完整终帧/usage契约，不盲发未记载include_usage/stream_options；中间usage不是最终。缺帧、矛盾、断流、超U保持原hold/pending；取消不默认零费、超时不是token帽、每次重试另准入。需正向非流/完整流/缓存/推理及负向缺帧/重复/跨attempt/矛盾用例；无真实授权不出网。临时门禁不能作为国内支持完成验收。
-- 公开来源：[国内价格](https://www.siliconflow.cn/pricing)、[生效公告](https://docs.siliconflow.cn/docs/release-notes/overview)、[Chat接口](https://docs.siliconflow.cn/docs/api/chat-completions-post)、[思维链限制](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning#311-input-parameters)。文档核验不是平台真实计量或可售证明。
+- 当前Chat API请求示例确认wire ID为`deepseek-ai/DeepSeek-V4-Flash`；国内价表仍为该型号，公告写2026-09-01起按北京时间02:00–08:00缓存命中/非缓存输入/输出分别0.15/1.50/4.50元/百万Token，其他时段0.30/3.00/9.00。只作原生CNY参考；0731精确计价绑定、精确计价版本、02/08点边界和跨时段计费归属仍待证明。按经绑定的最高适用价格做费用上界，不借低谷折扣压低硬预算。
+- Chat `max_tokens`不含CoT；当前Chat API页把`thinking_budget`列为多数reasoning模型的思维链输出上限，范围为128–32768，并声明`reasoning_effort`适用于DeepSeek-V4-Flash且取值为`high`/`max`。这些是公开字段/参数范围，不证明V4-Flash的`thinking_budget`强制停止、全部计费生成硬界或`enable_thinking=false`对该型号有效。1M/384K及1049K/393K未证明完整计费范围/精确整数，不能自行展开。先取得官方书面全部计费输入/全部生成（含隐藏推理）硬界及价格绑定，再算数值U/人民币硬预算；用户批准和有限测试不能替代普遍上界证明。
+- 官方响应示例包含`usage`、`completion_tokens_details.reasoning_tokens`、`prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens`和`prompt_cache_miss_tokens`；这只证明字段示例，不证明0731全情形或计费互斥语义。为SF增独立严格meter，复用现有provider/factory/OpenAI兼容传输、BillingIdentity、逐物理attempt预占/幂等与不可变receipt，不重造provider或放宽旧meter。验证prompt总量/命中/未命中一致、两套缓存字段一致、completion/reasoning包含关系，后者为子集则不C+R。当前output<=max_tokens及首个非空usage即complete不可直接沿用，移除reasoning拒绝/改host不等于计量支持。
+- 流式文档只明确SSE以`data: [DONE]`终止，未给V4-Flash的`include_usage`/`stream_options`或最终完整累计usage保证；中间usage不是最终。缺帧、矛盾、断流、超U保持原hold/pending；取消不默认零费、超时不是token帽、每次重试另准入。需正向非流/完整流/缓存/推理及负向缺帧/重复/跨attempt/矛盾用例；无真实授权不出网。临时门禁不能作为国内支持完成验收。
+- 公开来源：[用户提供的官方入口](https://api-docs.siliconflow.cn/docs/userguide/introduction)、[Chat接口](https://docs.siliconflow.cn/docs/api/chat-completions-post)、[国内价格](https://www.siliconflow.cn/pricing)、[生效公告](https://docs.siliconflow.cn/docs/release-notes/overview)、[思维链限制](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning#311-input-parameters)。文档核验不是平台真实计量或可售证明。
 
 **最小源/测试范围**（01/02只读依据，07未改源码；02先提交最终必要文件清单再获单写窗）：
 

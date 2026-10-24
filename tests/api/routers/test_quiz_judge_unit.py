@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -35,6 +36,17 @@ from deeptutor.api.routers.quiz_judge import (
 )
 
 _WS_TOKEN = object()
+
+
+@pytest.fixture(autouse=True)
+def _allow_existing_ws_calls(monkeypatch):
+    """Keep these legacy protocol tests focused on prompt/stream behavior."""
+
+    @contextmanager
+    def _scope(**_kwargs):
+        yield SimpleNamespace(is_admin=True)
+
+    monkeypatch.setattr(quiz_judge, "llm_ws_billing_scope", _scope)
 
 
 # ---------------------------------------------------------------------------

@@ -234,3 +234,17 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 7.1–7.3、8.1–8.4仅表示本节明确范围的实现及开发验证；6.2–6.4、7.4–7.6、8.5仍未勾，不代03验收或用户参数批准。SF完整输出/隐藏推理硬界、原生usage及流终帧契约缺口保持，未以全deny或人工价目宣称国内strict meter完成。真实请求数/人民币硬预算、Key/模型切换、许可、质量集、部署、日常启用和Git仍另批。
 
 02交回业务源码、测试及自身开发文档窗口，主动通知01并提供本节复跑入口。未修改主data、06/03运行账、目录凭据或依赖/锁文件，未起服务、出网模型、stage/commit/push或部署。
+
+## WebSocket 辅助 LLM 门禁修复（2026-10-24）
+
+03 复核发现 `/ws/questions/generate` 与 `/ws/questions/judge` 可在 WebSocket 认证后直接沿用管理员全局 LLM 配置，绕过普通用户的套餐模型选择与出网计量边界。本次仅在获准的两个 router、最小共享 gate 和对应 API 测试范围内修复：`_llm_ws_gate.llm_ws_billing_scope` 先绑定 `capture_billing_identity`/`billing_scope`，普通用户再通过 `allowed_llm_options`、`apply_allowed_llm_selection` 与 `activate_llm_selection` 解析当前套餐模型；管理员继续使用全局配置。门禁失败在 question task/output 路径、judge `started` 帧及 provider 前返回，现有 instrumented provider/PlanAttempt 负责额度预占与实际计量。
+
+实现文件：`deeptutor/api/routers/_llm_ws_gate.py`、`deeptutor/api/routers/question.py`、`deeptutor/api/routers/quiz_judge.py`。测试文件：`tests/api/test_ws_auxiliary_plan_gate.py`、`tests/api/routers/test_quiz_judge_unit.py`、`tests/api/test_question_router.py` 与 `tests/api/test_websocket_routing.py`。隔离运行结果：上述新增门禁、question、quiz judge 与 routing 全套合计 **69 passed in 3.66s，exit 0**；实际命令与原始结果以仓外 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/dev-selftest/ws-aux-gates-fix-20261024/report.md` 及 `pytest-rerun.log`/`pytest-rerun.exit` 为准。`git diff --check` 通过。测试使用仓外 TEMP/TMP 和现有本地 settings，未调用真实 provider/model/key/API，未启动服务，未修改 Docker、依赖、Git 或用户数据。03 独立复验报告：`C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-62-ws-aux-reverify-20261024/report.md`。
+
+## Strict meter 缺口修复与独立复验（2026-10-24）
+
+02 在独占源码窗口只修改 `deeptutor/services/llm/metrics.py`、`tests/services/llm/test_metrics.py` 和 `tests/services/plans/test_points.py`。strict normalizer 拒绝未定义的非 canonical 缓存/推理别名及嵌套缓存别名；无效流帧不作为最终 usage，缺完整终帧继续保持 pending。新增跨 attempt fixture 验证错误 fence 返回 `attempt_fenced`、跨 attempt receipt 返回 `receipt_conflict`，不串账且 hold 守恒。
+
+02 自测为 metrics+points 67、call wiring+attempts 89、pricing 64 passed；03 独立复验为 metrics 22、call wiring 78、attempts 11、points 45、pricing 64，合计 **220 passed / 0 failed**，独立 probe 通过。报告分别见 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/dev-selftest/meter-gap-fix-20261024/` 与 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-meter-reverify-20261024/`。
+
+该结果只证明离线 strict meter/receipt 范围；真实 SiliconFlow 0731 usage、计费硬界和流式终帧仍未验证，OpenSpec 7.4/7.5/7.6 不勾选。源码窗口已释放，未提交、未推送、未部署。

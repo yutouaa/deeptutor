@@ -264,8 +264,10 @@ it("reviews JSON, sources and differences in the same full-width workspace; a pr
   await openPricing();
   await reviewPrice();
   expect(mocks.pricePreview).toHaveBeenCalledWith({ base_price_version: "price-v1", expected_revision: 1, document: JSON.stringify(priceDocument) });
+  expect(screen.getByText("Price document ready for review")).toHaveAttribute("role", "status");
   expect(screen.getByLabelText("Price sources")).toHaveTextContent("https://example.invalid/prices");
   expect(screen.getByText("Price difference: added").parentElement).toHaveTextContent("profile / tutor");
+  expect(screen.getByText(/unit 1M_tokens; flat/)).toHaveTextContent("0.123456 CNY");
   fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
   const dialog = screen.getByRole("dialog", { name: "Confirm ready price version" });
   expect(dialog).toHaveTextContent("This saves one immutable version.");
@@ -280,6 +282,7 @@ it("reviews JSON, sources and differences in the same full-width workspace; a pr
   expect(mocks.conversionSave).not.toHaveBeenCalled();
   expect(screen.queryByText("Plan template saved")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
 });
 
@@ -339,6 +342,8 @@ it.each(["price", "conversion"] as const)("retains the %s operation snapshot thr
   else { fireEvent.change(screen.getByLabelText("Points per CNY yuan (N)"), { target: { value: "9007199254740993" } }); fireEvent.click(screen.getByRole("button", { name: "Save conversion rule version" })); }
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
   await screen.findByText(kind === "price" ? "Confirming price version result…" : "Confirming conversion rule result…");
+  expect(screen.getByRole("button", { name: "Return to plan draft" })).toBeDisabled();
+  expect(screen.getByText("The result is still being confirmed. Query the original operation.")).toHaveAttribute("role", "status");
   const original = save.mock.calls[0][0];
   const stored = sessionStorage.getItem(`dt:plans:pending:admin:${kind}`);
   expect(stored).toContain(original.operation_id);
@@ -376,6 +381,7 @@ it("refuses stale price previews while keeping JSON and the original template ch
   expect(screen.getByRole("button", { name: "Save price version" })).toBeDisabled();
   expect(screen.getByLabelText("JSON price document")).toHaveValue(JSON.stringify(priceDocument));
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
   expect(screen.getByLabelText("Saved price version")).toHaveValue("price-v1");
   fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
@@ -416,6 +422,21 @@ it("retains JSON on an explicit pricing CAS refusal with safe Chinese feedback",
   expect(screen.getByLabelText(zh["JSON price document"])).toHaveValue(JSON.stringify(priceDocument));
   expect(screen.queryByText("PRIVATE_BINDING_CONFIG_SENTINEL")).toBeNull();
   expect(sessionStorage.getItem("dt:plans:pending:admin:price")).toBeNull();
+});
+
+it("disables both pricing confirmation actions while the save is in flight", async () => {
+  let resolveSave: ((value: typeof priceVersion) => void) | undefined;
+  mocks.priceSave.mockImplementationOnce(() => new Promise<typeof priceVersion>(resolve => { resolveSave = resolve; }));
+  await openPricing(); await reviewPrice();
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  const dialog = screen.getByRole("dialog", { name: "Confirm ready price version" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => {
+    expect(within(dialog).getByRole("button", { name: "Return to review" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeDisabled();
+  });
+  resolveSave?.({ ...priceVersion, version: "price-v2", revision: 2 });
+  await screen.findByText("Price version saved · price-v2");
 });
 
 it("shows server-derived rates exactly and submits model identities plus pricing_ref only", async () => {
@@ -461,6 +482,7 @@ it.each(["price", "conversion"])("locks economic writes when the %s pending rece
   expect(screen.getByLabelText("Points per CNY yuan (N)")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
   expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBe(damaged);
   expect(mocks.priceSave).not.toHaveBeenCalled(); expect(mocks.conversionSave).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();

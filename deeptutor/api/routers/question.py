@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 import traceback
+import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -29,6 +30,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 ws_router = APIRouter()
+
+
+def _llm_ws_scope(**kwargs):
+    from deeptutor.api.routers._llm_ws_gate import llm_ws_billing_scope
+
+    return llm_ws_billing_scope(**kwargs)
 
 
 async def mimic_exam_questions(*args, **kwargs):
@@ -364,6 +371,7 @@ async def websocket_question_generate(websocket: WebSocket):
     from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
     from deeptutor.multi_user.context import reset_current_user
     from deeptutor.services.llm.config import get_llm_config
+    from deeptutor.services.plans.access import PlanAccessError
 
     user_token = await ws_require_auth(websocket)
     if user_token is ws_auth_failed:
@@ -373,6 +381,8 @@ async def websocket_question_generate(websocket: WebSocket):
 
     # Get task ID manager
     task_manager = TaskIDManager.get_instance()
+    billing_scope_cm = None
+    billing_scope_entered = False
 
     try:
         # 1. Wait for config
@@ -385,6 +395,32 @@ async def websocket_question_generate(websocket: WebSocket):
             try:
                 await websocket.send_json({"type": "error", "content": "Requirement is required"})
             except (RuntimeError, WebSocketDisconnect):
+                pass
+            return
+
+        try:
+            billing_scope_cm = _llm_ws_scope(
+                operation_id=uuid.uuid4().hex,
+                source="question_ws",
+                selection=(
+                    data.get("llm_selection")
+                    if isinstance(data.get("llm_selection"), dict)
+                    else None
+                ),
+            )
+            billing_scope_cm.__enter__()
+            billing_scope_entered = True
+        except PlanAccessError as exc:
+            await websocket.send_json(
+                {
+                    "type": "error",
+                    "code": exc.code,
+                    "content": exc.detail.get("message", str(exc)),
+                }
+            )
+            try:
+                await websocket.close()
+            except Exception:
                 pass
             return
 
@@ -573,6 +609,11 @@ async def websocket_question_generate(websocket: WebSocket):
         error_msg = format_exception_message(e)
         logger.error(f"WebSocket error: {error_msg}")
     finally:
+        if billing_scope_entered and billing_scope_cm is not None:
+            try:
+                billing_scope_cm.__exit__(None, None, None)
+            except Exception:
+                logger.debug("Failed to reset question billing scope", exc_info=True)
         if user_token is not None:
             try:
                 reset_current_user(user_token)

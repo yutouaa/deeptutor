@@ -21,11 +21,11 @@
 
 | 待证明事项 | 已有资料与限制 | 对校准的影响 |
 | --- | --- | --- |
-| 精确国内0731绑定 | 国内价表是无后缀ID；国内官网新闻提及0731，国际官方型号页给deepseek-ai/DeepSeek-V4-Flash-0731，但不能证明国内别名/计价版本绑定 | 不能把截图后缀、国际价格或内部快照号当国内合同 |
-| 全部计费生成硬界 | Chat的max_tokens明确排除CoT；thinking_budget只有Qwen3原生支持时强制停止，未保证V4；enable_thinking=false未对该型号保证 | 禁用256+32768预算法，不能用超时或关思考代替硬界 |
+| 精确国内0731绑定 | Chat API请求示例已确认wire ID为deepseek-ai/DeepSeek-V4-Flash；国内价表是无后缀ID，国内官网新闻提及0731，国际官方型号页给deepseek-ai/DeepSeek-V4-Flash-0731，但不能证明国内别名/计价版本绑定 | 不能把截图后缀、国际价格或内部快照号当国内合同 |
+| 全部计费生成硬界 | Chat的max_tokens明确排除CoT；当前Chat API页列thinking_budget为多数reasoning模型的思维链输出上限，范围128–32768，并列reasoning_effort=high/max适用于V4-Flash，但未证明V4具体thinking_budget强制停止、完整CoT边界或enable_thinking=false有效 | 禁用256+32768预算法，不能用字段范围、超时或关思考代替硬界 |
 | 精确整数与范围 | 用户截图经01转述为1M/384K；国际官方页为1049K/393K，均无本轮所需完整精确范围证据 | 不猜十进制/二进制展开；I_bound/G_bound仍未知 |
-| usage互斥 | Chat示例P=15、C=1540、R=1190、total=1555支持R为C子集；cache细分及命中/未命中双字段需一致 | 只是示例，不证明0731全情形；不能C+R或重复扣缓存 |
-| 流最终usage | Chat/stream-mode公开说明未给该型号include_usage/stream_options及完整终帧契约 | 首个非空usage不能当complete；断流/缺帧保持hold |
+| usage互斥 | Chat示例P=15、C=1540、R=1190、total=1555，并列completion_tokens_details.reasoning_tokens、prompt_tokens_details.cached_tokens、prompt_cache_hit_tokens、prompt_cache_miss_tokens，支持R为C子集；cache细分及命中/未命中双字段需一致 | 只是字段/数值示例，不证明0731全情形；不能C+R或重复扣缓存 |
+| 流最终usage | Chat文档仅说明SSE以data: [DONE]终止，未给该型号include_usage/stream_options及完整终帧累计usage契约 | 首个非空usage不能当complete；断流/缺帧保持hold |
 | 取消/重试/价格有效性 | 未证明取消零费用、重试免费或预览价锁定为供应商实账价 | 每个物理attempt占名额/预算；未知不自动释放/退款 |
 
 来源：[Chat接口](https://docs.siliconflow.cn/docs/api/chat-completions-post)、[思维链输入限制](https://docs.siliconflow.cn/docs/userguide/capabilities/reasoning#311-input-parameters)、[国内新闻](https://www.siliconflow.cn/news)、[国际官方型号页，仅用于ID/缩写边界](https://www.siliconflow.com/models/deepseek-v4-flash-0731)。未登录用户提供的cloud控制台，未调用模型列表、计数、Usage/Cost或任何Key/API。
@@ -116,3 +116,22 @@ reasoning为D子集时不再加价；缓存写入若不适用须明确不适用�
 上一轮CNY基础规划检查记录：rtk proxy openspec validate plan-based-model-access-and-quotas --strict通过；七文件UTF-8/尾空白检查通过；Decimal算术高价0.005160元、低价0.002580元、9300最小点数单位断言通过。旧25条已勾任务原文保留，新增7.1–7.6六条全部未勾；这些是规划/算术检查，不是实现或平台测试。
 
 本轮价格导入规划检查：OpenSpec严格validate通过；七文件UTF-8/尾空白检查通过；P×N/一次舍入算术得到9662583分子、10最小单位（逐类11为错），现金0.000001380369元，42位R字符串往返精确。旧25条已勾原文与原7.1–7.6区段逐字核对未变；新增8.1–8.5五条全未勾。未运行实现测试、未改业务源码/QA签名、未真实出网校准。
+
+## 9. 官方 Chat API 复核与 7.4–7.6 规划增量（2026-10-24）
+
+本次使用用户提供的[官方入口](https://api-docs.siliconflow.cn/docs/userguide/introduction)并核对当前[Chat Completions API](https://docs.siliconflow.cn/docs/api/chat-completions-post)，只读网页公开内容；未登录控制台、未读取Key/metadata、未发起HTTP/API/模型请求。
+
+### 已证实的 wire/字段线索
+
+- 请求示例的`model`为`deepseek-ai/DeepSeek-V4-Flash`，因此该字符串可记录为当前官方文档示例的wire ID；它不等于国内0731计价别名或可售版本绑定。
+- Chat页明确`max_tokens`不包含chain-of-thought；`reasoning_effort`声明适用于DeepSeek-V4-Flash，取值为`high`或`max`。`thinking_budget`被列为多数reasoning模型的思维链输出上限，文档范围为128–32768；页面没有证明该范围对V4-Flash构成强制停止或完整计费生成硬界。
+- 非流响应示例包含`usage`、`completion_tokens_details.reasoning_tokens`、`prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens`和`prompt_cache_miss_tokens`，示例数值仍只证明字段/数值形状；不得据此假定0731所有场景的互斥计费语义。
+- 流式说明只写SSE以`data: [DONE]`终止；当前页面没有给出该型号`include_usage`/`stream_options`或最终帧必带完整累计usage的保证。首个非空usage仍不是可结算终态。
+
+### 对未勾任务的最小增量
+
+- **7.4（协议证据）**：状态由“无字段线索”收窄为“wire ID、参数枚举/范围和usage字段已见，但证据仍不完整”。继续要求0731的国内计价绑定、V4具体全部输入/缓存/输出/CoT整数硬界、缓存/推理互斥规则和完整流终帧usage合同；在这些条件齐备前不填写`U`、人民币硬预算或ready计价绑定，不放宽meter，不启用模型。
+- **7.5（严格meter）**：后续离线fixture应保留`reasoning_effort=high/max`、`thinking_budget`边界128/32768、上述usage子字段及`data: [DONE]`终止形状，验证字段缺失/矛盾、reasoning与completion包含关系、缓存双字段一致、首个usage与终帧区分、重复/跨attempt和unknown保hold；这些fixture只验证适配器形状，不能把`thinking_budget`当V4总帽或替代真实平台证明。仍依赖7.4，不改旧strict meter。
+- **7.6（独立验收/校准门禁）**：把本节公开文档证据与真实provider/model证据分栏；07只交规划和来源，02须先提交新增源/调用方/fixture清单及离线结果，01冻结后由03独立验证。7.4/7.5/7.6保持未签，真实校准仍为0请求/0元，不能因文档字段已出现而开放Key、出网或生产启用。
+
+本节是公开文档复核和规划增量，不是V4-Flash的型号/计价合同、可靠usage证明或真实平台校准；不能替代原7.4–7.6任务的技术与独立验收条件。

@@ -194,8 +194,54 @@ def _raw(value: Any, key: str, default: Any = None) -> Any:
     return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
 
 
+def _field_names(value: Any) -> set[str]:
+    """Return fields exposed by provider mappings/models without coercing values."""
+    if value is None:
+        return set()
+    if isinstance(value, dict):
+        return set(value)
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        try:
+            dumped = dump()
+        except Exception:
+            dumped = None
+        if isinstance(dumped, dict):
+            return set(dumped)
+    attrs = getattr(value, "__dict__", None)
+    return set(attrs) if isinstance(attrs, dict) else set()
+
+
+def _reject_noncanonical_usage_fields(usage: Any, kind: str) -> None:
+    """Reject aliases whose semantics are not part of the frozen wire contract."""
+    fields = _field_names(usage)
+    if kind == "anthropic":
+        aliases = {"prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cached_tokens",
+                   "cached_content_token_count", "cache_write_input_tokens", "reasoning_tokens"}
+        detail_names = ("cache_creation",)
+    else:
+        aliases = {"cache_read_input_tokens", "cache_creation_input_tokens", "cache_write_input_tokens",
+                   "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cached_tokens",
+                   "cached_content_token_count", "reasoning_tokens"}
+        aliases |= {"input_tokens", "output_tokens"} if kind == "chat" else {"prompt_tokens", "completion_tokens"}
+        detail_names = ("prompt_tokens_details", "completion_tokens_details") if kind == "chat" else (
+            "input_tokens_details", "output_tokens_details")
+    found = fields & aliases
+    if found:
+        raise ValueError(f"Non-canonical raw usage fields: {', '.join(sorted(found))}")
+    # A nested alias is still ambiguous even when it happens to match the canonical value.
+    nested_aliases = {"cache_read_input_tokens", "cache_creation_input_tokens", "cache_write_input_tokens",
+                      "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cached_content_token_count"}
+    for detail_name in detail_names:
+        nested = _field_names(_raw(usage, detail_name))
+        if nested & nested_aliases:
+            raise ValueError(f"Non-canonical nested raw usage fields: {detail_name}")
+
+
 def normalize_plan_usage(usage: Any, kind: str) -> dict[str, int]:
     """仅接受 provider 原始整数计量；不调用诊断估算、裁剪或默认补零。"""
+    _reject_noncanonical_usage_fields(usage, kind)
+
     def count(obj: Any, key: str, default: Any = None) -> int:
         value = _raw(obj, key, default)
         if type(value) is not int or value < 0:
@@ -235,6 +281,18 @@ def normalize_plan_usage(usage: Any, kind: str) -> dict[str, int]:
         if count(usage, "total_tokens") != prompt + counts["output"]:
             raise ValueError("Inconsistent total raw usage")
     return counts
+
+
+def _has_complete_plan_usage(response: Any, kind: str) -> bool:
+    """Only a provider usage frame accepted by the strict normalizer is final."""
+    usage = _raw(response, "usage")
+    if usage is None:
+        return False
+    try:
+        normalize_plan_usage(usage, kind)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return True
 
 
 def _plan_partial_text(response: Any, kind: str) -> str:
@@ -461,9 +519,11 @@ class PlanMeteredStream:
             if self.cash_meter is not None and _raw(raw_response, "usage") is not None:
                 self.cash_meter.observe_cash_usage(_raw(raw_response, "usage"))
             if self.attempt.kind == "responses":
-                if _raw(chunk, "type") in {"response.completed", "response.incomplete", "response.failed"}:
+                if (_raw(chunk, "type") in {"response.completed", "response.incomplete", "response.failed"}
+                        and not self.attempt.finished
+                        and _has_complete_plan_usage(raw_response, self.attempt.kind)):
                     self.attempt.complete(_raw(chunk, "response"))
-            elif _raw(chunk, "usage") is not None:
+            elif not self.attempt.finished and _has_complete_plan_usage(raw_response, self.attempt.kind):
                 self.attempt.complete(chunk)
             return chunk
         except StopAsyncIteration:

@@ -38,8 +38,8 @@ async def execute_job(job: CronJob) -> tuple[str, str | None]:
                                            {"job_id": job.id, "due_at_ms": job.state.dispatch_due_at_ms,
                                             "message": job.message, "owner": vars(job.owner)})
             if not claim["created"]:
-                saved = ledger.operation(identity.operation_id, user.id, is_admin=user.is_admin)
-                if saved["status"] == "complete":
+                saved = claim
+                if "result" in saved:
                     return tuple(saved["result"]["outcome"])
                 return "skipped", "billing: original dispatch requires reconciliation; it will not be resent"
             result = await (_execute_partner_job(job) if job.owner.kind == "partner" else _execute_chat_job(job))

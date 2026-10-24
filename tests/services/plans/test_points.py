@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from deeptutor.services.plans.points import charge_units, parse_points, public_units
@@ -60,6 +62,49 @@ def test_receipt_is_bound_immutable_and_rejects_unverified_payload(plan_store, o
     assert captured.value.code == "ledger_unavailable"
     with plan_store._transaction() as db:
         assert db.execute("SELECT conflicted FROM attempt_receipts").fetchone()[0] == 0
+
+
+def test_receipt_fence_and_binding_cannot_cross_attempts(plan_store, opened):
+    from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
+    from deeptutor.services.plans.store import digest
+
+    first_identity = BillingIdentity("student", "cross-a", "execution-a", "offline_fixture")
+    second_identity = BillingIdentity("student", "cross-b", "execution-b", "offline_fixture")
+    plan_store.begin_execution(first_identity, {"request": "a"})
+    plan_store.begin_execution(second_identity, {"request": "b"})
+    first = plan_store.reserve_attempt(first_identity, "p", "m", 4, "openai_text_v1", wire_api="chat")
+    second = plan_store.reserve_attempt(second_identity, "p", "m", 4, "openai_text_v1", wire_api="chat")
+    plan_store.mark_sent(first["attempt_id"], first["fence"])
+    plan_store.mark_sent(second["attempt_id"], second["fence"])
+    usage = meter_usage(input=2)
+    evidence = {"reliable": True, "source": "provider_raw_usage", "meter_id": "openai_text_v1",
+                "wire_api": "chat", "provider_request_id": "fixture-a", "provider_response_id": None}
+    before = plan_store.snapshot("student")
+    with pytest.raises(PlanAccessError) as wrong_receipt_fence:
+        plan_store.save_server_receipt(first["attempt_id"], second["fence"], usage, evidence)
+    assert wrong_receipt_fence.value.code == "attempt_fenced"
+    with pytest.raises(PlanAccessError) as wrong_settlement_fence:
+        plan_store.settle(second["attempt_id"], first["fence"], usage, evidence)
+    assert wrong_settlement_fence.value.code == "attempt_fenced"
+    assert plan_store.snapshot("student")["totals"]["held_units"] == before["totals"]["held_units"]
+
+    first_receipt = plan_store.save_server_receipt(first["attempt_id"], first["fence"], usage, evidence)
+    # Simulate a corrupted cross-attempt receipt row; reconciliation must inspect its binding.
+    with plan_store._transaction() as db:
+        db.execute("INSERT INTO attempt_receipts (attempt_id, proof, body) VALUES (?,?,?)",
+                   (second["attempt_id"], digest(first_receipt), json.dumps(first_receipt)))
+    with pytest.raises(PlanAccessError) as cross_receipt:
+        plan_store.reconcile_operation(second_identity.operation_id, "admin")
+    assert cross_receipt.value.code == "receipt_conflict"
+    pending = plan_store.settlement(second_identity.operation_id, "student")
+    assert pending["attempts"][0]["status"] == "pending_reconciliation"
+    assert int(pending["held_units"]) == 4
+
+    settled = plan_store.settle(first["attempt_id"], first["fence"], usage, evidence)
+    assert settled["status"] == "settled" and settled["consumed_units"] == 2
+    final = plan_store.snapshot("student")
+    assert final["base"]["consumed_units"] == final["week"]["consumed_units"] == "2"
+    assert final["totals"]["held_units"] == "4"
 
 
 @pytest.mark.parametrize("kind", ["plan", "addon"])

@@ -83,6 +83,116 @@ async def test_stream_records_once_and_ignores_usage_trailer_for_generation(monk
     assert summary["duration_seconds"] == 8
 
 
+class _PlanStreamAttempt:
+    kind = "chat"
+
+    def __init__(self):
+        self.finished = False
+        self.settled = 0
+        self.pending_reasons = []
+
+    def complete(self, response):
+        if self.finished:
+            return
+        metrics.normalize_plan_usage(response.usage, self.kind)
+        self.settled += 1
+        self.finished = True
+
+    def pending(self, reason):
+        if not self.finished:
+            self.pending_reasons.append(reason)
+            self.finished = True
+
+    def pending_on_error(self, _error, reason):
+        self.pending(reason)
+
+
+def _plan_stream_usage(**overrides):
+    usage = {
+        "prompt_tokens": 4,
+        "completion_tokens": 5,
+        "total_tokens": 9,
+        "prompt_tokens_details": {"cached_tokens": 1},
+        "completion_tokens_details": {"reasoning_tokens": 0},
+    }
+    usage.update(overrides)
+    return usage
+
+
+async def _consume_plan_stream(usages):
+    async def chunks():
+        for usage in usages:
+            yield NS(choices=[], usage=usage)
+        yield NS(choices=[], usage=None, finish_reason="stop")
+
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(chunks(), attempt)
+    async for _ in stream:
+        pass
+    return attempt
+
+
+@pytest.mark.asyncio
+async def test_plan_stream_ignores_empty_usage_until_valid_frame():
+    attempt = await _consume_plan_stream([{}, _plan_stream_usage()])
+    assert attempt.settled == 1
+    assert attempt.pending_reasons == []
+
+
+@pytest.mark.asyncio
+async def test_plan_stream_ignores_partial_usage_until_valid_frame():
+    attempt = await _consume_plan_stream([{"prompt_tokens": 4}, _plan_stream_usage()])
+    assert attempt.settled == 1
+    assert attempt.pending_reasons == []
+
+
+@pytest.mark.asyncio
+async def test_plan_stream_keeps_invalid_reasoning_at_done_pending():
+    attempt = await _consume_plan_stream([_plan_stream_usage(
+        completion_tokens_details={"reasoning_tokens": 1},
+    )])
+    assert attempt.settled == 0
+    assert attempt.pending_reasons == ["stream_ended_without_raw_usage"]
+
+
+@pytest.mark.asyncio
+async def test_plan_stream_valid_usage_then_done_settles_once():
+    attempt = await _consume_plan_stream([_plan_stream_usage(), _plan_stream_usage()])
+    assert attempt.settled == 1
+    assert attempt.pending_reasons == []
+
+
+@pytest.mark.parametrize("alias", [
+    "cache_read_input_tokens", "prompt_cache_hit_tokens", "reasoning_tokens",
+])
+def test_plan_usage_rejects_noncanonical_top_level_aliases(alias):
+    raw = _plan_stream_usage(**{alias: 1})
+    with pytest.raises(ValueError, match="Non-canonical"):
+        metrics.normalize_plan_usage(raw, "chat")
+
+
+def test_plan_usage_rejects_noncanonical_nested_cache_alias_even_when_matching():
+    raw = _plan_stream_usage(prompt_tokens_details={"cached_tokens": 1, "prompt_cache_hit_tokens": 1})
+    with pytest.raises(ValueError, match="Non-canonical"):
+        metrics.normalize_plan_usage(raw, "chat")
+
+
+def test_plan_usage_rejects_noncanonical_anthropic_cache_write_alias():
+    raw = {
+        "input_tokens": 4, "output_tokens": 5, "cache_read_input_tokens": 1,
+        "cache_creation_input_tokens": 1, "cache_write_input_tokens": 1,
+    }
+    with pytest.raises(ValueError, match="Non-canonical"):
+        metrics.normalize_plan_usage(raw, "anthropic")
+
+
+@pytest.mark.asyncio
+async def test_plan_stream_keeps_noncanonical_alias_pending_until_reconciliation():
+    attempt = await _consume_plan_stream([_plan_stream_usage(prompt_cache_hit_tokens=1)])
+    assert attempt.settled == 0
+    assert attempt.pending_reasons == ["stream_ended_without_raw_usage"]
+
+
 @pytest.mark.asyncio
 async def test_collectors_are_isolated_and_nested_instrumentation_does_not_duplicate():
     async def turn(model):
