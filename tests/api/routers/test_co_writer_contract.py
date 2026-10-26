@@ -499,20 +499,30 @@ def test_edit_replay_uses_client_operation_without_second_model_call(client, age
     assert first.status_code == second.status_code == 200
     assert first.json() == second.json()
     assert len([call for call in agent.calls if call[0] == "process"]) == 1
-    assert client.post("/documents/actions/edit", json={**request, "text": "changed"}).status_code == 403
+    assert (
+        client.post("/documents/actions/edit", json={**request, "text": "changed"}).status_code
+        == 403
+    )
 
 
-def test_failed_stream_keeps_partial_body_and_unknown_operation_never_resends(client, agent, monkeypatch):
+def test_failed_stream_keeps_partial_body_and_unknown_operation_never_resends(
+    client, agent, monkeypatch
+):
     from deeptutor.services.plans.store import get_plan_store
 
     sent = []
+
     async def failed_stream(**kwargs):
         sent.append(1)
         yield "unfinished body"
         raise RuntimeError("response lost")
 
     monkeypatch.setattr(agent, "stream_llm", failed_stream)
-    request = {"operation_id": "partial-edit", "selected_text": "original draft", "instruction": "rewrite"}
+    request = {
+        "operation_id": "partial-edit",
+        "selected_text": "original draft",
+        "instruction": "rewrite",
+    }
     first = client.post("/documents/actions/edit-react/stream", json=request)
     assert first.status_code == 200 and "response lost" in first.text
     original = get_plan_store().operation("partial-edit", "local-admin")
@@ -523,7 +533,9 @@ def test_failed_stream_keeps_partial_body_and_unknown_operation_never_resends(cl
 
 
 def test_automark_forwards_text_and_returns_payload(client, agent):
-    response = client.post("/documents/actions/automark", json={"text": "mark me", "operation_id": "op-mark-0001"})
+    response = client.post(
+        "/documents/actions/automark", json={"text": "mark me", "operation_id": "op-mark-0001"}
+    )
     assert response.status_code == 200, response.text
     assert response.json() == {
         "marked_text": "marked::mark me",
@@ -542,7 +554,12 @@ def test_automark_maps_agent_exception_to_500(client, agent):
 def test_react_edit_strips_output_fence_and_reports_tools_used(client, agent):
     response = client.post(
         "/documents/actions/edit-react",
-        json={"operation_id": "react-edit-request", "selected_text": "source text", "instruction": "shorten", "tools": ["web"]},
+        json={
+            "operation_id": "react-edit-request",
+            "selected_text": "source text",
+            "instruction": "shorten",
+            "tools": ["web"],
+        },
     )
     assert response.status_code == 200, response.text
     payload = response.json()

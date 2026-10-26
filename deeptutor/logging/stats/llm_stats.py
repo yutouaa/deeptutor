@@ -24,8 +24,11 @@ def project_cost_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
     if can_view_costs():
         return dict(summary)
     fields = {"calls", "total_calls", "prompt_tokens", "completion_tokens", "total_tokens"}
-    return {key: value for key, value in summary.items()
-            if key in fields and type(value) is int and value >= 0}
+    return {
+        key: value
+        for key, value in summary.items()
+        if key in fields and type(value) is int and value >= 0
+    }
 
 
 def _decimal_string(value: Decimal) -> str:
@@ -211,15 +214,17 @@ class LLMStats:
             self.model_used = model
 
     def get_summary(self) -> dict[str, Any]:
-        return project_cost_summary({
-            "module": self.module_name,
-            "model": self.model_used or "Unknown",
-            "calls": len(self.calls),
-            "prompt_tokens": self.total_prompt_tokens,
-            "completion_tokens": self.total_completion_tokens,
-            "total_tokens": self.total_prompt_tokens + self.total_completion_tokens,
-            "total_cost_cny": self.total_cost_cny,
-        })
+        return project_cost_summary(
+            {
+                "module": self.module_name,
+                "model": self.model_used or "Unknown",
+                "calls": len(self.calls),
+                "prompt_tokens": self.total_prompt_tokens,
+                "completion_tokens": self.total_completion_tokens,
+                "total_tokens": self.total_prompt_tokens + self.total_completion_tokens,
+                "total_cost_cny": self.total_cost_cny,
+            }
+        )
 
     def log_summary(self, logger: Optional[logging.Logger] = None):
         if not self.calls:

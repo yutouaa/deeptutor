@@ -24,25 +24,36 @@ def _isolate_plan_authority(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
-    from deeptutor.multi_user.context import reset_current_user, set_current_user
-    from deeptutor.multi_user.paths import local_admin_user
-    from deeptutor.services.plans.access import BillingIdentity, billing_scope
     from contextlib import nullcontext
     from uuid import uuid4
 
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.paths import local_admin_user
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
     filename = str(request.node.path).replace("\\", "/")
-    maintenance = any(part in filename for part in (
-        "/tests/services/llm/", "/tests/core/", "/tests/agents/chat/",
-        "/tests/services/memory/", "/tests/api/routers/test_co_writer_contract.py",
-        "/tests/api/test_co_writer.py",
-        "/tests/api/test_memory_router_contract.py", "/tests/services/test_suggestions.py"))
+    maintenance = any(
+        part in filename
+        for part in (
+            "/tests/services/llm/",
+            "/tests/core/",
+            "/tests/agents/chat/",
+            "/tests/services/memory/",
+            "/tests/api/routers/test_co_writer_contract.py",
+            "/tests/api/test_co_writer.py",
+            "/tests/api/test_memory_router_contract.py",
+            "/tests/services/test_suggestions.py",
+        )
+    )
     token = set_current_user(local_admin_user()) if maintenance else None
-    identity = BillingIdentity("local-admin", uuid4().hex, uuid4().hex,
-                               "offline_maintenance_test", True)
+    identity = BillingIdentity(
+        "local-admin", uuid4().hex, uuid4().hex, "offline_maintenance_test", True
+    )
     with billing_scope(identity) if maintenance else nullcontext():
         yield
     if token is not None:
         reset_current_user(token)
+
 
 # ---------------------------------------------------------------------------
 # Multi-user legacy migration guard

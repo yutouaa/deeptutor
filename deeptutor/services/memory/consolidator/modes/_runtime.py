@@ -166,10 +166,20 @@ async def call_llm(
         billing = current_billing_identity()
         if isinstance(exc, PlanAccessError) or (billing is not None and not billing.is_admin):
             if on_event is not None:
-                await on_event({"stage": "llm_io_end", "turn": turn, "chunk_index": chunk_index,
-                                "label": label, "model": model_label,
-                                "response": clean_thinking_tags("".join(response_parts) or getattr(exc, "partial_text", "")),
-                                "error": str(exc), "unfinished": True})
+                await on_event(
+                    {
+                        "stage": "llm_io_end",
+                        "turn": turn,
+                        "chunk_index": chunk_index,
+                        "label": label,
+                        "model": model_label,
+                        "response": clean_thinking_tags(
+                            "".join(response_parts) or getattr(exc, "partial_text", "")
+                        ),
+                        "error": str(exc),
+                        "unfinished": True,
+                    }
+                )
             raise
         # Some providers still do not implement streaming. Fall back to the
         # non-streaming path so memory jobs remain usable.

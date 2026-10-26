@@ -293,6 +293,17 @@ class TurnExecutor:
                     branch_parent_explicit = False
             else:
                 branch_parent_id = None
+            # 重新生成不再先删除旧回答（失败时要保留它），所以历史上下文必须在这里
+            # 截到被重新生成的用户消息为止，否则模型会读到自己上一版的回答。
+            context_leaf_id = branch_parent_id
+            if context_leaf_id is None and is_regenerate and not branch_parent_explicit:
+                try:
+                    regenerated_from = payload.get("regenerated_from_message_id")
+                    context_leaf_id = (
+                        int(regenerated_from) if regenerated_from is not None else None
+                    )
+                except (TypeError, ValueError):
+                    context_leaf_id = None  # PocketBase 的字符串 ID 不走这条整数路径
             notebook_references = payload.get("notebook_references", []) or []
             history_references = payload.get("history_references", []) or []
             partner_group_references = _partner_group_references(
@@ -510,7 +521,7 @@ class TurnExecutor:
                 prior_images = await collect_prior_image_attachments(
                     self.store,
                     session_id=session_id,
-                    leaf_message_id=branch_parent_id,
+                    leaf_message_id=context_leaf_id,
                     exclude_urls={
                         str(r.get("url") or "") for r in attachment_records if r.get("url")
                     },
@@ -540,7 +551,7 @@ class TurnExecutor:
             # sidebar context and must not be copied into chat history.
             if followup_question_context:
                 existing_messages = await self.store.get_messages_for_context(
-                    session_id, leaf_message_id=branch_parent_id
+                    session_id, leaf_message_id=context_leaf_id
                 )
                 if not existing_messages:
                     await self.store.add_message(
@@ -570,7 +581,7 @@ class TurnExecutor:
                 llm_config=llm_config,
                 language=payload.get("language", "en"),
                 on_event=_emit_context_event,
-                leaf_message_id=branch_parent_id,
+                leaf_message_id=context_leaf_id,
             )
             memory_store = get_memory_store()
             memory_context = memory_store.read_l3_concat() if memory_references else ""
@@ -646,12 +657,12 @@ class TurnExecutor:
                 # the same lineage the inventory builder uses, so we agree
                 # on what "turn N" means for the historical labels.
                 current_turn_ordinal = (
-                    await _count_branch_user_turns(self.store, session_id, branch_parent_id) + 1
+                    await _count_branch_user_turns(self.store, session_id, context_leaf_id) + 1
                 )
                 inventory = await build_inventory(
                     self.store,
                     session_id=session_id,
-                    leaf_message_id=branch_parent_id,
+                    leaf_message_id=context_leaf_id,
                     current_turn_ordinal=current_turn_ordinal,
                     fresh_attachment_records=attachment_records,
                     fresh_notebook_records=resolved_notebook_records,
@@ -1208,15 +1219,20 @@ class TurnExecutor:
             if persisted_ids:
                 pending_done_event.metadata = {**pending_done_event.metadata, **persisted_ids}
             if billing:
-                pending_done_event.metadata.update(operation_id=billing.operation_id,
-                                                   settlement_state="running")
+                pending_done_event.metadata.update(
+                    operation_id=billing.operation_id, settlement_state="running"
+                )
             # Commit all non-terminal events and the terminal row before DONE
             # becomes visible. The DONE envelope itself is then appended and
             # synchronously flushed, so a reconnect can never observe a
             # terminal row with a missing durable event prefix.
             await self._flush_buffered_events(execution)
             replacement_id = payload.get("_replace_assistant_message_id")
-            if replacement_id is not None and assistant_message_id is not None and turn_status == "completed":
+            if (
+                replacement_id is not None
+                and assistant_message_id is not None
+                and turn_status == "completed"
+            ):
                 await self.store.delete_message(replacement_id)
             transitioned = await self._transition_execution(
                 execution,
@@ -1395,13 +1411,20 @@ class TurnExecutor:
             else:
                 logger.error("Turn %s failed: %s", turn_id, exc, exc_info=True)
                 partial_content = _persisted_answer() or _assemble_persisted_answer(
-                    [(None, getattr(exc, "partial_text", ""))], set())
+                    [(None, getattr(exc, "partial_text", ""))], set()
+                )
                 if assistant_message_id is None and (partial_content or generated_attachments):
                     assistant_message_id = await self.store.add_message(
-                        session_id=session_id, role="assistant", content=partial_content,
-                        capability=capability_name, events=assistant_events,
+                        session_id=session_id,
+                        role="assistant",
+                        content=partial_content,
+                        capability=capability_name,
+                        events=assistant_events,
                         attachments=generated_attachments or None,
-                        metadata={"partial": True, **({"operation_id": billing.operation_id} if billing else {})},
+                        metadata={
+                            "partial": True,
+                            **({"operation_id": billing.operation_id} if billing else {}),
+                        },
                     )
                     await self.store.link_turn_message(turn_id, assistant_message_id)
                 await self._publish_live_event(
@@ -1450,16 +1473,36 @@ class TurnExecutor:
                     ledger = get_plan_store()
                     terminal = await self.store.get_turn(turn_id)
                     if terminal and terminal.get("status") in {"completed", "failed", "cancelled"}:
-                        await asyncio.to_thread(ledger.update_execution, billing, result={
-                            "session_id": session_id, "turn_id": turn_id,
-                            "status": terminal["status"], "assistant_message_id": assistant_message_id})
+                        await asyncio.to_thread(
+                            ledger.update_execution,
+                            billing,
+                            result={
+                                "session_id": session_id,
+                                "turn_id": turn_id,
+                                "status": terminal["status"],
+                                "assistant_message_id": assistant_message_id,
+                            },
+                        )
                     await asyncio.shield(asyncio.to_thread(ledger.finish_execution, billing))
-                    settlement = await asyncio.to_thread(ledger.settlement, billing.operation_id,
-                                                         billing.account_id, is_admin=billing.is_admin)
-                    await self._publish_live_event(execution, StreamEvent(
-                        type=StreamEventType.SESSION_META, source="turn_runtime", stage="settlement",
-                        metadata={"operation_id": billing.operation_id,
-                                  "settlement_state": settlement["state"], "settlement": settlement}))
+                    settlement = await asyncio.to_thread(
+                        ledger.settlement,
+                        billing.operation_id,
+                        billing.account_id,
+                        is_admin=billing.is_admin,
+                    )
+                    await self._publish_live_event(
+                        execution,
+                        StreamEvent(
+                            type=StreamEventType.SESSION_META,
+                            source="turn_runtime",
+                            stage="settlement",
+                            metadata={
+                                "operation_id": billing.operation_id,
+                                "settlement_state": settlement["state"],
+                                "settlement": settlement,
+                            },
+                        ),
+                    )
             except BaseException as exc:
                 settlement_error = exc
             # 结算事件在 DONE 之后发布；官方 v1.6.15 随后会取消周期性刷新任务，

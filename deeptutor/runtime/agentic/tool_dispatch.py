@@ -540,6 +540,9 @@ def _prepare_tool_args(
         )
         if not isinstance(tool_args, dict):
             tool_args = {}
+        # 下划线开头的键是服务端注入的内部参数（_language、_mastery_source_context 等），
+        # 模型自己带上的一律丢弃，之后只有 kwarg_augmenter 能写入它们。
+        tool_args = {key: value for key, value in tool_args.items() if not str(key).startswith("_")}
         canonical_name, resolved_args = _resolve_tool_request(registry, tool_name, tool_args)
         exec_args = (
             kwarg_augmenter(canonical_name, resolved_args, context)

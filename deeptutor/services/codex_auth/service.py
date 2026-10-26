@@ -84,9 +84,15 @@ def _require_admin_actor():
 
     actor = get_current_user_or_none()
     billing = current_billing_identity()
-    if (actor is None or not actor.is_admin or is_partner_user_id(actor.id)
-        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))):
-        raise CodexAuthError("admin_required", "OAuth configuration requires an administrator.", 403)
+    if (
+        actor is None
+        or not actor.is_admin
+        or is_partner_user_id(actor.id)
+        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))
+    ):
+        raise CodexAuthError(
+            "admin_required", "OAuth configuration requires an administrator.", 403
+        )
     return actor
 
 
@@ -556,8 +562,10 @@ class CodexOAuthService:
         from deeptutor.services.mcp.manager import _admin_owner
 
         return bool(
-            self._operation_is_active() and _admin_owner(operation.actor_id)
-            and self._clock() < operation.deadline and not operation.callback_received
+            self._operation_is_active()
+            and _admin_owner(operation.actor_id)
+            and self._clock() < operation.deadline
+            and not operation.callback_received
         )
 
     def awaits_callback(self) -> bool:
@@ -619,7 +627,9 @@ class CodexOAuthService:
             from deeptutor.services.mcp.manager import _admin_owner
 
             if not _admin_owner(operation.actor_id) or self._clock() >= operation.deadline:
-                raise CodexAuthError("login_not_active", "Codex sign-in is no longer authorized.", 409)
+                raise CodexAuthError(
+                    "login_not_active", "Codex sign-in is no longer authorized.", 409
+                )
             operation.callback_received = True
             self._validate_callback(callback, operation.state_secret)
             operation.operation_state = "exchanging"

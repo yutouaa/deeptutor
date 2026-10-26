@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-import contextlib
 import hashlib
 import json
 import time
@@ -17,6 +16,25 @@ from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 from deeptutor.services.workspace.activity import workspace_writer
 
 from .contracts import TurnRequest
+
+
+def _maintenance_user_token():
+    """没有用户上下文时只允许本地单用户模式回落为本地管理员。
+
+    认证开启而上下文缺失，说明某个远程入口漏装了用户；此时若静默当成本地管理员，
+    会走免计量路径并绕过套餐模型限制，所以直接拒绝。SDK、CLI 是显式的本地维护入口，
+    由 ``DeepTutorApp`` 在进入前设置本地管理员，不依赖这里的回落。
+    """
+    from deeptutor.multi_user.context import get_current_user_or_none, set_current_user
+    from deeptutor.multi_user.paths import local_admin_user
+    from deeptutor.services.config import load_auth_settings
+    from deeptutor.services.plans.access import PlanAccessError
+
+    if get_current_user_or_none() is not None:
+        return None
+    if load_auth_settings()["enabled"]:
+        raise PlanAccessError("billing_identity_missing", "The authenticated payer is missing")
+    return set_current_user(local_admin_user())
 
 
 class TurnApplicationService:
@@ -113,48 +131,90 @@ class TurnApplicationService:
     async def start_turn(
         self, payload: TurnRequest | dict[str, Any]
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        from deeptutor.multi_user.context import get_current_user_or_none, reset_current_user, set_current_user
-        from deeptutor.multi_user.paths import local_admin_user
-        from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+        from deeptutor.multi_user.context import reset_current_user
+        from deeptutor.services.plans.access import (
+            PlanAccessError,
+            billing_scope,
+            capture_billing_identity,
+        )
         from deeptutor.services.plans.store import get_plan_store
         from deeptutor.services.workspace.context import current_workspace_id
 
-        request = payload if isinstance(payload, TurnRequest) else TurnRequest.model_validate(payload)
+        request = (
+            payload if isinstance(payload, TurnRequest) else TurnRequest.model_validate(payload)
+        )
         data = request.to_payload()
         operation_id = request.client_submission_id or uuid4().hex
         data["client_submission_id"] = operation_id
         # Local SDK/CLI is the explicit maintenance entry; HTTP installs its
         # authenticated principal before reaching this shared application service.
-        token = set_current_user(local_admin_user()) if get_current_user_or_none() is None else None
+        token = _maintenance_user_token()
         try:
             identity = capture_billing_identity(operation_id, "turn")
             ledger = get_plan_store()
-            # 与官方 _submission_digest 保持同一规范化：session_id 与 workspace_id
-            # 是服务端分配的路由信息，丢回执后原样重发的请求不带它们，
-            # 不能因此被当成“请求已变更”。内容与工具等仍参与摘要。
-            ledger_request = {
-                key: value for key, value in data.items() if key not in {"session_id", "workspace_id"}
-            }
-            claim = await asyncio.to_thread(ledger.begin_execution, identity,
-                {**ledger_request, "effective_workspace_id": current_workspace_id()})
+            # session_id 是服务端分配的路由信息：丢回执后原样重发的请求不带它，
+            # 不能因此被当成“请求已变更”。工作区、内容与工具等仍参与摘要，
+            # 同一操作 ID 不能被改投到别的工作区。
+            ledger_request = {key: value for key, value in data.items() if key != "session_id"}
+            claim = await asyncio.to_thread(
+                ledger.begin_execution,
+                identity,
+                {**ledger_request, "effective_workspace_id": current_workspace_id()},
+            )
             if not claim["created"]:
                 store, _ = self._resolve()
-                session = await store.get_session(claim.get("session_id", "")) if claim.get("session_id") else None
-                turn = await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                session = (
+                    await store.get_session(claim.get("session_id", ""))
+                    if claim.get("session_id")
+                    else None
+                )
+                turn = (
+                    await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                )
                 if session is not None and turn is not None:
                     return session, turn
-                raise PlanAccessError("operation_result_pending", "The original execution is being recovered; do not resend")
+                raise PlanAccessError(
+                    "operation_result_pending",
+                    "The original execution is being recovered; do not resend",
+                )
             with billing_scope(identity):
                 try:
                     result = await self._start_turn_impl(data)
-                    await asyncio.to_thread(ledger.bind_execution, identity, result[0]["id"], result[1]["id"])
+                    await asyncio.to_thread(
+                        ledger.bind_execution, identity, result[0]["id"], result[1]["id"]
+                    )
                     return result
                 except Exception:
-                    await asyncio.to_thread(ledger.finish_execution, identity, "failed")
+                    await self._release_failed_admission(ledger, identity, look_for_turn=True)
                     raise
         finally:
             if token is not None:
                 reset_current_user(token)
+
+    async def _release_failed_admission(self, ledger, identity, *, look_for_turn: bool) -> None:
+        """账本已占位但回合没能建立：把占位忘掉，让同一个操作 ID 可以原样重试。
+
+        若回合其实已经建立（后续步骤才出错），改为绑定它而不是丢弃，避免重复执行；
+        已经产生过 attempt 的操作绝不丢弃，只标为 failed 等待核对。
+        """
+        if look_for_turn:
+            try:
+                store, _ = self._resolve()
+                submission_turn = getattr(store, "submission_turn", None)
+                prior = (
+                    await submission_turn(identity.operation_id)
+                    if callable(submission_turn)
+                    else None
+                )
+                if prior is not None:
+                    await asyncio.to_thread(
+                        ledger.bind_execution, identity, prior["session_id"], prior["id"]
+                    )
+                    return
+            except Exception:
+                pass
+        if not await asyncio.to_thread(ledger.discard_unstarted_execution, identity):
+            await asyncio.to_thread(ledger.finish_execution, identity, "failed")
 
     @workspace_writer
     async def _start_turn_impl(
@@ -252,26 +312,39 @@ class TurnApplicationService:
         overrides: dict[str, Any] | None = None,
         operation_id: str | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+        from deeptutor.multi_user.context import reset_current_user
+        from deeptutor.services.plans.access import (
+            PlanAccessError,
+            billing_scope,
+            capture_billing_identity,
+        )
         from deeptutor.services.plans.store import get_plan_store
-        from deeptutor.multi_user.context import get_current_user_or_none, reset_current_user, set_current_user
-        from deeptutor.multi_user.paths import local_admin_user
         from deeptutor.services.workspace.context import current_workspace_id
 
         store, runtime = self._resolve()
-        token = set_current_user(local_admin_user()) if get_current_user_or_none() is None else None
+        token = _maintenance_user_token()
         try:
             identity = capture_billing_identity(operation_id or uuid4().hex, "regenerate")
             ledger = get_plan_store()
-            claim = await asyncio.to_thread(ledger.begin_execution, identity,
-                {"session_id": session_id, "overrides": overrides,
-                 "effective_workspace_id": current_workspace_id()})
+            claim = await asyncio.to_thread(
+                ledger.begin_execution,
+                identity,
+                {
+                    "session_id": session_id,
+                    "overrides": overrides,
+                    "effective_workspace_id": current_workspace_id(),
+                },
+            )
             if not claim["created"]:
-                turn = await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                turn = (
+                    await store.get_turn(claim.get("turn_id", "")) if claim.get("turn_id") else None
+                )
                 session = await store.get_session(session_id)
                 if turn is not None and session is not None:
                     return session, turn
-                raise PlanAccessError("operation_result_pending", "Recover the original regeneration operation")
+                raise PlanAccessError(
+                    "operation_result_pending", "Recover the original regeneration operation"
+                )
             with billing_scope(identity):
                 try:
                     try:
@@ -280,10 +353,12 @@ class TurnApplicationService:
                         if not await self._reclaim_unowned_active_turn(session_id):
                             raise
                         result = await runtime.regenerate_last_turn(session_id, overrides=overrides)
-                    await asyncio.to_thread(ledger.bind_execution, identity, result[0]["id"], result[1]["id"])
+                    await asyncio.to_thread(
+                        ledger.bind_execution, identity, result[0]["id"], result[1]["id"]
+                    )
                     return result
                 except Exception:
-                    await asyncio.to_thread(ledger.finish_execution, identity, "failed")
+                    await self._release_failed_admission(ledger, identity, look_for_turn=False)
                     raise
         finally:
             if token is not None:

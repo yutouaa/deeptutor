@@ -692,8 +692,12 @@ async def test_cancel_cleans_active_turn_and_keeps_completed_answers(
     assert frames[-1]["type"] == "cancelled"
     assert all(frame["operation_id"] == "group-cancel-stable" for frame in frames)
     manager._completed_turns.clear()
-    replay = manager.start_live_turn(group.group_id, content="cancel after one answer",
-                                     session_key="cancel-session", operation_id="group-cancel-stable")
+    replay = manager.start_live_turn(
+        group.group_id,
+        content="cancel after one answer",
+        session_key="cancel-session",
+        operation_id="group-cancel-stable",
+    )
     assert replay.task is None and replay.frames == frames
 
 
@@ -1433,13 +1437,14 @@ async def test_chat_consult_includes_sidebar_questions_before_idle_boundary(
 
 @pytest.mark.asyncio
 async def test_invocation_backup_outside_plan_refused_before_approval_history_or_start(
-    group_runtime, monkeypatch,
+    group_runtime,
+    monkeypatch,
 ):
     from deeptutor.multi_user import model_access
     from deeptutor.multi_user.models import CurrentUser
     from deeptutor.multi_user.paths import scope_for_user, user_context
-    from deeptutor.services.plans.access import PlanAccessError
     import deeptutor.services.partner_groups.manager as module
+    from deeptutor.services.plans.access import PlanAccessError
 
     manager, partners, _group = group_runtime
     selection = {"profile_id": "test", "model_id": "included"}
@@ -1448,19 +1453,34 @@ async def test_invocation_backup_outside_plan_refused_before_approval_history_or
     cfg.backup_llm_selection = {"profile_id": "test", "model_id": "outside-plan"}
     partners.save_config("feynman", cfg)
     monkeypatch.setattr(module, "can_use_partner", lambda _pid: True)
-    monkeypatch.setattr(model_access, "redacted_model_access", lambda _uid: {
-        "llm": [{**selection, "available": True}],
-    })
+    monkeypatch.setattr(
+        model_access,
+        "redacted_model_access",
+        lambda _uid: {
+            "llm": [{**selection, "available": True}],
+        },
+    )
     monkeypatch.setattr(partners, "start_partner", lambda *_args: pytest.fail("Partner started"))
-    monkeypatch.setattr(partners, "send_group_message", lambda *_args, **_kwargs: pytest.fail("Model called"))
+    monkeypatch.setattr(
+        partners, "send_group_message", lambda *_args, **_kwargs: pytest.fail("Model called")
+    )
     actor = CurrentUser("u_student", "student", "user", scope_for_user("u_student", is_admin=False))
     with user_context(actor):
         group = manager.create_group(name="Student panel", member_ids=["socrates", "feynman"])
-        invocation = manager.create_invocation(group.group_id, session_key="blocked-approval",
-            requester_partner_id="socrates", target_partner_id="feynman", question="Follow up?")
+        invocation = manager.create_invocation(
+            group.group_id,
+            session_key="blocked-approval",
+            requester_partner_id="socrates",
+            target_partner_id="feynman",
+            question="Follow up?",
+        )
         with pytest.raises(PlanAccessError) as error:
-            await manager.approve_invocation(group.group_id, invocation.invocation_id,
-                session_key="blocked-approval", operation_id="blocked-approval-operation")
+            await manager.approve_invocation(
+                group.group_id,
+                invocation.invocation_id,
+                session_key="blocked-approval",
+                operation_id="blocked-approval-operation",
+            )
         assert error.value.code == "model_forbidden"
         assert manager.invocations(group.group_id, "blocked-approval")[0]["status"] == "pending"
         assert manager.history(group.group_id, "blocked-approval") == []
@@ -1470,7 +1490,10 @@ async def test_invocation_backup_outside_plan_refused_before_approval_history_or
 @pytest.mark.parametrize("action", ["message", "invocation"])
 @pytest.mark.parametrize("streamed", [False, True])
 async def test_sdk_partial_failure_keeps_original_error_and_unknown_group_receipt(
-    group_runtime, monkeypatch, action, streamed,
+    group_runtime,
+    monkeypatch,
+    action,
+    streamed,
 ):
     from deeptutor.services.plans.store import get_plan_store
 
@@ -1484,20 +1507,37 @@ async def test_sdk_partial_failure_keeps_original_error_and_unknown_group_receip
         calls.append(partner_id)
         if partner_id == failing_partner:
             if streamed:
-                await kwargs["on_event"](StreamEvent(type=StreamEventType.CONTENT, content=failure.partial_text))
+                await kwargs["on_event"](
+                    StreamEvent(type=StreamEventType.CONTENT, content=failure.partial_text)
+                )
             raise failure
         return "other completed answer"
 
     monkeypatch.setattr(partners, "send_group_message", send)
     operation_id = "group-partial"
     if action == "message":
-        start = lambda: manager.start_live_turn(group.group_id, content="question",
-                       session_key="partial", operation_id=operation_id)
+
+        def start():
+            return manager.start_live_turn(
+                group.group_id, content="question", session_key="partial", operation_id=operation_id
+            )
     else:
-        invocation = manager.create_invocation(group.group_id, session_key="partial",
-            requester_partner_id="socrates", target_partner_id="feynman", question="Follow up?")
-        start = lambda: manager.start_live_invocation(group.group_id, invocation_id=invocation.invocation_id,
-                       session_key="partial", operation_id=operation_id)
+        invocation = manager.create_invocation(
+            group.group_id,
+            session_key="partial",
+            requester_partner_id="socrates",
+            target_partner_id="feynman",
+            question="Follow up?",
+        )
+
+        def start():
+            return manager.start_live_invocation(
+                group.group_id,
+                invocation_id=invocation.invocation_id,
+                session_key="partial",
+                operation_id=operation_id,
+            )
+
     live = start()
     await live.task
     receipt = get_plan_store().operation(operation_id, "test-admin")

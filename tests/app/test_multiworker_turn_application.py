@@ -93,7 +93,10 @@ async def test_remote_worker_subscribes_and_cancels_owner_turn(monkeypatch, tmp_
     await asyncio.wait_for(subscriber, timeout=3)
 
     assert [event["seq"] for event in received] == sorted({event["seq"] for event in received})
-    assert [event["type"] for event in received if event["type"] != "session_meta"][-2:] == ["error", "done"]
+    assert [event["type"] for event in received if event["type"] != "session_meta"][-2:] == [
+        "error",
+        "done",
+    ]
     assert received[-1]["metadata"]["settlement_state"] == "settled"
     persisted = await store_b.get_turn(turn["id"])
     assert persisted is not None

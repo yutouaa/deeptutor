@@ -653,11 +653,16 @@ async def test_manual_refresh_replays_original_receipt_and_unknown_never_resends
     assert value == replay and len(calls) == 1
     ledger = get_plan_store()
     identity = capture_billing_identity("manual-unknown", "suggestions_refresh")
-    ledger.begin_execution(identity, {"action": "suggestions_refresh", "workspace_id": current_workspace_id()})
+    ledger.begin_execution(
+        identity, {"action": "suggestions_refresh", "workspace_id": current_workspace_id()}
+    )
     with pytest.raises(PlanAccessError) as unknown:
         await suggestions.refresh_suggestions("manual-unknown")
     assert unknown.value.code == "operation_unknown" and len(calls) == 1
-    assert ledger.operation("manual-one", identity.account_id, is_admin=True)["result"] == value.to_dict()
+    assert (
+        ledger.operation("manual-one", identity.account_id, is_admin=True)["result"]
+        == value.to_dict()
+    )
 
 
 @pytest.mark.asyncio

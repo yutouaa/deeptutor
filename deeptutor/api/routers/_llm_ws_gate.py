@@ -39,11 +39,7 @@ def llm_ws_billing_scope(
     with billing_scope(identity):
         selected = None
         if not identity.is_admin:
-            selected = (
-                selection
-                if selection is not None
-                else allowed_llm_options().get("active")
-            )
+            selected = selection if selection is not None else allowed_llm_options().get("active")
             selected = apply_allowed_llm_selection(selected)
         _, token = activate_llm_selection(selected)
         try:

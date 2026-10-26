@@ -11,8 +11,12 @@ PRICE_PATTERN = r"^[0-9]+(?:\.[0-9]{1,2})?$"
 
 
 def validate_cash_price(value: str | None) -> str | None:
-    if value is not None and (not isinstance(value, str) or re.fullmatch(PRICE_PATTERN, value) is None):
-        raise ValueError("A CNY price must be a nonnegative decimal string with at most 2 decimal places")
+    if value is not None and (
+        not isinstance(value, str) or re.fullmatch(PRICE_PATTERN, value) is None
+    ):
+        raise ValueError(
+            "A CNY price must be a nonnegative decimal string with at most 2 decimal places"
+        )
     return value
 
 

@@ -108,19 +108,45 @@ def recovery_ledger(tmp_path, monkeypatch):
     ledger = PlanStore(tmp_path / "plans.sqlite3", clock=lambda: clock[0])
     install_price_catalog(monkeypatch)
     payload = {
-        "operation_id": "fixture-template", "kind": "plan", "enabled": True,
-        "name": "恢复账本隔离测试", "level": 1, "duration_days": 14,
-        "total_points": "0.000100", "weekly_points": "0.000008",
-        "models": [{"profile_id": "fixture", "model_id": "fixture", "meter_id": "openai_text_v1",
-                    "rates": {"input": "1", "output": "1", "cache_read": "0",
-                              "cache_write": "0", "reasoning": "0"}}],
+        "operation_id": "fixture-template",
+        "kind": "plan",
+        "enabled": True,
+        "name": "恢复账本隔离测试",
+        "level": 1,
+        "duration_days": 14,
+        "total_points": "0.000100",
+        "weekly_points": "0.000008",
+        "models": [
+            {
+                "profile_id": "fixture",
+                "model_id": "fixture",
+                "meter_id": "openai_text_v1",
+                "rates": {
+                    "input": "1",
+                    "output": "1",
+                    "cache_read": "0",
+                    "cache_write": "0",
+                    "reasoning": "0",
+                },
+            }
+        ],
     }
-    template = ledger.save_template("fixture-admin", make_priced_payload(ledger, "fixture-admin", payload))
-    ledger.apply_action("fixture-admin", {
-        "operation_id": "fixture-activate", "action": "activate", "account_id": "student",
-        "template_id": template["template_id"], "version": template["version"],
-        "period_id": None, "expected_revision": None, "source_note": "隔离测试授权",
-    })
+    template = ledger.save_template(
+        "fixture-admin", make_priced_payload(ledger, "fixture-admin", payload)
+    )
+    ledger.apply_action(
+        "fixture-admin",
+        {
+            "operation_id": "fixture-activate",
+            "action": "activate",
+            "account_id": "student",
+            "template_id": template["template_id"],
+            "version": template["version"],
+            "period_id": None,
+            "expected_revision": None,
+            "source_note": "隔离测试授权",
+        },
+    )
     monkeypatch.setattr(plans_module, "get_plan_store", lambda: ledger)
     return ledger, clock
 
@@ -128,10 +154,17 @@ def recovery_ledger(tmp_path, monkeypatch):
 def _ledger_rows(ledger):
     with closing(sqlite3.connect(ledger.path)) as db:
         return {
-            table: {key: json.loads(body) for key, body in db.execute(
-                f"SELECT {key_column}, body FROM {table} ORDER BY {key_column}")}
+            table: {
+                key: json.loads(body)
+                for key, body in db.execute(
+                    f"SELECT {key_column}, body FROM {table} ORDER BY {key_column}"
+                )
+            }
             for table, key_column in (
-                ("attempts", "id"), ("executions", "operation_id"), ("periods", "id"))
+                ("attempts", "id"),
+                ("executions", "operation_id"),
+                ("periods", "id"),
+            )
         }
 
 
@@ -143,15 +176,20 @@ async def _expired_accounted_turn(tmp_path, recovery_ledger):
     lease = await coordinator.acquire_turn("turn-accounted", session["id"], "lost-worker")
     assert lease is not None
     await repository.begin_turn(
-        session["id"], "chat", turn_id=lease.turn_id,
-        owner_id=lease.owner_id, fencing_token=lease.fencing_token,
+        session["id"],
+        "chat",
+        turn_id=lease.turn_id,
+        owner_id=lease.owner_id,
+        fencing_token=lease.fencing_token,
     )
     identity = BillingIdentity("student", "original-operation", "original-execution", "turn")
     payload = {"user_message": "保留原正文", "client_submission_id": identity.operation_id}
     assert ledger.begin_execution(identity, payload)["created"] is True
     ledger.bind_execution(identity, session["id"], lease.turn_id)
     ledger.reserve_attempt(identity, "fixture", "fixture", 3, "openai_text_v1", "reserved-attempt")
-    sent = ledger.reserve_attempt(identity, "fixture", "fixture", 4, "openai_text_v1", "sent-attempt")
+    sent = ledger.reserve_attempt(
+        identity, "fixture", "fixture", 4, "openai_text_v1", "sent-attempt"
+    )
     ledger.mark_sent(sent["attempt_id"], sent["fence"])
     other = BillingIdentity("student", "other-operation", "other-execution", "turn")
     ledger.begin_execution(other, {"user_message": "其他执行"})
@@ -162,8 +200,14 @@ async def _expired_accounted_turn(tmp_path, recovery_ledger):
     await asyncio.sleep(0.02)
     assert await coordinator.list_expired_turn_ids() == [lease.turn_id]
     return SimpleNamespace(
-        ledger=ledger, clock=clock, repository=repository, coordinator=coordinator,
-        lease=lease, session=session, identity=identity, payload=payload,
+        ledger=ledger,
+        clock=clock,
+        repository=repository,
+        coordinator=coordinator,
+        lease=lease,
+        session=session,
+        identity=identity,
+        payload=payload,
     )
 
 
@@ -173,7 +217,8 @@ async def _recover(context, entry):
     from deeptutor.app.service import TurnApplicationService
 
     service = TurnApplicationService(
-        SimpleNamespace(get=lambda: context.repository), SimpleNamespace(get=lambda _store: None),
+        SimpleNamespace(get=lambda: context.repository),
+        SimpleNamespace(get=lambda _store: None),
         context.coordinator,
     )
     return await service._reap_unowned_live_turn(context.lease.turn_id)
@@ -181,7 +226,9 @@ async def _recover(context, entry):
 
 @pytest.mark.asyncio
 async def test_recovery_expired_list_does_not_reap_new_live_lease(
-    tmp_path, monkeypatch, recovery_ledger,
+    tmp_path,
+    monkeypatch,
+    recovery_ledger,
 ) -> None:
     context = await _expired_accounted_turn(tmp_path, recovery_ledger)
     before = _ledger_rows(context.ledger)
@@ -192,12 +239,15 @@ async def test_recovery_expired_list_does_not_reap_new_live_lease(
         ids = await list_expired()
         context.coordinator.lease_ttl_seconds = 30
         lease = await context.coordinator.acquire_turn(
-            context.lease.turn_id, context.session["id"], "new-worker")
+            context.lease.turn_id, context.session["id"], "new-worker"
+        )
         assert lease is not None and lease.fencing_token > context.lease.fencing_token
         fresh.append(lease)
         with context.repository._connect() as db:
-            db.execute("UPDATE turns SET owner_id=?, fencing_token=? WHERE id=?",
-                       (lease.owner_id, lease.fencing_token, lease.turn_id))
+            db.execute(
+                "UPDATE turns SET owner_id=?, fencing_token=? WHERE id=?",
+                (lease.owner_id, lease.fencing_token, lease.turn_id),
+            )
         return ids
 
     monkeypatch.setattr(context.coordinator, "list_expired_turn_ids", stale_list_after_new_owner)
@@ -216,7 +266,11 @@ async def test_recovery_expired_list_does_not_reap_new_live_lease(
 @pytest.mark.parametrize("entry", ["leader", "interactive"])
 @pytest.mark.parametrize("race", ["new_fence", "completed"])
 async def test_recovery_terminal_cas_failure_keeps_accounting_unchanged(
-    tmp_path, monkeypatch, recovery_ledger, entry, race,
+    tmp_path,
+    monkeypatch,
+    recovery_ledger,
+    entry,
+    race,
 ) -> None:
     context = await _expired_accounted_turn(tmp_path, recovery_ledger)
     before = _ledger_rows(context.ledger)
@@ -243,7 +297,11 @@ def _assert_original_attempts_pending(context, before):
     for attempt_id in ("reserved-attempt", "sent-attempt"):
         old = before["attempts"][attempt_id]
         current = after["attempts"][attempt_id]
-        assert current == {**old, "status": "pending_reconciliation", "pending_reason": "worker_lost"}
+        assert current == {
+            **old,
+            "status": "pending_reconciliation",
+            "pending_reason": "worker_lost",
+        }
         assert current["snapshot"]["week_index"] == 0
     assert after["attempts"]["other-attempt"] == before["attempts"]["other-attempt"]
     assert after["executions"]["other-operation"] == before["executions"]["other-operation"]
@@ -251,7 +309,10 @@ def _assert_original_attempts_pending(context, before):
     assert execution["state"] == "pending_reconciliation"
     assert execution["execution_id"] == context.identity.execution_id
     assert execution["result"] == {
-        "session_id": context.session["id"], "turn_id": context.lease.turn_id, "status": "failed"}
+        "session_id": context.session["id"],
+        "turn_id": context.lease.turn_id,
+        "status": "failed",
+    }
     for period_id, old in before["periods"].items():
         expected = json.loads(json.dumps(old))
         expected["base"]["pending_units"] += 7
@@ -266,7 +327,9 @@ def _assert_original_attempts_pending(context, before):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["leader", "interactive"])
 async def test_worker_lost_preserves_original_holds_week_rates_and_replay(
-    tmp_path, recovery_ledger, entry,
+    tmp_path,
+    recovery_ledger,
+    entry,
 ) -> None:
     context = await _expired_accounted_turn(tmp_path, recovery_ledger)
     before = _ledger_rows(context.ledger)
@@ -274,7 +337,11 @@ async def test_worker_lost_preserves_original_holds_week_rates_and_replay(
     assert await _recover(context, entry) == 1
     _assert_original_attempts_pending(context, before)
     turn = await context.repository.get_turn(context.lease.turn_id)
-    assert (turn["status"], turn["failure_code"], turn["retryable"]) == ("failed", "worker_lost", True)
+    assert (turn["status"], turn["failure_code"], turn["retryable"]) == (
+        "failed",
+        "worker_lost",
+        True,
+    )
     events = await context.repository.get_events(context.lease.turn_id)
     assert [event["type"] for event in events] == ["content", "error", "done"]
     assert events[0]["content"] == "未完成正文保留"
@@ -288,7 +355,10 @@ async def test_worker_lost_preserves_original_holds_week_rates_and_replay(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["leader", "interactive"])
 async def test_worker_lost_sqlite_failure_does_not_ack_and_original_recovery_retries(
-    tmp_path, recovery_ledger, caplog, entry,
+    tmp_path,
+    recovery_ledger,
+    caplog,
+    entry,
 ) -> None:
     context = await _expired_accounted_turn(tmp_path, recovery_ledger)
     before = _ledger_rows(context.ledger)
@@ -309,12 +379,18 @@ async def test_worker_lost_sqlite_failure_does_not_ack_and_original_recovery_ret
     assert (turn["status"], turn["failure_code"]) == ("failed", "worker_lost")
     assert await context.coordinator.list_expired_turn_ids() == [context.lease.turn_id]
     assert await context.repository.get_events(context.lease.turn_id) == []
-    assert [event["type"] for event in await context.coordinator.read_events(context.lease.turn_id)] == ["content"]
+    assert [
+        event["type"] for event in await context.coordinator.read_events(context.lease.turn_id)
+    ] == ["content"]
     with closing(sqlite3.connect(context.ledger.path)) as db:
         db.execute("DROP TRIGGER fail_recovery")
         db.commit()
     assert await _recover(context, entry) == 1
     _assert_original_attempts_pending(context, before)
-    assert (await context.repository.get_events(context.lease.turn_id))[0]["content"] == "未完成正文保留"
-    assert await TurnRecoveryService(context.coordinator, context.repository).recover_once() == (entry == "interactive")
+    assert (await context.repository.get_events(context.lease.turn_id))[0][
+        "content"
+    ] == "未完成正文保留"
+    assert await TurnRecoveryService(context.coordinator, context.repository).recover_once() == (
+        entry == "interactive"
+    )
     assert await context.coordinator.list_expired_turn_ids() == []

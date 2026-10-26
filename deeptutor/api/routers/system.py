@@ -481,8 +481,8 @@ async def test_llm_connection():
         if not api_key:
             api_key = "sk-no-key-required"
 
-        from deeptutor.services.settings.interface_settings import get_response_language
         from deeptutor.services.prompt.language import localized_prompt
+        from deeptutor.services.settings.interface_settings import get_response_language
 
         language = get_response_language(default="en")
         # Send a minimal test request with a prompt that guarantees output

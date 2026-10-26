@@ -15,12 +15,23 @@ def _call(provider="fixture-a", model="fixture-model"):
         "prompt_tokens": 100,
         "completion_tokens": 20,
         "price_cny": {
-            "currency": "CNY", "provider": provider, "model": model,
+            "currency": "CNY",
+            "provider": provider,
+            "model": model,
             "version": "fixture-v1",
-            "rates_per_million": {"input": "2", "cache_read": "1", "output": "10", "reasoning": "20"},
+            "rates_per_million": {
+                "input": "2",
+                "cache_read": "1",
+                "output": "10",
+                "reasoning": "20",
+            },
         },
         "billable_tokens": {
-            "input": 60, "cache_read": 40, "cache_write": 0, "output": 10, "reasoning": 10,
+            "input": 60,
+            "cache_read": 40,
+            "cache_write": 0,
+            "output": 10,
+            "reasoning": 10,
         },
     }
 
@@ -68,8 +79,11 @@ def test_unknown_call_propagates_through_all_groups_and_export(tmp_path):
 def test_unknown_model_and_text_estimates_never_get_fallback_cash():
     tracker = TokenTracker(prefer_tiktoken=False)
     tracker.add_usage(
-        "agent", "stage", "gpt-4o-mini",
-        system_prompt="one two three", response_text="four five",
+        "agent",
+        "stage",
+        "gpt-4o-mini",
+        system_prompt="one two three",
+        response_text="four five",
     )
     summary = tracker.get_summary()
     assert summary["total_tokens"] > 0
@@ -98,7 +112,9 @@ def test_zero_and_tiny_cny_survive_format_and_save(tmp_path):
 def test_token_counts_still_preserved_without_quote():
     tracker = TokenTracker(prefer_tiktoken=False)
     tracker.add_usage(
-        "agent", "stage", "same-name",
+        "agent",
+        "stage",
+        "same-name",
         token_counts={"prompt_tokens": 30, "completion_tokens": 20},
     )
     assert tracker.get_summary()["total_tokens"] == 50

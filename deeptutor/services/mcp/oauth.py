@@ -355,17 +355,24 @@ async def begin_authorization(
 
     actor = get_current_user_or_none()
     billing = current_billing_identity()
-    if (actor is None or not actor.is_admin or is_partner_user_id(actor.id)
+    if (
+        actor is None
+        or not actor.is_admin
+        or is_partner_user_id(actor.id)
         or owner_id != current_owner_id()
-        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))):
+        or (billing is not None and (not billing.is_admin or billing.account_id != actor.id))
+    ):
         raise PermissionError("MCP OAuth configuration is managed by an administrator.")
 
     forget(owner_id, server_name)
     loop = asyncio.get_running_loop()
     url_ready: asyncio.Future[str] = loop.create_future()
     flow = _PendingFlow(
-        owner_id=owner_id, server=server_name, result=loop.create_future(),
-        actor_id=actor.id, deadline=time.monotonic() + FLOW_TIMEOUT_S,
+        owner_id=owner_id,
+        server=server_name,
+        result=loop.create_future(),
+        actor_id=actor.id,
+        deadline=time.monotonic() + FLOW_TIMEOUT_S,
     )
 
     async def _redirect(authorize_url: str) -> None:
@@ -429,8 +436,11 @@ def complete_authorization(state: str, code: str) -> bool:
     from deeptutor.services.mcp.manager import _admin_owner
 
     if (
-        flow is None or flow.result.done() or not code
-        or not _admin_owner(flow.actor_id) or not _admin_owner(flow.owner_id)
+        flow is None
+        or flow.result.done()
+        or not code
+        or not _admin_owner(flow.actor_id)
+        or not _admin_owner(flow.owner_id)
         or time.monotonic() >= flow.deadline
     ):
         return False

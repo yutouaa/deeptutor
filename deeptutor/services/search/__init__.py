@@ -154,7 +154,8 @@ def web_search(
     actor = get_current_user_or_none()
     admin = payer.is_admin if payer is not None else actor is not None and actor.is_admin
     if not admin and (
-        provider is not None or consolidation_llm_model is not None
+        provider is not None
+        or consolidation_llm_model is not None
         or set(provider_kwargs) & {"api_key", "base_url", "proxy", "model", "headers"}
     ):
         raise PlanAccessError("admin_required", "Search configuration requires an administrator.")

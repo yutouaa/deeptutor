@@ -151,9 +151,14 @@ def _build_openai_client(
     if wire_api == "responses":
         if backend == "azure_openai":
             from deeptutor.services.llm.provider_core import AzureOpenAIProvider
-            azure_provider = AzureOpenAIProvider(api_key=primary_api_key(config.api_key) or "",
-                api_base=config.base_url or "", default_model=config.model or "",
-                extra_headers=config.extra_headers, api_version=config.api_version)
+
+            azure_provider = AzureOpenAIProvider(
+                api_key=primary_api_key(config.api_key) or "",
+                api_base=config.base_url or "",
+                default_model=config.model or "",
+                extra_headers=config.extra_headers,
+                api_version=config.api_version,
+            )
             azure_provider._billing_config = config
             return _ProviderOpenAIAdapter(azure_provider)
         from deeptutor.services.llm.provider_core import OpenAICompatProvider
@@ -194,8 +199,14 @@ def _build_openai_client(
     else:
         client = AsyncOpenAI(**sdk_kwargs)
     from deeptutor.services.llm.metrics import instrument_plan_client
-    return instrument_plan_client(client, config=config,
-        endpoint=config.base_url or (spec.default_api_base if spec else None) or "https://api.openai.com/v1")
+
+    return instrument_plan_client(
+        client,
+        config=config,
+        endpoint=config.base_url
+        or (spec.default_api_base if spec else None)
+        or "https://api.openai.com/v1",
+    )
 
 
 class _KeyRotatingCompletions:

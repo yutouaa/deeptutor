@@ -1436,7 +1436,9 @@ class AgenticLoopPipeline:
 
             billing = current_billing_identity()
             if billing is None:
-                raise PlanAccessError("billing_identity_missing", "The scheduled task payer is missing")
+                raise PlanAccessError(
+                    "billing_identity_missing", "The scheduled task payer is missing"
+                )
             meta = context.metadata or {}
             cron_job_id = str(meta.get("cron_job_id") or meta.get("_cron_job_id") or "")
             kwargs["_cron_in_context"] = bool(

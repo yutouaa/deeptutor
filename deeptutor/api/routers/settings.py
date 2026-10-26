@@ -1889,7 +1889,12 @@ async def update_settings_draft(payload: SettingsDraftPayload):
     if not get_current_user().is_admin:
         extensions = payload.extensions or {}
         ui = extensions.get("ui", {})
-        if payload.catalog is not None or set(extensions) - {"ui"} or not isinstance(ui, dict) or set(ui) - set(PERSONAL_UI_FIELDS):
+        if (
+            payload.catalog is not None
+            or set(extensions) - {"ui"}
+            or not isinstance(ui, dict)
+            or set(ui) - set(PERSONAL_UI_FIELDS)
+        ):
             _require_settings_admin()
         service = get_settings_draft_service()
         if not ui:
@@ -2130,15 +2135,25 @@ async def update_chat_response_timeout(update: ChatResponseTimeoutUpdate):
 # anything about how the deployment is configured.
 PRESESSION_UI_FIELDS = ("theme", "language", "response_language")
 PERSONAL_UI_FIELDS = PRESESSION_UI_FIELDS + (
-    "code_block_theme", "code_block_show_line_numbers", "code_block_wrap_long_lines",
+    "code_block_theme",
+    "code_block_show_line_numbers",
+    "code_block_wrap_long_lines",
 )
 
 
 def _personal_ui_draft(draft: dict[str, Any]) -> dict[str, Any]:
     ui = (draft.get("extensions") or {}).get("ui")
-    safe = {key: value for key, value in (ui or {}).items() if key in PERSONAL_UI_FIELDS} if isinstance(ui, dict) else {}
-    return {"version": draft.get("version", 1), "updated_at": draft.get("updated_at", ""),
-            "catalog": None, "extensions": {"ui": safe} if safe else {}}
+    safe = (
+        {key: value for key, value in (ui or {}).items() if key in PERSONAL_UI_FIELDS}
+        if isinstance(ui, dict)
+        else {}
+    )
+    return {
+        "version": draft.get("version", 1),
+        "updated_at": draft.get("updated_at", ""),
+        "catalog": None,
+        "extensions": {"ui": safe} if safe else {},
+    }
 
 
 @public_router.get("/ui")

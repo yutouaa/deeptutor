@@ -311,9 +311,7 @@ class AuthStatusResponse(BaseModel):
     authenticated: bool
     user_id: str | None = None
     username: str | None = None
-    role: str | None = Field(
-        default=None, json_schema_extra={"enum": [*sorted(VALID_ROLES), None]}
-    )
+    role: str | None = Field(default=None, json_schema_extra={"enum": [*sorted(VALID_ROLES), None]})
     is_admin: bool = False
     avatar: str = ""
     preset: AccountPreset | None = None
@@ -686,8 +684,11 @@ def _learning_surface_for_path(
         return "chat"
     if method.upper() == "GET" and (
         normalized == "/api/plans/me"
-        or route_path in {"/api/plans/operations/{operation_id}",
-                          "/api/plans/operations/{operation_id}/settlement"}
+        or route_path
+        in {
+            "/api/plans/operations/{operation_id}",
+            "/api/plans/operations/{operation_id}/settlement",
+        }
     ):
         return "chat"
     return ""

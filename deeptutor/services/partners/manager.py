@@ -22,8 +22,8 @@ import re
 import shutil
 import sys
 import time
-from uuid import uuid4
 from typing import Any, Awaitable, BinaryIO, Callable, Iterator
+from uuid import uuid4
 
 import yaml
 
@@ -335,7 +335,9 @@ class LiveTurn:
 
     def finish(self, frames: list[dict[str, Any]]) -> None:
         if self.billing_identity is not None:
-            frames = [{**frame, "operation_id": self.billing_identity.operation_id} for frame in frames]
+            frames = [
+                {**frame, "operation_id": self.billing_identity.operation_id} for frame in frames
+            ]
         self.terminal = frames
         self.done = True
         for queue in self.subscribers:
@@ -1311,17 +1313,28 @@ class PartnerManager:
 
         identity = capture_billing_identity(operation_id or f"partner:{uuid4().hex}", "partner_web")
         if account_id is not None and account_id != identity.account_id:
-            raise PlanAccessError("operation_forbidden", "The Partner execution belongs to another account")
+            raise PlanAccessError(
+                "operation_forbidden", "The Partner execution belongs to another account"
+            )
         existing = instance.live_turns.get(session_key)
-        if existing is not None and existing.billing_identity is not None and (
-            existing.billing_identity.operation_id == identity.operation_id
+        if (
+            existing is not None
+            and existing.billing_identity is not None
+            and (existing.billing_identity.operation_id == identity.operation_id)
         ):
             if existing.billing_identity.account_id != identity.account_id:
-                raise PlanAccessError("operation_forbidden", "The Partner execution belongs to another account")
-            get_plan_store().begin_execution(existing.billing_identity, {
-                "partner_id": partner_id, "session_key": session_key,
-                "content": content, "media": list(media or []),
-            })
+                raise PlanAccessError(
+                    "operation_forbidden", "The Partner execution belongs to another account"
+                )
+            get_plan_store().begin_execution(
+                existing.billing_identity,
+                {
+                    "partner_id": partner_id,
+                    "session_key": session_key,
+                    "content": content,
+                    "media": list(media or []),
+                },
+            )
             return existing
         if existing is not None and not existing.done:
             raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
@@ -1342,10 +1355,15 @@ class PartnerManager:
             raise
         ledger = get_plan_store()
         try:
-            execution = ledger.begin_execution(identity, {
-                "partner_id": partner_id, "session_key": session_key,
-                "content": content, "media": list(media or []),
-            })
+            execution = ledger.begin_execution(
+                identity,
+                {
+                    "partner_id": partner_id,
+                    "session_key": session_key,
+                    "content": content,
+                    "media": list(media or []),
+                },
+            )
         except BaseException:
             _release_web_turn_lock(turn_lock)
             raise
@@ -1356,7 +1374,9 @@ class PartnerManager:
                 replay.events = execution.get("events", [])
                 replay.finish(execution["terminal"])
                 return replay
-            raise PlanAccessError("operation_in_progress", "This Partner execution has already been admitted")
+            raise PlanAccessError(
+                "operation_in_progress", "This Partner execution has already been admitted"
+            )
         turn = LiveTurn(user_content=content, turn_lock=turn_lock, billing_identity=identity)
         instance.live_turns[session_key] = turn
         try:
@@ -1371,10 +1391,17 @@ class PartnerManager:
                 # the terminal notification. 本 fork 另需把终态写入点数账本。
                 if task.cancelled() and not turn.done:
                     turn.finish([{"type": "stopped"}])
-                    ledger.update_execution(identity, terminal=turn.terminal, partial_result={
-                        "kind": "partner", "partner_id": partner_id, "session_key": session_key,
-                        "events": turn.events, "terminal": turn.terminal,
-                    })
+                    ledger.update_execution(
+                        identity,
+                        terminal=turn.terminal,
+                        partial_result={
+                            "kind": "partner",
+                            "partner_id": partner_id,
+                            "session_key": session_key,
+                            "events": turn.events,
+                            "terminal": turn.terminal,
+                        },
+                    )
                     ledger.finish_execution(identity, "cancelled")
 
             turn.task.add_done_callback(cancelled_before_run)
@@ -1415,9 +1442,17 @@ class PartnerManager:
         from deeptutor.multi_user.context import get_current_user_or_none
 
         actor = get_current_user_or_none()
-        return turn if (turn is not None and not turn.done and actor is not None
-                        and turn.billing_identity is not None
-                        and turn.billing_identity.account_id == actor.id) else None
+        return (
+            turn
+            if (
+                turn is not None
+                and not turn.done
+                and actor is not None
+                and turn.billing_identity is not None
+                and turn.billing_identity.account_id == actor.id
+            )
+            else None
+        )
 
     def stop_web_turn(self, partner_id: str, session_key: str) -> bool:
         instance = self._partners.get(partner_id)
@@ -1466,8 +1501,16 @@ class PartnerManager:
             raise
         except PermissionError as exc:
             partial_text = _partial_text_without_events(exc, turn.events)
-            turn.finish([{"type": "error", "content": str(exc),
-                          "code": getattr(exc, "code", "operation_forbidden")}, {"type": "done"}])
+            turn.finish(
+                [
+                    {
+                        "type": "error",
+                        "content": str(exc),
+                        "code": getattr(exc, "code", "operation_forbidden"),
+                    },
+                    {"type": "done"},
+                ]
+            )
         except RuntimeError as exc:
             partial_text = _partial_text_without_events(exc, turn.events)
             turn.finish([{"type": "error", "content": str(exc)}, {"type": "done"}])
@@ -1481,11 +1524,22 @@ class PartnerManager:
                 ]
             )
         finally:
-            receipt = {"kind": "partner", "partner_id": partner_id, "session_key": session_key,
-                       "events": turn.events, "terminal": turn.terminal,
-                       **({"partial_text": partial_text} if partial_text else {})}
-            ledger.update_execution(identity, terminal=turn.terminal, events=turn.events,
-                                    **({"result": receipt} if state == "settled" else {"partial_result": receipt}))
+            receipt = {
+                "kind": "partner",
+                "partner_id": partner_id,
+                "session_key": session_key,
+                "events": turn.events,
+                "terminal": turn.terminal,
+                **({"partial_text": partial_text} if partial_text else {}),
+            }
+            # 这里刻意保持同步：turn.finish 已经唤醒了订阅者，finally 中不能再有 await，
+            # 否则订阅者会抢在账本落账之前读到 running。
+            ledger.update_execution(
+                identity,
+                terminal=turn.terminal,
+                events=turn.events,
+                **({"result": receipt} if state == "settled" else {"partial_result": receipt}),
+            )
             ledger.finish_execution(identity, state)
 
     # ── Session lifecycle (web management) ────────────────────────

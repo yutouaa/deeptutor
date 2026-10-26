@@ -64,7 +64,9 @@ def _admin_catalog(profiles: list[dict[str, Any]]) -> dict[str, Any]:
 
 @pytest.fixture
 def no_grants(monkeypatch):
-    monkeypatch.setattr(model_access, "load_grant", lambda _uid=None: {"models": {"llm": []}}, raising=False)
+    monkeypatch.setattr(
+        model_access, "load_grant", lambda _uid=None: {"models": {"llm": []}}, raising=False
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +105,9 @@ def test_historical_personal_login_does_not_expand_student_models(as_user, monke
         assert options == []
         assert model_access.has_capability_access("llm") is False
         with pytest.raises(PermissionError):
-            model_access.apply_allowed_llm_selection({"profile_id": CODEX_PROFILE, "model_id": "m-sol"})
+            model_access.apply_allowed_llm_selection(
+                {"profile_id": CODEX_PROFILE, "model_id": "m-sol"}
+            )
 
 
 def test_mismatched_codex_profile_is_not_exposed_as_a_personal_model(

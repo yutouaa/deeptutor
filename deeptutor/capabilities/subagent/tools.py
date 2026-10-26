@@ -175,9 +175,7 @@ class ConsultSubagentTool(BaseTool):
                 on_event=on_event,
                 cwd=spec.get("cwd") or None,
                 session_id=state.get("session_id"),
-                config=_effective_config(
-                    spec.get("config"), str(spec.get("language") or "en")
-                ),
+                config=_effective_config(spec.get("config"), str(spec.get("language") or "en")),
                 images=image_paths or None,
                 partner_id=spec.get("partner_id") or None,
             )

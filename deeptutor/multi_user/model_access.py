@@ -58,7 +58,7 @@ def is_owner_bound(profile: dict[str, Any]) -> bool:
 
 def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str, Any]]]:
     from deeptutor.services.llm.metrics import validate_plan_meter
-    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError
+    from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
     from deeptutor.services.plans.store import get_plan_store
 
     user = get_current_user()
@@ -82,10 +82,20 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             continue
         if not profile or not model or is_owner_bound(effective):
             continue
-        result["llm"].append({"profile_id": profile_id, "model_id": model_id,
-            "label": item["label"], "name": item["label"], "model": model_id,
-            "provider": "", "profile_name": profile_id, "rates_units": item["rates_units"],
-            "source": "plan", "available": True})
+        result["llm"].append(
+            {
+                "profile_id": profile_id,
+                "model_id": model_id,
+                "label": item["label"],
+                "name": item["label"],
+                "model": model_id,
+                "provider": "",
+                "profile_name": profile_id,
+                "rates_units": item["rates_units"],
+                "source": "plan",
+                "available": True,
+            }
+        )
     return result
 
 
@@ -154,16 +164,22 @@ def has_capability_access(capability: str, user_id: str | None = None) -> bool:
 def apply_allowed_llm_selection(selection: dict[str, Any] | None) -> dict[str, Any] | None:
     """Allow only admin-granted LLM profile/model selections for ordinary users."""
     user = get_current_user()
-    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError
+    from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
 
     billing = current_billing_identity()
     if billing.is_admin if billing else user.is_admin:
         return selection
     if not selection:
-        raise PlanAccessError("model_selection_missing", "Select a model included in the active plan")
+        raise PlanAccessError(
+            "model_selection_missing", "Select a model included in the active plan"
+        )
     profile_id = str(selection.get("profile_id") or "")
     model_id = str(selection.get("model_id") or "")
     for item in redacted_model_access(billing.account_id if billing else user.id).get("llm", []):
-        if item.get("available") and item.get("profile_id") == profile_id and item.get("model_id") == model_id:
+        if (
+            item.get("available")
+            and item.get("profile_id") == profile_id
+            and item.get("model_id") == model_id
+        ):
             return selection
     raise PlanAccessError("model_forbidden", "This model is not available in the active plan.")

@@ -232,9 +232,14 @@ class OpenAICompatProvider(LLMProvider):
 
         async def physical(request: dict[str, Any]) -> Any:
             kind = "responses" if "input" in request else "chat"
-            return await plan_physical_call(create, config=getattr(self, "_billing_config", None),
-                                            kind=kind, endpoint=self._effective_base or "https://api.openai.com/v1",
-                                            body=request)
+            return await plan_physical_call(
+                create,
+                config=getattr(self, "_billing_config", None),
+                kind=kind,
+                endpoint=self._effective_base or "https://api.openai.com/v1",
+                body=request,
+            )
+
         if not self._key_pool:
             return await physical(kwargs)
         api_key = self._key_pool.next()
@@ -1302,6 +1307,7 @@ class OpenAICompatProvider(LLMProvider):
         finally:
             if stream is not None:
                 from deeptutor.services.llm.metrics import PlanMeteredStream
+
                 if isinstance(stream, PlanMeteredStream):
                     await stream.close()
 

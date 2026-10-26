@@ -836,7 +836,9 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
 
     value = value if isinstance(value, str) else ""
     if value and not get_current_user().is_admin:
-        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
+        raise HTTPException(
+            status_code=403, detail="Knowledge service bindings require an administrator."
+        )
     if provider not in EMBEDDING_PROVIDERS:
         if value:
             raise HTTPException(
@@ -1486,7 +1488,9 @@ def _pageindex_config_payload() -> dict:
     }
 
 
-@router.get("/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)])
+@router.get(
+    "/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)]
+)
 async def get_pageindex_pipeline_config():
     """Read the PageIndex credential state (key redacted to a boolean)."""
     try:
@@ -1496,7 +1500,9 @@ async def get_pageindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)])
+@router.put(
+    "/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)]
+)
 async def update_pageindex_pipeline_config(payload: PageIndexConfigUpdate):
     """Persist the deployment-level PageIndex Cloud credential."""
     try:
@@ -1593,7 +1599,9 @@ class LlamaIndexConfigUpdate(BaseModel):
     image_description_timeout_seconds: int | None = None
 
 
-@router.get("/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)])
+@router.get(
+    "/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)]
+)
 async def get_llamaindex_pipeline_config():
     """Read the LlamaIndex engine's retrieval + chunking knobs.
 
@@ -1619,7 +1627,9 @@ async def get_llamaindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)])
+@router.put(
+    "/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)]
+)
 async def update_llamaindex_pipeline_config(payload: LlamaIndexConfigUpdate):
     """Persist the LlamaIndex engine knobs.
 
@@ -1722,7 +1732,11 @@ async def get_lightrag_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/knowledge-bases/rag-pipelines/lightrag/model-options", response_model=None, dependencies=[Depends(require_admin)])
+@router.get(
+    "/knowledge-bases/rag-pipelines/lightrag/model-options",
+    response_model=None,
+    dependencies=[Depends(require_admin)],
+)
 async def get_lightrag_model_options() -> dict[str, Any]:
     """Return accessible catalog models with supported role capabilities."""
     from deeptutor.services.rag.pipelines.lightrag.roles import model_options
@@ -1795,7 +1809,9 @@ def _lightrag_server_config_payload() -> dict:
     }
 
 
-@router.get("/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)])
+@router.get(
+    "/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)]
+)
 async def get_lightrag_server_pipeline_config():
     """Read reusable server defaults with the API key redacted."""
     try:
@@ -1805,7 +1821,9 @@ async def get_lightrag_server_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)])
+@router.put(
+    "/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)]
+)
 async def update_lightrag_server_pipeline_config(payload: LightRagServerConfigUpdate):
     """Persist reusable defaults without changing existing KB bindings."""
     try:
@@ -1827,7 +1845,9 @@ async def update_lightrag_server_pipeline_config(payload: LightRagServerConfigUp
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/knowledge-bases/rag-pipelines/{provider}/preflight", dependencies=[Depends(require_admin)])
+@router.get(
+    "/knowledge-bases/rag-pipelines/{provider}/preflight", dependencies=[Depends(require_admin)]
+)
 async def get_rag_pipeline_preflight(provider: str):
     """Check whether ``provider`` can run in the current environment.
 
@@ -1964,7 +1984,10 @@ async def _probe_graphrag_model_compatibility(profile_id: str, model_id: str) ->
     return await probe_configured_completion_model(profile_id, model_id)
 
 
-@router.post("/knowledge-bases/rag-pipelines/graphrag/model-compatibility", dependencies=[Depends(require_admin)])
+@router.post(
+    "/knowledge-bases/rag-pipelines/graphrag/model-compatibility",
+    dependencies=[Depends(require_admin)],
+)
 async def test_graphrag_model_compatibility(payload: GraphRagModelCompatibilityRequest):
     """Test GraphRAG structured output without changing the active chat model."""
     try:
@@ -2051,9 +2074,17 @@ async def get_supported_file_types():
 def _public_kb_config(config: dict) -> dict:
     if get_current_user().is_admin:
         return config
-    return {key: value for key, value in config.items() if key in {
-        "status", "needs_reindex", "description", "display_name",
-    }}
+    return {
+        key: value
+        for key, value in config.items()
+        if key
+        in {
+            "status",
+            "needs_reindex",
+            "description",
+            "display_name",
+        }
+    }
 
 
 def _student_kb_payload(value):
@@ -2061,12 +2092,33 @@ def _student_kb_payload(value):
     if get_current_user().is_admin:
         return value
     if isinstance(value, dict):
-        hidden = {"base_url", "api_base", "server_url", "headers", "env", "token",
-                  "password", "secret", "api_key", "embedding_selection", "embedding_config",
-                  "indexing_llm", "indexing_policy", "role_models", "llm_profile_id", "llm_model_id",
-                  "last_error", "error", "traceback"}
-        return {key: _student_kb_payload(child) for key, child in value.items()
-                if str(key).lower() not in hidden and not str(key).lower().endswith(("_key", "_token", "_secret", "_password"))}
+        hidden = {
+            "base_url",
+            "api_base",
+            "server_url",
+            "headers",
+            "env",
+            "token",
+            "password",
+            "secret",
+            "api_key",
+            "embedding_selection",
+            "embedding_config",
+            "indexing_llm",
+            "indexing_policy",
+            "role_models",
+            "llm_profile_id",
+            "llm_model_id",
+            "last_error",
+            "error",
+            "traceback",
+        }
+        return {
+            key: _student_kb_payload(child)
+            for key, child in value.items()
+            if str(key).lower() not in hidden
+            and not str(key).lower().endswith(("_key", "_token", "_secret", "_password"))
+        }
     if isinstance(value, list):
         return [_student_kb_payload(child) for child in value]
     return value
@@ -2112,7 +2164,9 @@ async def get_kb_config(kb_name: str):
 async def update_kb_config(kb_name: str, config: dict):
     """Update configuration for a specific knowledge base."""
     if not get_current_user().is_admin and set(config or {}) - {"description", "display_name"}:
-        raise HTTPException(status_code=403, detail="Knowledge service configuration requires an administrator.")
+        raise HTTPException(
+            status_code=403, detail="Knowledge service configuration requires an administrator."
+        )
     try:
         from deeptutor.services.config import get_kb_config_service
         from deeptutor.services.rag.index_probe import has_ready_provider_index
@@ -2164,7 +2218,11 @@ async def update_kb_config(kb_name: str, config: dict):
             service = get_kb_config_service()
 
         service.set_kb_config(kb_name, config)
-        return {"status": "success", "kb_name": kb_name, "config": _public_kb_config(service.get_kb_config(kb_name))}
+        return {
+            "status": "success",
+            "kb_name": kb_name,
+            "config": _public_kb_config(service.get_kb_config(kb_name)),
+        }
     except HTTPException:
         raise
     except Exception as e:
@@ -2580,7 +2638,11 @@ def _resolve_ima_credentials(client_id: str, api_key: str) -> ImaCredentials:
     return get_account_credentials()
 
 
-@router.post("/knowledge-bases/list-ima", response_model=ListImaResponse, dependencies=[Depends(require_admin)])
+@router.post(
+    "/knowledge-bases/list-ima",
+    response_model=ListImaResponse,
+    dependencies=[Depends(require_admin)],
+)
 async def list_ima_route(payload: ListImaRequest):
     """List IMA knowledge bases without storing or echoing credentials."""
     credentials = _resolve_ima_credentials(payload.client_id, payload.api_key)
@@ -3011,7 +3073,10 @@ def _list_knowledge_bases():
                         )
                     )
         if not get_current_user().is_admin:
-            result = [item.model_copy(update={"metadata": _student_kb_payload(item.metadata)}) for item in result]
+            result = [
+                item.model_copy(update={"metadata": _student_kb_payload(item.metadata)})
+                for item in result
+            ]
         return result
     except HTTPException:
         raise
@@ -3566,16 +3631,32 @@ async def create_knowledge_base(
     request: Request = None,
 ):
     if not get_current_user().is_admin:
-        service_fields = {"rag_provider", "pageindex_mode", "search_mode", "indexing_llm", "embedding_model"}
-        explicit = set(await request.form()) & service_fields if request is not None else {
-            key for key, value in {
-                "pageindex_mode": pageindex_mode, "search_mode": search_mode,
-                "indexing_llm": indexing_llm, "embedding_model": embedding_model,
-                "rag_provider": rag_provider if rag_provider != DEFAULT_PROVIDER else "",
-            }.items() if isinstance(value, str) and value
+        service_fields = {
+            "rag_provider",
+            "pageindex_mode",
+            "search_mode",
+            "indexing_llm",
+            "embedding_model",
         }
+        explicit = (
+            set(await request.form()) & service_fields
+            if request is not None
+            else {
+                key
+                for key, value in {
+                    "pageindex_mode": pageindex_mode,
+                    "search_mode": search_mode,
+                    "indexing_llm": indexing_llm,
+                    "embedding_model": embedding_model,
+                    "rag_provider": rag_provider if rag_provider != DEFAULT_PROVIDER else "",
+                }.items()
+                if isinstance(value, str) and value
+            }
+        )
         if explicit:
-            raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
+            raise HTTPException(
+                status_code=403, detail="Knowledge service bindings require an administrator."
+            )
     from contextlib import nullcontext
 
     from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
@@ -3656,10 +3737,17 @@ async def _create_knowledge_base_owned(
     """Create a new knowledge base and initialize it with files."""
     if not get_current_user().is_admin and any(
         isinstance(value, str) and value
-        for value in (pageindex_mode, search_mode, indexing_llm, embedding_model,
-                      rag_provider if rag_provider != DEFAULT_PROVIDER else "")
+        for value in (
+            pageindex_mode,
+            search_mode,
+            indexing_llm,
+            embedding_model,
+            rag_provider if rag_provider != DEFAULT_PROVIDER else "",
+        )
     ):
-        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
+        raise HTTPException(
+            status_code=403, detail="Knowledge service bindings require an administrator."
+        )
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -4177,7 +4265,9 @@ async def reindex_knowledge_base(
     if not get_current_user().is_admin and any(
         isinstance(value, str) and value for value in (indexing_llm, embedding_model)
     ):
-        raise HTTPException(status_code=403, detail="Knowledge service bindings require an administrator.")
+        raise HTTPException(
+            status_code=403, detail="Knowledge service bindings require an administrator."
+        )
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)

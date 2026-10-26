@@ -21,8 +21,8 @@ Four properties are pinned here because each one fails silently if it breaks:
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator
+import json
 from pathlib import Path
 from typing import Any
 
@@ -55,10 +55,10 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     rows through the runtime settings directory. A test that redirected only
     one would write the developer's real configuration.
     """
+    from deeptutor.multi_user.paths import local_admin_user, user_context
     from deeptutor.services.config import model_catalog, runtime_settings
     from deeptutor.services.path_service import PathService
     from deeptutor.services.settings import interface_settings
-    from deeptutor.multi_user.paths import local_admin_user, user_context
 
     user_root = tmp_path / "user"
     global_settings = tmp_path / "global" / "settings"
@@ -686,14 +686,17 @@ def test_setup_partner_scope_refused_even_with_admin_billing(
     from deeptutor.multi_user.paths import user_context
     from deeptutor.services.plans.access import BillingIdentity, billing_scope
 
-    partner = CurrentUser("partner_test", "partner", "admin", UserScope("user", "partner_test", isolated_settings))
+    partner = CurrentUser(
+        "partner_test", "partner", "admin", UserScope("user", "partner_test", isolated_settings)
+    )
     identity = BillingIdentity("admin", "setup-admin", "execution-admin", "partner", is_admin=True)
     with user_context(partner), billing_scope(identity):
         assert access.writable_scopes() == ()
 
 
 def test_setup_missing_identity_does_not_default_to_admin(
-    isolated_settings: Path, monkeypatch: pytest.MonkeyPatch,
+    isolated_settings: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from deeptutor.capabilities.setup import access
 

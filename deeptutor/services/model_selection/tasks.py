@@ -219,21 +219,26 @@ def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
     that the settings page can list every call that runs on a task model; a new
     call site with no kind to name is a new :class:`TaskKind` member.
     """
-    from deeptutor.services.plans.access import current_billing_identity, PlanAccessError
+    from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
+
     identity = current_billing_identity()
     student = identity is not None and not identity.is_admin
     try:
         catalog = catalog_for_task(get_model_catalog_service().load(), kind)
     except Exception:
         if student:
-            raise PlanAccessError("task_model_unavailable", "The configured task catalog cannot be loaded")
+            raise PlanAccessError(
+                "task_model_unavailable", "The configured task catalog cannot be loaded"
+            )
         logger.debug("Task catalog unreadable — inheriting", exc_info=True)
         yield None
         return
 
     if not task_service_configured(catalog):
         service = _task_service(catalog)
-        if student and (service.get("mode") not in (None, "inherit") or service.get("active_profile_id")):
+        if student and (
+            service.get("mode") not in (None, "inherit") or service.get("active_profile_id")
+        ):
             raise PlanAccessError("task_model_unavailable", "The configured task model is invalid")
         yield None
         return
@@ -249,6 +254,7 @@ def task_llm_scope(kind: TaskKind) -> Iterator[LLMConfig | None]:
         )
         if student:
             from deeptutor.services.plans.store import get_plan_store
+
             get_plan_store().model_rate(identity.account_id, config.profile_id, config.model_id)
         token = llm_config_module.set_scoped_llm_config(config)
     except Exception:

@@ -148,9 +148,13 @@ async def test_plan_stream_ignores_partial_usage_until_valid_frame():
 
 @pytest.mark.asyncio
 async def test_plan_stream_keeps_invalid_reasoning_at_done_pending():
-    attempt = await _consume_plan_stream([_plan_stream_usage(
-        completion_tokens_details={"reasoning_tokens": 1},
-    )])
+    attempt = await _consume_plan_stream(
+        [
+            _plan_stream_usage(
+                completion_tokens_details={"reasoning_tokens": 1},
+            )
+        ]
+    )
     assert attempt.settled == 0
     assert attempt.pending_reasons == ["stream_ended_without_raw_usage"]
 
@@ -162,9 +166,14 @@ async def test_plan_stream_valid_usage_then_done_settles_once():
     assert attempt.pending_reasons == []
 
 
-@pytest.mark.parametrize("alias", [
-    "cache_read_input_tokens", "prompt_cache_hit_tokens", "reasoning_tokens",
-])
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "cache_read_input_tokens",
+        "prompt_cache_hit_tokens",
+        "reasoning_tokens",
+    ],
+)
 def test_plan_usage_rejects_noncanonical_top_level_aliases(alias):
     raw = _plan_stream_usage(**{alias: 1})
     with pytest.raises(ValueError, match="Non-canonical"):
@@ -172,15 +181,20 @@ def test_plan_usage_rejects_noncanonical_top_level_aliases(alias):
 
 
 def test_plan_usage_rejects_noncanonical_nested_cache_alias_even_when_matching():
-    raw = _plan_stream_usage(prompt_tokens_details={"cached_tokens": 1, "prompt_cache_hit_tokens": 1})
+    raw = _plan_stream_usage(
+        prompt_tokens_details={"cached_tokens": 1, "prompt_cache_hit_tokens": 1}
+    )
     with pytest.raises(ValueError, match="Non-canonical"):
         metrics.normalize_plan_usage(raw, "chat")
 
 
 def test_plan_usage_rejects_noncanonical_anthropic_cache_write_alias():
     raw = {
-        "input_tokens": 4, "output_tokens": 5, "cache_read_input_tokens": 1,
-        "cache_creation_input_tokens": 1, "cache_write_input_tokens": 1,
+        "input_tokens": 4,
+        "output_tokens": 5,
+        "cache_read_input_tokens": 1,
+        "cache_creation_input_tokens": 1,
+        "cache_write_input_tokens": 1,
     }
     with pytest.raises(ValueError, match="Non-canonical"):
         metrics.normalize_plan_usage(raw, "anthropic")
@@ -252,9 +266,9 @@ def test_cache_only_anthropic_usage_and_malformed_counts():
 @pytest.fixture
 def saved_cash_runtime(monkeypatch, tmp_path):
     """Real isolated saved ready versions; all prices/protocols are fixtures."""
-    import json
     from copy import deepcopy
     from datetime import datetime, timezone
+    import json
     from uuid import uuid4
 
     from deeptutor.multi_user import model_access
@@ -262,47 +276,96 @@ def saved_cash_runtime(monkeypatch, tmp_path):
     from deeptutor.services.plans.store import PlanStore
 
     config = LLMConfig(
-        model="gpt-4o-mini-2024-07-18", api_key="fixture-not-a-key",
-        base_url="https://api.openai.com/v1", provider_name="openai", binding="openai",
-        profile_id="cash-profile", model_id="cash-model", wire_api="chat_completions",
+        model="gpt-4o-mini-2024-07-18",
+        api_key="fixture-not-a-key",
+        base_url="https://api.openai.com/v1",
+        provider_name="openai",
+        binding="openai",
+        profile_id="cash-profile",
+        model_id="cash-model",
+        wire_api="chat_completions",
     )
     # Saved before both live-clock calls and the explicit 2026-10-14 band call.
-    store = PlanStore(tmp_path / "cash" / "plans.sqlite3",
-                      clock=lambda: datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp())
-    catalog = {"services": {"llm": {"profiles": [{
-        "id": config.profile_id, "models": [{"id": config.model_id}],
-    }]}}}
+    store = PlanStore(
+        tmp_path / "cash" / "plans.sqlite3",
+        clock=lambda: datetime(2026, 10, 1, tzinfo=timezone.utc).timestamp(),
+    )
+    catalog = {
+        "services": {
+            "llm": {
+                "profiles": [
+                    {
+                        "id": config.profile_id,
+                        "models": [{"id": config.model_id}],
+                    }
+                ]
+            }
+        }
+    }
     monkeypatch.setattr(metrics, "_catalog_binding", lambda *_: config)
     monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
     monkeypatch.setattr("deeptutor.services.plans.store.get_plan_store", lambda: store)
-    document = {"schema_version": 1, "currency": "CNY", "unit": "1M_tokens", "entries": [{
-        "provider_name": "openai", "profile_id": config.profile_id,
-        "model_id": config.model_id, "supplier_model": config.model,
-        "source_url": "https://fixture.invalid/native-cny", "checked_at": "2026-10-01T00:00:00Z",
-        "effective_from": "2020-01-01T00:00:00Z", "effective_until": None,
-        "billing_time_basis": "request_start", "billing_time_basis_source": "fixture protocol",
-        "pricing": {"kind": "flat", "categories": {
-            "input": {"status": "priced", "price_cny": "0.123456"},
-            "cache_read": {"status": "priced", "price_cny": "0.010001"},
-            "output": {"status": "priced", "price_cny": "0.200000"},
-            "cache_write": {"status": "not_applicable", "contract_evidence": "fixture no write"},
-            "reasoning": {"status": "included", "included_in": "output", "contract_evidence": "fixture subset"},
-        }},
-    }]}
+    document = {
+        "schema_version": 1,
+        "currency": "CNY",
+        "unit": "1M_tokens",
+        "entries": [
+            {
+                "provider_name": "openai",
+                "profile_id": config.profile_id,
+                "model_id": config.model_id,
+                "supplier_model": config.model,
+                "source_url": "https://fixture.invalid/native-cny",
+                "checked_at": "2026-10-01T00:00:00Z",
+                "effective_from": "2020-01-01T00:00:00Z",
+                "effective_until": None,
+                "billing_time_basis": "request_start",
+                "billing_time_basis_source": "fixture protocol",
+                "pricing": {
+                    "kind": "flat",
+                    "categories": {
+                        "input": {"status": "priced", "price_cny": "0.123456"},
+                        "cache_read": {"status": "priced", "price_cny": "0.010001"},
+                        "output": {"status": "priced", "price_cny": "0.200000"},
+                        "cache_write": {
+                            "status": "not_applicable",
+                            "contract_evidence": "fixture no write",
+                        },
+                        "reasoning": {
+                            "status": "included",
+                            "included_in": "output",
+                            "contract_evidence": "fixture subset",
+                        },
+                    },
+                },
+            }
+        ],
+    }
 
     def save_document(value=None):
         state = store.pricing_state()
-        payload = {"document": json.dumps(value or document), "base_price_version": state["latest_price_version"],
-                   "expected_revision": state["price_revision"]}
+        payload = {
+            "document": json.dumps(value or document),
+            "base_price_version": state["latest_price_version"],
+            "expected_revision": state["price_revision"],
+        }
         preview = store.pricing_preview(payload)
         assert not preview["blockers"]
-        return store.save_price_version("admin", {
-            **payload, "operation_id": uuid4().hex, "preview_digest": preview["preview_digest"], "save_as": "ready",
-        })
+        return store.save_price_version(
+            "admin",
+            {
+                **payload,
+                "operation_id": uuid4().hex,
+                "preview_digest": preview["preview_digest"],
+                "save_as": "ready",
+            },
+        )
 
     def client(usage=None, *, streaming=False):
         raw_usage = usage or {
-            "prompt_tokens": 4, "completion_tokens": 5, "total_tokens": 9,
+            "prompt_tokens": 4,
+            "completion_tokens": 5,
+            "total_tokens": 9,
             "prompt_tokens_details": {"cached_tokens": 1},
             "completion_tokens_details": {"reasoning_tokens": 2},
         }
@@ -324,7 +387,9 @@ def saved_cash_runtime(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_result(saved_cash_runtime):
+async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_result(
+    saved_cash_runtime,
+):
     from deeptutor.agents._shared.capability_result import emit_capability_result
     from deeptutor.agents.base_agent import BaseAgent
     from deeptutor.logging.stats.llm_stats import LLMStats
@@ -344,10 +409,19 @@ async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_resul
         call = collector.calls[0]
         assert call["cost_quote"]["price_version"] == saved["version"]
         assert call["cost_quote"]["billable_tokens"] == {
-            "input": 3, "cache_read": 1, "cache_write": 0, "output": 5, "reasoning": 0,
+            "input": 3,
+            "cache_read": 1,
+            "cache_write": 0,
+            "output": 5,
+            "reasoning": 0,
         }
         stats = LLMStats()
-        agent = NS(token_tracker=None, module_name="fixture", agent_name="fixture", get_stats=lambda _: stats)
+        agent = NS(
+            token_tracker=None,
+            module_name="fixture",
+            agent_name="fixture",
+            get_stats=lambda _: stats,
+        )
         BaseAgent._track_tokens(agent, config.model, "", "", "", measurements=collector.calls)
         assert stats.get_summary()["total_cost_cny"] == "0.000001380369"
         payloads = []
@@ -355,7 +429,9 @@ async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_resul
         async def result(payload, **_):
             payloads.append(payload)
 
-        await emit_capability_result(NS(result=result), {"response": "answer"}, source="fixture", usage=tracker)
+        await emit_capability_result(
+            NS(result=result), {"response": "answer"}, source="fixture", usage=tracker
+        )
         assert payloads[0]["metadata"]["cost_summary"]["total_cost_cny"] == "0.000001380369"
         assert len(payloads[0]["metadata"]["usage_summary"]["call_details"]) == 1
         from deeptutor.services.llm import usage_ledger
@@ -369,8 +445,11 @@ async def test_saved_ready_cash_source_without_n_reaches_stats_tracker_and_resul
 
 
 @pytest.mark.asyncio
-async def test_cash_source_update_freezes_old_calls_and_mixed_unknown_propagates(saved_cash_runtime):
+async def test_cash_source_update_freezes_old_calls_and_mixed_unknown_propagates(
+    saved_cash_runtime,
+):
     from copy import deepcopy
+
     store, config, document, save, client = saved_cash_runtime
     old_version = save()["version"]
     collector = metrics.TurnUsage()
@@ -414,7 +493,9 @@ async def test_saved_explicit_daily_band_and_streaming_native_cash(saved_cash_ru
     discounted = deepcopy(categories)
     discounted["input"]["price_cny"] = "0.010000"
     entry["pricing"] = {
-        "kind": "daily_bands", "timezone": "Asia/Shanghai", "bands": [
+        "kind": "daily_bands",
+        "timezone": "Asia/Shanghai",
+        "bands": [
             {"start": "00:00", "end": "02:00", "categories": deepcopy(categories)},
             {"start": "02:00", "end": "08:00", "categories": discounted},
             {"start": "08:00", "end": "24:00", "categories": deepcopy(categories)},
@@ -424,7 +505,9 @@ async def test_saved_explicit_daily_band_and_streaming_native_cash(saved_cash_ru
     collector = metrics.TurnUsage()
     token = metrics.current_usage.set(collector)
     try:
-        stream = await client(streaming=True).chat.completions.create(model=config.model, stream=True)
+        stream = await client(streaming=True).chat.completions.create(
+            model=config.model, stream=True
+        )
         async for _ in stream:
             pass
         assert collector.summary()["total_cost_cny"] == "0.000001040001"
@@ -435,8 +518,11 @@ async def test_saved_explicit_daily_band_and_streaming_native_cash(saved_cash_ru
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("role", ["student", "missing"])
-async def test_supplier_costs_are_not_in_student_or_unknown_result(saved_cash_runtime, monkeypatch, role):
+async def test_supplier_costs_are_not_in_student_or_unknown_result(
+    saved_cash_runtime, monkeypatch, role
+):
     import json
+
     from deeptutor.agents._shared.capability_result import emit_capability_result
     from deeptutor.runtime.agentic.usage import UsageTracker
 
@@ -450,19 +536,33 @@ async def test_supplier_costs_are_not_in_student_or_unknown_result(saved_cash_ru
         tracker.add_from_response(response)
         assert collector.calls[0]["cost_cny"] == "0.000001380369"
         # An active student wins over the inherited management billing identity.
-        monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none",
-                            lambda: NS(is_admin=False) if role == "student" else None)
+        monkeypatch.setattr(
+            "deeptutor.multi_user.context.get_current_user_or_none",
+            lambda: NS(is_admin=False) if role == "student" else None,
+        )
         if role == "missing":
-            monkeypatch.setattr("deeptutor.services.plans.access.current_billing_identity", lambda: None)
+            monkeypatch.setattr(
+                "deeptutor.services.plans.access.current_billing_identity", lambda: None
+            )
         payloads = []
 
         async def result(payload, **_):
             payloads.append(payload)
 
-        await emit_capability_result(NS(result=result), {"response": "answer"}, source="fixture", usage=tracker)
+        await emit_capability_result(
+            NS(result=result), {"response": "answer"}, source="fixture", usage=tracker
+        )
         raw = json.dumps(payloads[0], ensure_ascii=False)
-        for field in ("cost_cny", "cost_quote", "price_cny", "price_version", "binding_proof", "source_url",
-                      "points_per_cny", "endpoint_fingerprint"):
+        for field in (
+            "cost_cny",
+            "cost_quote",
+            "price_cny",
+            "price_version",
+            "binding_proof",
+            "source_url",
+            "points_per_cny",
+            "endpoint_fingerprint",
+        ):
             assert field not in raw
         assert payloads[0]["metadata"]["cost_summary"]["total_tokens"] == 9
         assert payloads[0]["metadata"]["usage_summary"]["total_calls"] == 1
@@ -473,8 +573,13 @@ async def test_supplier_costs_are_not_in_student_or_unknown_result(saved_cash_ru
 def test_cash_usage_rejects_conflicting_subsets_and_preserves_known_zero(saved_cash_runtime):
     _, _, document, _, _ = saved_cash_runtime
     categories = document["entries"][0]["pricing"]["categories"]
-    raw = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
-           "prompt_tokens_details": {"cached_tokens": 0}, "completion_tokens_details": {"reasoning_tokens": 0}}
+    raw = {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "prompt_tokens_details": {"cached_tokens": 0},
+        "completion_tokens_details": {"reasoning_tokens": 0},
+    }
     assert metrics._cash_usage(raw, "chat", categories) == dict.fromkeys(metrics._CATEGORIES, 0)
     raw["cached_tokens"] = 1
     with pytest.raises(ValueError):
@@ -484,10 +589,254 @@ def test_cash_usage_rejects_conflicting_subsets_and_preserves_known_zero(saved_c
 def test_student_cost_projection_cannot_carry_nested_payloads_in_token_fields(monkeypatch):
     from deeptutor.logging.stats.llm_stats import project_cost_summary
 
-    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none", lambda: NS(is_admin=False))
+    monkeypatch.setattr(
+        "deeptutor.multi_user.context.get_current_user_or_none", lambda: NS(is_admin=False)
+    )
     secret = {"source_url": "https://fixture.invalid/private", "points_per_cny": "7"}
-    assert project_cost_summary({"total_tokens": secret, "total_calls": 1, "total_cost_cny": "1"}) == {"total_calls": 1}
-    assert metrics.project_usage_summary({
-        "total_tokens": secret, "total_calls": 1,
-        "call_details": [{"call_id": "safe", "model": secret, "cost_quote": secret}],
-    }) == {"total_calls": 1, "call_details": [{"call_id": "safe"}]}
+    assert project_cost_summary(
+        {"total_tokens": secret, "total_calls": 1, "total_cost_cny": "1"}
+    ) == {"total_calls": 1}
+    assert metrics.project_usage_summary(
+        {
+            "total_tokens": secret,
+            "total_calls": 1,
+            "call_details": [{"call_id": "safe", "model": secret, "cost_quote": secret}],
+        }
+    ) == {"total_calls": 1, "call_details": [{"call_id": "safe"}]}
+
+
+def test_text_only_accepts_nullable_schema_types_from_real_tools():
+    """可空字段在 JSON Schema 里是 type 列表，列表不可哈希，曾导致 TypeError。"""
+    from deeptutor.tools.builtin import RAGTool
+
+    metrics._text_only({"type": ["string", "null"]})
+    schema = RAGTool().get_definition().to_openai_schema()
+    body = {"model": "m", "tools": [schema], "messages": [{"role": "user", "content": "hi"}]}
+    metrics._text_only(body)
+
+
+@pytest.mark.parametrize("kind", [["image", "null"], ["string", "video"], ["file"]])
+def test_text_only_still_rejects_unmetered_kinds_inside_type_lists(kind):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError):
+        metrics._text_only({"type": kind})
+
+
+class _DrainUpstream:
+    """可控的上游流：第二帧要等 gate；usage 在最后一帧。"""
+
+    def __init__(self, gate: asyncio.Event, *, usage=True, fail=False):
+        self.gate, self.usage, self.fail = gate, usage, fail
+        self.closed = 0
+
+    def __aiter__(self):
+        return self._chunks()
+
+    async def _chunks(self):
+        yield NS(choices=[1], usage=None)
+        await self.gate.wait()
+        if self.fail:
+            raise RuntimeError("upstream broke")
+        yield NS(choices=[2], usage=None)
+        if self.usage:
+            yield NS(choices=[], usage=_plan_stream_usage())
+
+    async def close(self):
+        self.closed += 1
+
+
+async def _cancel_consumer(stream):
+    async def consume():
+        async for _ in stream:
+            pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.asyncio
+async def test_cancelled_stream_is_drained_to_its_final_usage_and_settled():
+    """用户点停止后，应读完最终 usage 精确结算，而不是把整块上界冻结成 pending。"""
+    gate = asyncio.Event()
+    upstream = _DrainUpstream(gate)
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+    await _cancel_consumer(stream)
+    assert attempt.settled == 0 and attempt.pending_reasons == []
+    gate.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert attempt.settled == 1
+    assert attempt.pending_reasons == []
+    assert upstream.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_stream_without_final_usage_stays_pending_after_the_deadline(monkeypatch):
+    monkeypatch.setattr(metrics, "_STREAM_DRAIN_SECONDS", 0.05)
+    upstream = _DrainUpstream(asyncio.Event())  # gate 永不打开
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+    await _cancel_consumer(stream)
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert attempt.settled == 0
+    assert attempt.pending_reasons == ["stream_drain_timeout"]
+    assert upstream.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_stream_that_ends_without_usage_stays_pending():
+    gate = asyncio.Event()
+    upstream = _DrainUpstream(gate, usage=False)
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+    await _cancel_consumer(stream)
+    gate.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert attempt.settled == 0
+    assert attempt.pending_reasons == ["stream_ended_without_raw_usage"]
+
+
+@pytest.mark.asyncio
+async def test_closing_inside_a_cancelled_task_drains_the_remaining_frames():
+    """provider 在 finally 里 close 时，任务正被取消，同样要排空而不是冻结。"""
+    gate = asyncio.Event()
+    upstream = _DrainUpstream(gate)
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+
+    async def consume():
+        try:
+            await stream.__anext__()
+            await asyncio.sleep(30)  # 在回调等其他位置被取消，而不是在读取流时
+        finally:
+            await stream.close()
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    gate.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert attempt.settled == 1 and attempt.pending_reasons == []
+    assert upstream.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_close_without_cancellation_still_goes_pending_immediately():
+    gate = asyncio.Event()
+    gate.set()
+    upstream = _DrainUpstream(gate)
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+    await stream.__anext__()
+    await stream.close()
+    assert not metrics._DRAIN_TASKS
+    assert attempt.pending_reasons == ["stream_closed_without_raw_usage"]
+    assert upstream.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_upstream_failure_is_not_drained():
+    gate = asyncio.Event()
+    gate.set()
+    upstream = _DrainUpstream(gate, fail=True)
+    attempt = _PlanStreamAttempt()
+    stream = metrics.PlanMeteredStream(upstream, attempt)
+    with pytest.raises(RuntimeError):
+        async for _ in stream:
+            pass
+    await stream.close()
+    assert not metrics._DRAIN_TASKS
+    assert attempt.pending_reasons == ["stream_interrupted"]
+
+
+class _AnthropicAttempt(_PlanStreamAttempt):
+    kind = "anthropic"
+
+
+class _AnthropicMessageStream:
+    def __init__(self, gate: asyncio.Event, *, broken=False):
+        self.gate, self.broken = gate, broken
+
+    def __aiter__(self):
+        return self._events()
+
+    async def _events(self):
+        yield NS(type="message_start")
+        await self.gate.wait()
+        yield NS(type="message_stop")
+
+    async def get_final_message(self):
+        if self.broken:
+            raise RuntimeError("stream ended without a message")
+        return NS(
+            model="m",
+            usage={
+                "input_tokens": 3,
+                "output_tokens": 4,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+            },
+        )
+
+
+class _AnthropicManager:
+    def __init__(self):
+        self.exits = 0
+
+    async def __aexit__(self, *_args):
+        self.exits += 1
+
+
+async def _cancel_anthropic_consumer(wrapper):
+    async def consume():
+        try:
+            async for _ in wrapper:
+                pass
+        except asyncio.CancelledError as error:
+            await wrapper.__aexit__(type(error), error, None)
+            raise
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+def _anthropic_wrapper(gate, *, broken=False):
+    manager = _AnthropicManager()
+    wrapper = metrics.PlanAnthropicStream(manager, config=None, body={}, endpoint="")
+    wrapper.attempt = _AnthropicAttempt()
+    wrapper.stream = _AnthropicMessageStream(gate, broken=broken)
+    return wrapper, manager
+
+
+@pytest.mark.asyncio
+async def test_cancelled_anthropic_stream_is_drained_to_the_final_message():
+    gate = asyncio.Event()
+    wrapper, manager = _anthropic_wrapper(gate)
+    await _cancel_anthropic_consumer(wrapper)
+    assert wrapper.attempt.settled == 0 and manager.exits == 0
+    gate.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert wrapper.attempt.settled == 1
+    assert wrapper.attempt.pending_reasons == []
+    assert manager.exits == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_anthropic_stream_without_a_final_message_stays_pending():
+    gate = asyncio.Event()
+    wrapper, manager = _anthropic_wrapper(gate, broken=True)
+    await _cancel_anthropic_consumer(wrapper)
+    gate.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert wrapper.attempt.settled == 0
+    assert wrapper.attempt.pending_reasons == ["stream_drain_failed"]
+    assert manager.exits == 1

@@ -292,9 +292,12 @@ class PartnerRunner:
         history nobody else in the room can see.
         """
         metadata = msg.metadata or {}
-        if msg.actor is not None or metadata.get("is_group") or str(
-            metadata.get("chat_type") or metadata.get("channel_type") or ""
-        ) in {"group", "supergroup", "channel"}:
+        if (
+            msg.actor is not None
+            or metadata.get("is_group")
+            or str(metadata.get("chat_type") or metadata.get("channel_type") or "")
+            in {"group", "supergroup", "channel"}
+        ):
             return
         user_id = linked_user_id(self.partner_id, msg.channel, msg.sender_id)
         if user_id:
@@ -324,7 +327,10 @@ class PartnerRunner:
         """Bind the human payer before entering any synthetic Partner scope."""
         from deeptutor.multi_user.paths import user_context
         from deeptutor.services.plans.access import (
-            PlanAccessError, billing_scope, capture_billing_identity, current_billing_identity,
+            PlanAccessError,
+            billing_scope,
+            capture_billing_identity,
+            current_billing_identity,
         )
         from deeptutor.services.plans.store import get_plan_store
 
@@ -338,44 +344,65 @@ class PartnerRunner:
 
                 current_actor = get_current_user_or_none()
                 actor = (
-                    current_actor if current_actor is not None and current_actor.id == inherited.account_id
+                    current_actor
+                    if current_actor is not None and current_actor.id == inherited.account_id
                     else actor_for_account(inherited.account_id)
                 )
             if actor is None or actor.is_admin != inherited.is_admin:
-                raise PlanAccessError("billing_identity_changed", "The Partner payer is unavailable")
+                raise PlanAccessError(
+                    "billing_identity_changed", "The Partner payer is unavailable"
+                )
             msg.actor = actor
         if actor is None:
             # Linking must remain possible before a channel has an account.
             command_name = msg.content.strip().split(" ", 1)[0].lower().split("@", 1)[0]
             if options.allow_commands and command_name in {"/help", "/link"}:
                 command = PartnerCommandHandler(
-                    partner_id=self.partner_id, config=self.config,
-                    store=self._store_for(msg), save_config=self.save_config,
+                    partner_id=self.partner_id,
+                    config=self.config,
+                    store=self._store_for(msg),
+                    save_config=self.save_config,
                 ).dispatch(msg)
                 return command.content if command is not None else ""
-            raise PlanAccessError("billing_identity_missing", "Link an account before starting a Partner turn")
+            raise PlanAccessError(
+                "billing_identity_missing", "Link an account before starting a Partner turn"
+            )
         with user_context(actor):
             if inherited is not None:
                 return await self._process_message(
-                    msg, on_event=on_event, delivery_meta=delivery_meta, options=options,
+                    msg,
+                    on_event=on_event,
+                    delivery_meta=delivery_meta,
+                    options=options,
                 )
             transport_id = str((msg.metadata or {}).get("message_id") or "")
             operation_id = options.operation_id or (
-                "partner:" + hashlib.sha256(
+                "partner:"
+                + hashlib.sha256(
                     f"{self.partner_id}:{actor.id}:{msg.channel}:{msg.chat_id}:{transport_id}".encode()
-                ).hexdigest() if transport_id else f"partner:{uuid.uuid4().hex}"
+                ).hexdigest()
+                if transport_id
+                else f"partner:{uuid.uuid4().hex}"
             )
             identity = capture_billing_identity(operation_id, "partner")
             ledger = get_plan_store()
-            execution = ledger.begin_execution(identity, {
-                "partner_id": self.partner_id, "session_key": msg.session_key,
-                "content": msg.content, "media": list(msg.media),
-            })
+            execution = await asyncio.to_thread(
+                ledger.begin_execution,
+                identity,
+                {
+                    "partner_id": self.partner_id,
+                    "session_key": msg.session_key,
+                    "content": msg.content,
+                    "media": list(msg.media),
+                },
+            )
             if not execution["created"]:
                 if "result" in execution:
                     saved = execution["result"]
                     return str(saved.get("content", "")) if isinstance(saved, dict) else str(saved)
-                raise PlanAccessError("operation_in_progress", "This Partner execution has already been admitted")
+                raise PlanAccessError(
+                    "operation_in_progress", "This Partner execution has already been admitted"
+                )
             state = "failed"
             captured_events = []
             partial_text = ""
@@ -388,10 +415,22 @@ class PartnerRunner:
             try:
                 with billing_scope(identity):
                     result = await self._process_message(
-                        msg, on_event=capture, delivery_meta=delivery_meta, options=options,
+                        msg,
+                        on_event=capture,
+                        delivery_meta=delivery_meta,
+                        options=options,
                     )
-                ledger.update_execution(identity, result={"kind": "partner", "partner_id": self.partner_id,
-                    "session_key": msg.session_key, "content": result, "events": captured_events})
+                await asyncio.to_thread(
+                    ledger.update_execution,
+                    identity,
+                    result={
+                        "kind": "partner",
+                        "partner_id": self.partner_id,
+                        "session_key": msg.session_key,
+                        "content": result,
+                        "events": captured_events,
+                    },
+                )
                 state = "settled"
                 return result
             except asyncio.CancelledError:
@@ -401,12 +440,23 @@ class PartnerRunner:
                 partial_text = _partial_text_without_events(exc, captured_events)
                 raise
             finally:
+                # 账本是阻塞的 SQLite 调用，放到线程里，避免锁等待冻结事件循环；
+                # shield 保证任务被取消时终态依然落账。
                 if state != "settled":
-                    ledger.update_execution(identity, partial_result={"kind": "partner",
-                        "partner_id": self.partner_id, "session_key": msg.session_key,
-                        "events": captured_events,
-                        **({"partial_text": partial_text} if partial_text else {})})
-                ledger.finish_execution(identity, state)
+                    await asyncio.shield(
+                        asyncio.to_thread(
+                            ledger.update_execution,
+                            identity,
+                            partial_result={
+                                "kind": "partner",
+                                "partner_id": self.partner_id,
+                                "session_key": msg.session_key,
+                                "events": captured_events,
+                                **({"partial_text": partial_text} if partial_text else {}),
+                            },
+                        )
+                    )
+                await asyncio.shield(asyncio.to_thread(ledger.finish_execution, identity, state))
 
     async def _process_message(
         self,

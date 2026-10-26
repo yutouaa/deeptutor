@@ -557,6 +557,7 @@ def test_run_start_and_completion_contract(
     run_id = started["id"]
 
     import time
+
     deadline = time.monotonic() + 3
     fetched = client.get(f"/api/memory/runs/{run_id}")
     while fetched.json()["status"] in ("queued", "running") and time.monotonic() < deadline:
@@ -576,3 +577,32 @@ def test_run_start_and_completion_contract(
     undo = client.post(f"/api/memory/runs/{run_id}/undo")
     assert undo.status_code == 409
     assert undo.json()["detail"] == "nothing to undo"
+
+
+def test_legacy_run_stream_resolves_the_current_user_without_operation_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """旧版 update/audit/dedup 端点在没有 operation_id 时也必须能判断调用者身份。
+
+    回归：该函数曾引用只在 start_run 内部导入的 get_current_user，
+    请求体不带 operation_id 时直接 NameError，表现为 500。
+    """
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from fastapi.responses import StreamingResponse
+
+    request = memory_router_mod.RunStartRequest(layer="L2", key="chat", mode="update")
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.context.get_current_user", lambda: SimpleNamespace(is_admin=True)
+    )
+    assert isinstance(memory_router_mod._legacy_run_stream(request), StreamingResponse)
+
+    monkeypatch.setattr(
+        "deeptutor.multi_user.context.get_current_user", lambda: SimpleNamespace(is_admin=False)
+    )
+    with pytest.raises(HTTPException) as refused:
+        memory_router_mod._legacy_run_stream(request)
+    assert refused.value.status_code == 422
+    assert "operation_id" in str(refused.value.detail)

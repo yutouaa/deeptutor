@@ -730,3 +730,83 @@ class TestRegenerateLastTurn:
         # Runtime flags must still be set even when overrides supply config.
         assert payload["persist_user_message"] is False
         assert payload["regenerate"] is True
+
+
+@pytest.mark.asyncio
+async def test_regenerate_history_stops_at_the_regenerated_user_message(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """旧回答要等新回答保存后才删除，所以重新生成读历史时必须截到用户消息为止。
+
+    否则模型会看到自己上一版的回答，更容易照抄，也会多耗输入点数。
+    """
+    store = SQLiteSessionStore(tmp_path / "regen_history.db")
+    runtime = TurnRuntimeManager(store)
+    leaves: list[Any] = []
+
+    class RecordingContextBuilder:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def build(self, **kwargs):
+            leaves.append(kwargs.get("leaf_message_id"))
+            return SimpleNamespace(
+                conversation_history=[],
+                conversation_summary="",
+                context_text="",
+                token_count=0,
+                budget=0,
+            )
+
+    responses = iter(["first answer", "second answer"])
+
+    class FakeOrchestrator:
+        async def handle(self, _context):
+            yield StreamEvent(
+                type=StreamEventType.CONTENT,
+                source="chat",
+                stage="responding",
+                content=next(responses),
+                metadata={"call_kind": "llm_final_response"},
+            )
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    async def emit(_event):
+        return None
+
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        "deeptutor.services.session.context_builder.ContextBuilder", RecordingContextBuilder
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=emit),
+    )
+
+    session, first = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "what is 2+2?",
+            "session_id": None,
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _ in runtime.subscribe_turn(first["id"], after_seq=0):
+        pass
+    sid = session["id"]
+    user_id = (await store.get_messages(sid))[0]["id"]
+
+    _, regenerated = await runtime.regenerate_last_turn(sid)
+    async for _ in runtime.subscribe_turn(regenerated["id"], after_seq=0):
+        pass
+
+    assert leaves == [None, user_id]
+    after = await store.get_messages(sid)
+    assert [m["role"] for m in after] == ["user", "assistant"]
+    assert after[1]["content"] == "second answer"

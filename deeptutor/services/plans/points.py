@@ -29,9 +29,13 @@ def public_units(value):
         return [public_units(item) for item in value]
     if isinstance(value, dict):
         return {
-            ("rates_units" if key == "rates" else key): ({k: str(v) for k, v in item.items()} if key in {"rates", "rates_units"}
-                  else str(item) if key.endswith("_units") and type(item) is int
-                  else public_units(item))
+            ("rates_units" if key == "rates" else key): (
+                {k: str(v) for k, v in item.items()}
+                if key in {"rates", "rates_units"}
+                else str(item)
+                if key.endswith("_units") and type(item) is int
+                else public_units(item)
+            )
             for key, item in value.items()
         }
     return value

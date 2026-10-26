@@ -34,16 +34,22 @@ from deeptutor.services.partners import (
     get_partner_manager,
     slugify_partner_id,
 )
-from deeptutor.services.plans.access import (
-    BillingIdentity, PlanAccessError, billing_scope, capture_billing_identity, current_billing_identity,
-)
 from deeptutor.services.partners.runtime import _partial_text_without_events
+from deeptutor.services.plans.access import (
+    BillingIdentity,
+    PlanAccessError,
+    billing_scope,
+    capture_billing_identity,
+    current_billing_identity,
+)
 
 if TYPE_CHECKING:
     from .consultation import ConsultationWindow
 
 GroupEmitter = Callable[[dict[str, Any]], Awaitable[None]]
-_group_partials: ContextVar[list[dict[str, Any]] | None] = ContextVar("group_partials", default=None)
+_group_partials: ContextVar[list[dict[str, Any]] | None] = ContextVar(
+    "group_partials", default=None
+)
 
 _LIVE_REPLAY_MAX_FRAMES = 512
 _LIVE_REPLAY_MAX_TURNS = 64
@@ -61,18 +67,26 @@ async def _noop_emit(frame: dict[str, Any]) -> None:
     _ = frame
 
 
-def _capture_group_partial(exc: BaseException, partner_id: str, events: list[dict[str, Any]]) -> None:
+def _capture_group_partial(
+    exc: BaseException, partner_id: str, events: list[dict[str, Any]]
+) -> None:
     records = _group_partials.get()
     text = getattr(exc, "partial_text", None)
     if records is None or not isinstance(text, str) or not text:
         return
     partial = _partial_text_without_events(exc, events)
-    records.append({"partner_id": partner_id, "events": events,
-                    **({"partial_text": partial} if partial else {})})
+    records.append(
+        {
+            "partner_id": partner_id,
+            "events": events,
+            **({"partial_text": partial} if partial else {}),
+        }
+    )
 
 
 def _group_execution(method):
     """Fence direct service calls as well as the durable live-turn entry."""
+
     @wraps(method)
     async def execute(self, *args, **kwargs):
         from deeptutor.multi_user.context import get_current_user_or_none
@@ -85,19 +99,29 @@ def _group_execution(method):
         operation_id = kwargs.pop("operation_id", None)
         if inherited is not None:
             return await method(self, *args, **kwargs)
-        identity = capture_billing_identity(operation_id or f"partner-group:{uuid4().hex}", "partner_group")
+        identity = capture_billing_identity(
+            operation_id or f"partner-group:{uuid4().hex}", "partner_group"
+        )
         ledger = get_plan_store()
-        payload = {"method": method.__name__, "args": list(args),
-                   "kwargs": {key: value for key, value in kwargs.items() if key != "emit"}}
-        execution = ledger.begin_execution(identity, payload)
+        payload = {
+            "method": method.__name__,
+            "args": list(args),
+            "kwargs": {key: value for key, value in kwargs.items() if key != "emit"},
+        }
+        execution = await asyncio.to_thread(ledger.begin_execution, identity, payload)
         if not execution["created"]:
             result = execution.get("result")
             if result is None:
-                raise PlanAccessError("operation_in_progress", "This Group execution has already been admitted")
+                raise PlanAccessError(
+                    "operation_in_progress", "This Group execution has already been admitted"
+                )
             if method.__name__ == "send_message":
                 return GroupTurnResult(
-                    result["turn_id"], result["targets"], GroupMessage(**result["user_message"]),
-                    [GroupMessage(**row) for row in result["replies"]], result.get("unknown_mentions", []),
+                    result["turn_id"],
+                    result["targets"],
+                    GroupMessage(**result["user_message"]),
+                    [GroupMessage(**row) for row in result["replies"]],
+                    result.get("unknown_mentions", []),
                 )
             return GroupMessage(**result)
         state = "failed"
@@ -107,10 +131,17 @@ def _group_execution(method):
             with billing_scope(identity):
                 result = await method(self, *args, **kwargs)
             if partials:
-                ledger.update_execution(identity, partial_result={"kind": "partner_group",
-                    "partial_results": partials, "failed_output": result.to_dict()})
+                await asyncio.to_thread(
+                    ledger.update_execution,
+                    identity,
+                    partial_result={
+                        "kind": "partner_group",
+                        "partial_results": partials,
+                        "failed_output": result.to_dict(),
+                    },
+                )
             else:
-                ledger.update_execution(identity, result=result.to_dict())
+                await asyncio.to_thread(ledger.update_execution, identity, result=result.to_dict())
                 state = "settled"
             return result
         except asyncio.CancelledError:
@@ -118,7 +149,9 @@ def _group_execution(method):
             raise
         finally:
             _group_partials.reset(partial_token)
-            ledger.finish_execution(identity, state)
+            # 账本是阻塞的 SQLite 调用：放到线程里不冻结事件循环，shield 保证取消时终态仍落账。
+            await asyncio.shield(asyncio.to_thread(ledger.finish_execution, identity, state))
+
     return execute
 
 
@@ -954,8 +987,13 @@ class PartnerGroupManager:
         normalized_mentions = (
             tuple(str(value).strip() for value in mentions) if mentions is not None else None
         )
-        replay = self._replay_live_execution(group_id, session_key, "message", operation_id,
-            {"content": content, "mentions": normalized_mentions})
+        replay = self._replay_live_execution(
+            group_id,
+            session_key,
+            "message",
+            operation_id,
+            {"content": content, "mentions": normalized_mentions},
+        )
         if replay is not None:
             return replay
         key = self._live_key(group_id, session_key, "message")
@@ -996,9 +1034,14 @@ class PartnerGroupManager:
                 _capture_group_partial(exc, live.partner_id, live.frames)
                 await live.emit({"type": "error", "content": str(exc)[:500]})
 
-        return self._launch_live_turn(key, live, run, operation_id=operation_id,
+        return self._launch_live_turn(
+            key,
+            live,
+            run,
+            operation_id=operation_id,
             payload={"content": content, "mentions": normalized_mentions},
-            name=f"partner-group:{group_id}:{session_key}")
+            name=f"partner-group:{group_id}:{session_key}",
+        )
 
     def start_live_invocation(
         self,
@@ -1012,8 +1055,9 @@ class PartnerGroupManager:
         group = self._require(group_id)
         group_id = group.group_id
         session_key = _normalize_session_key(session_key)
-        replay = self._replay_live_execution(group_id, session_key, "invocation", operation_id,
-            {"invocation_id": invocation_id})
+        replay = self._replay_live_execution(
+            group_id, session_key, "invocation", operation_id, {"invocation_id": invocation_id}
+        )
         if replay is not None:
             return replay
         invocations = PartnerInvocationStore(self.store.group_dir(group.group_id))
@@ -1058,9 +1102,14 @@ class PartnerGroupManager:
                 _capture_group_partial(exc, live.partner_id, live.frames)
                 await live.emit({"type": "error", "content": str(exc)[:500]})
 
-        return self._launch_live_turn(key, live, run, operation_id=operation_id,
+        return self._launch_live_turn(
+            key,
+            live,
+            run,
+            operation_id=operation_id,
             payload={"invocation_id": proposal.invocation_id},
-            name=f"partner-group-invoke:{group_id}:{proposal.invocation_id}")
+            name=f"partner-group-invoke:{group_id}:{proposal.invocation_id}",
+        )
 
     def start_live_retry(
         self,
@@ -1075,8 +1124,13 @@ class PartnerGroupManager:
         group = self._require(group_id)
         group_id = group.group_id
         session_key = _normalize_session_key(session_key)
-        replay = self._replay_live_execution(group_id, session_key, "retry_partner", operation_id,
-            {"turn_id": turn_id, "partner_id": partner_id})
+        replay = self._replay_live_execution(
+            group_id,
+            session_key,
+            "retry_partner",
+            operation_id,
+            {"turn_id": turn_id, "partner_id": partner_id},
+        )
         if replay is not None:
             return replay
         transcript = GroupTranscriptStore(self.store.group_dir(group_id))
@@ -1120,9 +1174,14 @@ class PartnerGroupManager:
                 _capture_group_partial(exc, live.partner_id, live.frames)
                 await live.emit({"type": "error", "content": str(exc)[:500]})
 
-        return self._launch_live_turn(key, live, run, operation_id=operation_id,
+        return self._launch_live_turn(
+            key,
+            live,
+            run,
+            operation_id=operation_id,
             payload={"turn_id": turn_id, "partner_id": partner_id},
-            name=f"partner-group-retry:{group_id}:{turn_id}:{partner_id}")
+            name=f"partner-group-retry:{group_id}:{turn_id}:{partner_id}",
+        )
 
     def start_live_summary(
         self,
@@ -1139,8 +1198,13 @@ class PartnerGroupManager:
         session_key = _normalize_session_key(session_key)
         turn_id = str(turn_id or "").strip()
         partner_id = str(partner_id or "").strip()
-        replay = self._replay_live_execution(group_id, session_key, "summarize_round", operation_id,
-            {"turn_id": turn_id, "partner_id": partner_id})
+        replay = self._replay_live_execution(
+            group_id,
+            session_key,
+            "summarize_round",
+            operation_id,
+            {"turn_id": turn_id, "partner_id": partner_id},
+        )
         if replay is not None:
             return replay
         self._require_summary_round(
@@ -1184,9 +1248,14 @@ class PartnerGroupManager:
                 _capture_group_partial(exc, live.partner_id, live.frames)
                 await live.emit({"type": "error", "content": str(exc)[:500]})
 
-        return self._launch_live_turn(key, live, run, operation_id=operation_id,
+        return self._launch_live_turn(
+            key,
+            live,
+            run,
+            operation_id=operation_id,
             payload={"turn_id": turn_id, "partner_id": partner_id},
-            name=f"partner-group-summary:{group_id}:{turn_id}:{partner_id}")
+            name=f"partner-group-summary:{group_id}:{turn_id}:{partner_id}",
+        )
 
     def _replay_live_execution(self, group_id, session_key, operation, operation_id, payload):
         if not operation_id:
@@ -1198,18 +1267,29 @@ class PartnerGroupManager:
         execution = ledger.get_execution(operation_id, identity.account_id)
         if execution is None:
             return None
-        ledger.begin_execution(identity, {
-            "group_id": group_id, "session_key": session_key, "operation": operation, **payload,
-        })
+        ledger.begin_execution(
+            identity,
+            {
+                "group_id": group_id,
+                "session_key": session_key,
+                "operation": operation,
+                **payload,
+            },
+        )
         for live in self._live_turns.values():
-            if live.billing_identity is not None and live.billing_identity.operation_id == operation_id:
+            if (
+                live.billing_identity is not None
+                and live.billing_identity.operation_id == operation_id
+            ):
                 return live
         if "frames" not in execution:
-            raise PlanAccessError("operation_in_progress", "This Group execution has already been admitted")
+            raise PlanAccessError(
+                "operation_in_progress", "This Group execution has already been admitted"
+            )
         live = LiveGroupTurn(operation=operation, turn_id=execution.get("turn_id", ""))
-        live.billing_identity = BillingIdentity(**{
-            key: execution[key] for key in BillingIdentity.__dataclass_fields__
-        })
+        live.billing_identity = BillingIdentity(
+            **{key: execution[key] for key in BillingIdentity.__dataclass_fields__}
+        )
         for frame in execution["frames"]:
             live._record(frame)
         return live
@@ -1217,17 +1297,27 @@ class PartnerGroupManager:
     def _launch_live_turn(self, key, live, run, *, operation_id, payload, name):
         from deeptutor.services.plans.store import get_plan_store
 
-        identity = capture_billing_identity(operation_id or f"partner-group:{uuid4().hex}", "partner_group")
+        identity = capture_billing_identity(
+            operation_id or f"partner-group:{uuid4().hex}", "partner_group"
+        )
         ledger = get_plan_store()
-        execution = ledger.begin_execution(identity, {
-            "group_id": key[1], "session_key": key[2], "operation": live.operation, **payload,
-        })
+        execution = ledger.begin_execution(
+            identity,
+            {
+                "group_id": key[1],
+                "session_key": key[2],
+                "operation": live.operation,
+                **payload,
+            },
+        )
         if not execution["created"]:
             if "frames" in execution:
                 for frame in execution["frames"]:
                     live._record(frame)
                 return live
-            raise PlanAccessError("operation_in_progress", "This Group execution has already been admitted")
+            raise PlanAccessError(
+                "operation_in_progress", "This Group execution has already been admitted"
+            )
         live.billing_identity = identity
         ledger.update_execution(identity, group_id=key[1], session_key=key[2], turn_id=live.turn_id)
 
@@ -1238,19 +1328,33 @@ class PartnerGroupManager:
             try:
                 with billing_scope(identity):
                     await run()
-                state = "failed" if partials or any(frame.get("type") == "error" for frame in live.frames) else "settled"
+                state = (
+                    "failed"
+                    if partials or any(frame.get("type") == "error" for frame in live.frames)
+                    else "settled"
+                )
             except asyncio.CancelledError:
                 state = "cancelled"
                 raise
             finally:
                 _group_partials.reset(partial_token)
-                receipt = {"kind": "partner_group", "group_id": key[1], "session_key": key[2],
-                           "operation": live.operation, "frames": live.frames,
-                           **({"partial_results": partials} if partials else {})}
-                done = next((frame for frame in reversed(live.frames) if frame.get("type") == "done"), None)
+                receipt = {
+                    "kind": "partner_group",
+                    "group_id": key[1],
+                    "session_key": key[2],
+                    "operation": live.operation,
+                    "frames": live.frames,
+                    **({"partial_results": partials} if partials else {}),
+                }
+                done = next(
+                    (frame for frame in reversed(live.frames) if frame.get("type") == "done"), None
+                )
+                # 刻意保持同步：done 帧已记录并唤醒订阅者，此处不能再有 await，
+                # 否则订阅者会抢在账本落账之前读到 running。
                 if state == "settled" and done is not None:
-                    ledger.update_execution(identity, frames=live.frames,
-                                            result={**receipt, "result": done["result"]})
+                    ledger.update_execution(
+                        identity, frames=live.frames, result={**receipt, "result": done["result"]}
+                    )
                 else:
                     ledger.update_execution(identity, frames=live.frames, partial_result=receipt)
                 ledger.finish_execution(identity, state)
@@ -1260,14 +1364,27 @@ class PartnerGroupManager:
         except BaseException:
             ledger.finish_execution(identity, "failed")
             raise
+
         def cancelled_before_run(task):
             if task.cancelled() and not live.done:
-                live._record({"type": "cancelled", "operation": live.operation,
-                              "content": "Partner Group turn cancelled."})
-                ledger.update_execution(identity, frames=live.frames, partial_result={
-                    "kind": "partner_group", "group_id": key[1], "session_key": key[2],
-                    "operation": live.operation, "frames": live.frames,
-                })
+                live._record(
+                    {
+                        "type": "cancelled",
+                        "operation": live.operation,
+                        "content": "Partner Group turn cancelled.",
+                    }
+                )
+                ledger.update_execution(
+                    identity,
+                    frames=live.frames,
+                    partial_result={
+                        "kind": "partner_group",
+                        "group_id": key[1],
+                        "session_key": key[2],
+                        "operation": live.operation,
+                        "frames": live.frames,
+                    },
+                )
                 ledger.finish_execution(identity, "cancelled")
 
         live.task.add_done_callback(cancelled_before_run)

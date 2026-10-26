@@ -53,6 +53,7 @@ class OpenAICodexProvider(LLMProvider):
         on_content_delta: Callable[[str], Awaitable[None]] | None = None,
     ) -> LLMResponse:
         from deeptutor.services.llm.metrics import require_unmetered_admin
+
         require_unmetered_admin("openai_codex")
         model_name = model or self.default_model
         model_slug = _strip_model_prefix(model_name)
@@ -211,6 +212,7 @@ async def _request_codex(
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
 ) -> tuple[str, list[ToolCallRequest], str]:
     from deeptutor.services.llm.metrics import begin_plan_attempt, require_unmetered_admin
+
     require_unmetered_admin("openai_codex")
     audit = begin_plan_attempt(None, "responses", body, url)
     audit.meter_id = "admin_openai_codex_unmetered"

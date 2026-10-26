@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
+
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.paths import local_admin_user
-
 from deeptutor_cli.common import TurnStreamRenderer, parse_json_object
 
 
@@ -18,15 +18,18 @@ def test_parse_json_object_invalid_json_still_errors() -> None:
         parse_json_object("{")
 
 
-@pytest.mark.parametrize("cost,expected", [
-    (None, "人民币估算：未知"),
-    ("0", "人民币估算：0元"),
-    ("0.00000000000001", "人民币估算：0.00000000000001元"),
-    ("NaN", "人民币估算：未知"),
-    ("-1", "人民币估算：未知"),
-    (0.5, "人民币估算：未知"),
-    (False, "人民币估算：未知"),
-])
+@pytest.mark.parametrize(
+    "cost,expected",
+    [
+        (None, "人民币估算：未知"),
+        ("0", "人民币估算：0元"),
+        ("0.00000000000001", "人民币估算：0.00000000000001元"),
+        ("NaN", "人民币估算：未知"),
+        ("-1", "人民币估算：未知"),
+        (0.5, "人民币估算：未知"),
+        (False, "人民币估算：未知"),
+    ],
+)
 def test_turn_summary_cny_known_unknown_and_tiny(cost, expected):
     renderer = TurnStreamRenderer(app=None, turn_id="fixture-turn")
     renderer._result_meta = {
@@ -48,8 +51,10 @@ def test_turn_summary_without_usage_keeps_existing_empty_output():
 def test_turn_summary_does_not_show_supplier_cost_without_management_role(monkeypatch, role):
     from types import SimpleNamespace
 
-    monkeypatch.setattr("deeptutor.multi_user.context.get_current_user_or_none",
-                        lambda: SimpleNamespace(is_admin=False) if role == "student" else None)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.context.get_current_user_or_none",
+        lambda: SimpleNamespace(is_admin=False) if role == "student" else None,
+    )
     monkeypatch.setattr("deeptutor.services.plans.access.current_billing_identity", lambda: None)
     renderer = TurnStreamRenderer(app=None, turn_id="fixture-turn")
     renderer._result_meta = {

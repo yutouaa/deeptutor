@@ -10,8 +10,15 @@ from deeptutor.multi_user.model_access import admin_catalog
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.plans.access import PlanAccessError
 from deeptutor.services.plans.contracts import (
-    ActionPreview, ConversionSave, OperationResult, PlanAction, PlanSnapshot, PricePreview,
-    PriceSave, RatesPreview, TemplateSave,
+    ActionPreview,
+    ConversionSave,
+    OperationResult,
+    PlanAction,
+    PlanSnapshot,
+    PricePreview,
+    PriceSave,
+    RatesPreview,
+    TemplateSave,
 )
 from deeptutor.services.plans.store import get_plan_store
 
@@ -30,21 +37,33 @@ def _call(function, *args, **kwargs):
     try:
         return function(*args, **kwargs)
     except PlanAccessError as exc:
-        status = 409 if "conflict" in exc.code or exc.code in {"plan_overlap", "admission_changed"} else 403
+        status = (
+            409
+            if "conflict" in exc.code or exc.code in {"plan_overlap", "admission_changed"}
+            else 403
+        )
         if exc.code in {"ledger_unavailable", "ledger_inconsistent"}:
             status = 503
         elif exc.code in {"template_invalid", "pricing_invalid"}:
             status = 422
         elif exc.code == "operation_missing":
             status = 404
-        raise HTTPException(status_code=status, detail={**exc.detail, "error_code": exc.code}) from exc
+        raise HTTPException(
+            status_code=status, detail={**exc.detail, "error_code": exc.code}
+        ) from exc
 
 
 def _account(account_id: str):
     found = get_user_by_id(account_id)
     if not found or found[1].get("disabled") or found[1].get("role") == "admin":
-        raise HTTPException(422, detail={"code": "account_unavailable", "error_code": "account_unavailable",
-                                         "message": "Select an enabled ordinary account"})
+        raise HTTPException(
+            422,
+            detail={
+                "code": "account_unavailable",
+                "error_code": "account_unavailable",
+                "message": "Select an enabled ordinary account",
+            },
+        )
 
 
 @router.get("/me", response_model=PlanSnapshot, dependencies=[Depends(require_auth)])
@@ -62,16 +81,27 @@ def administration():
         meters = []
         for meter in public_plan_meters():
             try:
-                validate_plan_meter(str(model["profile_id"]), str(model["model_id"]), meter["meter_id"])
+                validate_plan_meter(
+                    str(model["profile_id"]), str(model["model_id"]), meter["meter_id"]
+                )
                 meters.append(meter["meter_id"])
             except (PlanAccessError, ValueError):
                 continue
         if meters:
             models.append({**model, "available_meter_ids": meters})
-    return {"templates": store.templates(), "models": models,
-            "accounts": [{"account_id": user["id"], "username": user["username"],
-                           "snapshot": _call(store.snapshot, user["id"])}
-                          for user in list_user_info() if user["role"] != "admin" and not user["disabled"]]}
+    return {
+        "templates": store.templates(),
+        "models": models,
+        "accounts": [
+            {
+                "account_id": user["id"],
+                "username": user["username"],
+                "snapshot": _call(store.snapshot, user["id"]),
+            }
+            for user in list_user_info()
+            if user["role"] != "admin" and not user["disabled"]
+        ],
+    }
 
 
 @router.post("/templates", dependencies=[Depends(require_admin)])
@@ -119,8 +149,11 @@ def apply_action(payload: PlanAction):
     return _call(store.apply_action, get_current_user().id, payload.model_dump())
 
 
-@router.get("/operations/{operation_id}", response_model=OperationResult,
-            dependencies=[Depends(require_auth)])
+@router.get(
+    "/operations/{operation_id}",
+    response_model=OperationResult,
+    dependencies=[Depends(require_auth)],
+)
 def operation_result(operation_id: str):
     user = get_current_user()
     return _call(_store().operation, operation_id, user.id, is_admin=user.is_admin)

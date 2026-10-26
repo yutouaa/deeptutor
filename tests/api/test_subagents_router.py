@@ -68,6 +68,7 @@ def client(monkeypatch, tmp_path):
 
     async def admin_actor():
         set_current_user(local_admin_user())
+
     manager = _FakeKBManager()
     monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
     monkeypatch.setattr(
@@ -94,10 +95,14 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(subagents_module, "detect_all", fake_detect)
 
     app = FastAPI()
-    app.include_router(subagents_module.router, prefix="/api/subagents", dependencies=[Depends(admin_actor)])
+    app.include_router(
+        subagents_module.router, prefix="/api/subagents", dependencies=[Depends(admin_actor)]
+    )
     # Settings PUT is admin-gated; bypass the auth dependency for the contract test.
     app.dependency_overrides[subagents_module.require_admin] = admin_actor
-    app.dependency_overrides[__import__("deeptutor.api.routers.auth", fromlist=["require_auth"]).require_auth] = admin_actor
+    app.dependency_overrides[
+        __import__("deeptutor.api.routers.auth", fromlist=["require_auth"]).require_auth
+    ] = admin_actor
     return TestClient(app)
 
 

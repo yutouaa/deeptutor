@@ -467,10 +467,12 @@ async def stream_run_events(run_id: str, since: int = 0):
 
 def _legacy_run_stream(req: RunStartRequest) -> StreamingResponse:
     """Old contract: POST /doc/{layer}/{key}/<mode> streams events inline."""
+    from deeptutor.multi_user.context import get_current_user
     from deeptutor.services.memory.consolidator.runs import (
         RunBusyError,
         get_run_manager,
     )
+
     if not req.operation_id and not get_current_user().is_admin:
         raise HTTPException(422, detail="A stable operation_id is required")
 

@@ -29,7 +29,7 @@ def test_legacy_account_roles_are_persistently_normalized(mu_isolated_root):
 
 
 def test_second_admin_and_admin_demotion_or_deletion_are_rejected(mu_isolated_root, seed_user):
-    from deeptutor.multi_user.identity import MultipleAdminsError, delete_user, set_role, save_user
+    from deeptutor.multi_user.identity import MultipleAdminsError, delete_user, save_user, set_role
 
     admin = seed_user("root", role="admin")
     seed_user("student")
@@ -96,7 +96,10 @@ def test_bootstrap_admin_blocks_student_promotion_without_writing(mu_isolated_ro
 
 @pytest.mark.parametrize("username,password_hash", [("", ""), ("operator", ""), ("", "hash")])
 def test_role_promotion_requires_complete_bootstrap_credentials(
-    mu_isolated_root, monkeypatch, username, password_hash,
+    mu_isolated_root,
+    monkeypatch,
+    username,
+    password_hash,
 ):
     from deeptutor.multi_user import identity
     from deeptutor.services import auth as auth_service
@@ -119,4 +122,7 @@ def test_bootstrap_same_name_keeps_the_stored_account_hash(mu_isolated_root, mon
     assert identity.set_role("operator", "admin") is True
     users = identity.load_users("operator", "bootstrap-fixture-hash")
     assert users["operator"]["hash"] == "stored-fixture-hash"
-    assert json.loads(identity.USERS_FILE.read_text(encoding="utf-8"))["operator"]["hash"] == "stored-fixture-hash"
+    assert (
+        json.loads(identity.USERS_FILE.read_text(encoding="utf-8"))["operator"]["hash"]
+        == "stored-fixture-hash"
+    )

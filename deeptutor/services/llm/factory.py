@@ -46,6 +46,7 @@ def _default_system_prompt(language: str | None) -> str:
         zh=_DEFAULT_SYSTEM_PROMPT_ZH,
     )
 
+
 CallKwargs = dict[str, Any]
 
 
@@ -211,8 +212,16 @@ def _resolve_call_config(
             api_key=api_key,
             profile_id=current.profile_id if current is not None else "",
             model_id=current.model_id if current is not None else "",
-            base_url=base_url if base_url is not None else current.base_url if current is not None else None,
-            effective_url=base_url if base_url is not None else current.effective_url if current is not None else None,
+            base_url=base_url
+            if base_url is not None
+            else current.base_url
+            if current is not None
+            else None,
+            effective_url=base_url
+            if base_url is not None
+            else current.effective_url
+            if current is not None
+            else None,
             binding=provider_name,
             provider_name=provider_name,
             provider_mode=provider_mode,

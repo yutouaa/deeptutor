@@ -162,6 +162,7 @@ class GitHubCopilotProvider(OpenAICompatProvider):
         **kwargs: Any,
     ) -> LLMResponse:
         from deeptutor.services.llm.metrics import require_unmetered_admin
+
         require_unmetered_admin("github_copilot")
         await self._ensure_api_key()
         if stream:

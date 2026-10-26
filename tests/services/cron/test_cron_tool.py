@@ -257,7 +257,9 @@ class TestExecutorRouting:
             name="x",
             message="y",
             schedule=CronSchedule(kind="every", every_seconds=3600),
-            owner=CronOwner(kind="partner", partner_id="ghost", user_id="local-admin", is_admin=True),
+            owner=CronOwner(
+                kind="partner", partner_id="ghost", user_id="local-admin", is_admin=True
+            ),
             state=CronJobState(dispatch_operation_id="cron-j2", dispatch_due_at_ms=1),
         )
         status, error = await executor.execute_job(job)

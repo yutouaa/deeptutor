@@ -186,8 +186,16 @@ class AzureOpenAIProvider(LLMProvider):
         body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
         try:
             from deeptutor.services.llm.metrics import plan_physical_call
-            return parse_response_output(await plan_physical_call(self._client.responses.create,
-                config=getattr(self, "_billing_config", None), kind="responses", endpoint=self._effective_base, body=body))
+
+            return parse_response_output(
+                await plan_physical_call(
+                    self._client.responses.create,
+                    config=getattr(self, "_billing_config", None),
+                    kind="responses",
+                    endpoint=self._effective_base,
+                    body=body,
+                )
+            )
         except Exception as exc:
             return self._handle_error(exc)
 
@@ -220,8 +228,14 @@ class AzureOpenAIProvider(LLMProvider):
 
         try:
             from deeptutor.services.llm.metrics import plan_physical_call
-            stream = await plan_physical_call(self._client.responses.create,
-                config=getattr(self, "_billing_config", None), kind="responses", endpoint=self._effective_base, body=body)
+
+            stream = await plan_physical_call(
+                self._client.responses.create,
+                config=getattr(self, "_billing_config", None),
+                kind="responses",
+                endpoint=self._effective_base,
+                body=body,
+            )
 
             async def _timed_stream():
                 stream_iter = stream.__aiter__()
@@ -255,6 +269,7 @@ class AzureOpenAIProvider(LLMProvider):
         finally:
             if stream is not None:
                 from deeptutor.services.llm.metrics import PlanMeteredStream
+
                 if isinstance(stream, PlanMeteredStream):
                     await stream.close()
 

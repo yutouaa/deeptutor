@@ -48,7 +48,13 @@ async def emit_capability_result(
         meta["usage_summary"] = summary
         meta["cost_summary"] = {
             key: summary[key]
-            for key in ("total_cost_cny", "total_tokens", "total_calls", "prompt_tokens", "completion_tokens")
+            for key in (
+                "total_cost_cny",
+                "total_tokens",
+                "total_calls",
+                "prompt_tokens",
+                "completion_tokens",
+            )
             if key in summary
         }
     from deeptutor.logging.stats.llm_stats import project_cost_summary

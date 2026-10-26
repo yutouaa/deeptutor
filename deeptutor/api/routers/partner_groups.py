@@ -88,13 +88,17 @@ def _charged_operation_id(value: str | None) -> str:
 
     actor = get_current_user_or_none()
     if actor is None:
-        raise PlanAccessError("billing_identity_missing", "The authenticated Group payer is missing")
+        raise PlanAccessError(
+            "billing_identity_missing", "The authenticated Group payer is missing"
+        )
     value = str(value or "").strip()
     if value and len(value) <= 128:
         return value
     if actor.is_admin and not value:
         return f"group-maintenance:{uuid4().hex}"
-    raise PlanAccessError("operation_id_required", "A stable operation_id is required for this action")
+    raise PlanAccessError(
+        "operation_id_required", "A stable operation_id is required for this action"
+    )
 
 
 def _execution_http_error(exc: PermissionError):
@@ -104,9 +108,12 @@ def _execution_http_error(exc: PermissionError):
 
 
 def _ws_error(exc, operation_id=None):
-    return {"type": "error", "content": str(exc),
-            **({"code": exc.code} if hasattr(exc, "code") else {}),
-            **({"operation_id": operation_id} if operation_id else {})}
+    return {
+        "type": "error",
+        "content": str(exc),
+        **({"code": exc.code} if hasattr(exc, "code") else {}),
+        **({"operation_id": operation_id} if operation_id else {}),
+    }
 
 
 async def _live_result(live):
@@ -114,7 +121,9 @@ async def _live_result(live):
         await live.task
     failure = next((frame for frame in reversed(live.frames) if frame.get("type") == "error"), None)
     if failure is not None:
-        raise HTTPException(status_code=500, detail=str(failure.get("content") or "Group execution failed"))
+        raise HTTPException(
+            status_code=500, detail=str(failure.get("content") or "Group execution failed")
+        )
     done = next((frame for frame in reversed(live.frames) if frame.get("type") == "done"), None)
     if done is None:
         raise HTTPException(status_code=409, detail="Group execution has no completed result")

@@ -526,7 +526,6 @@ class TurnRequestPreparer:
             from deeptutor.multi_user.context import get_current_user
             from deeptutor.multi_user.model_access import (
                 has_capability_access,
-                redacted_model_access,
             )
 
             current_user = get_current_user()

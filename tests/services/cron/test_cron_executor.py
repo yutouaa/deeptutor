@@ -23,7 +23,11 @@ def dispatch(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "USERS_ROOT", tmp_path / "users")
     monkeypatch.setattr(paths, "ADMIN_WORKSPACE_ROOT", tmp_path / "data")
     monkeypatch.setattr(paths, "_path_services", {})
-    monkeypatch.setattr(identity, "get_user_by_id", lambda account: ("student", record) if account == "student" else None)
+    monkeypatch.setattr(
+        identity,
+        "get_user_by_id",
+        lambda account: ("student", record) if account == "student" else None,
+    )
     monkeypatch.setattr(auth, "AUTH_ENABLED", True)
     monkeypatch.setattr(store_module, "get_plan_store", lambda: store)
     calls = []
@@ -35,9 +39,14 @@ def dispatch(tmp_path, monkeypatch):
         return "ok", None
 
     monkeypatch.setattr(executor, "_execute_chat_job", run)
-    job = CronJob("job", "提醒", "保存的内容", CronSchedule("every", every_seconds=60),
-                  CronOwner("chat", user_id="student", session_id="session"),
-                  state=CronJobState(dispatch_operation_id="cron-job-due", dispatch_due_at_ms=123))
+    job = CronJob(
+        "job",
+        "提醒",
+        "保存的内容",
+        CronSchedule("every", every_seconds=60),
+        CronOwner("chat", user_id="student", session_id="session"),
+        state=CronJobState(dispatch_operation_id="cron-job-due", dispatch_due_at_ms=123),
+    )
     return job, store, record, calls
 
 
@@ -51,7 +60,9 @@ async def test_dispatch_repeat_after_restart_replays_same_saved_outcome(dispatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mutation", ["missing_account", "missing_operation", "disabled", "role_changed"])
+@pytest.mark.parametrize(
+    "mutation", ["missing_account", "missing_operation", "disabled", "role_changed"]
+)
 async def test_unavailable_saved_actor_or_dispatch_refuses_before_effect(dispatch, mutation):
     job, store, record, calls = dispatch
     if mutation == "missing_account":
@@ -71,8 +82,10 @@ async def test_unavailable_saved_actor_or_dispatch_refuses_before_effect(dispatc
 async def test_unknown_prior_dispatch_does_not_resend_and_changed_body_cannot_reuse_id(dispatch):
     job, store, record, calls = dispatch
     identity = BillingIdentity("student", job.state.dispatch_operation_id, "old-worker", "cron")
-    store.begin_execution(identity, {"job_id": job.id, "due_at_ms": 123,
-                                     "message": job.message, "owner": vars(job.owner)})
+    store.begin_execution(
+        identity,
+        {"job_id": job.id, "due_at_ms": 123, "message": job.message, "owner": vars(job.owner)},
+    )
     status, error = await executor.execute_job(job)
     assert status == "skipped" and "reconciliation" in error
     job.message = "altered"
@@ -81,14 +94,16 @@ async def test_unknown_prior_dispatch_does_not_resend_and_changed_body_cannot_re
 
 
 @pytest.mark.asyncio
-async def test_failed_cron_keeps_visible_partial_in_original_session(dispatch, tmp_path, monkeypatch):
+async def test_failed_cron_keeps_visible_partial_in_original_session(
+    dispatch, tmp_path, monkeypatch
+):
     from deeptutor.core.stream import StreamEvent, StreamEventType
-    from deeptutor.services import session
-    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
-    from deeptutor.services.model_selection import runtime
     from deeptutor.multi_user import model_access
     from deeptutor.runtime import turn_engine
+    from deeptutor.services import session
+    from deeptutor.services.model_selection import runtime
     from deeptutor.services.plans.access import PlanAccessError
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
     job, ledger, record, calls = dispatch
     chat = SQLiteSessionStore(tmp_path / "chat.db")
@@ -103,14 +118,18 @@ async def test_failed_cron_keeps_visible_partial_in_original_session(dispatch, t
     class Engine:
         async def execute(self, context):
             calls.append(context.session_id)
-            yield StreamEvent(type=StreamEventType.CONTENT, content="Visible unfinished answer", source="chat")
+            yield StreamEvent(
+                type=StreamEventType.CONTENT, content="Visible unfinished answer", source="chat"
+            )
             raise PlanAccessError("ledger_unavailable", "controlled settlement failure")
 
     monkeypatch.setattr(turn_engine, "get_turn_engine", lambda: Engine())
     assert await executor.execute_job(job) == ("skipped", "billing: ledger_unavailable")
     messages = await chat.get_messages(job.owner.session_id)
     answer = next(row for row in messages if row["role"] == "assistant")
-    assert answer["content"] == "Visible unfinished answer" and answer["metadata"]["partial"] is True
+    assert (
+        answer["content"] == "Visible unfinished answer" and answer["metadata"]["partial"] is True
+    )
     saved = ledger.operation(job.state.dispatch_operation_id, "student")
     assert saved["status"] == "unknown" and saved["partial_result"]["content"] == answer["content"]
     await executor.execute_job(job)

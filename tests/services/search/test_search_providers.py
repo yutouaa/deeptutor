@@ -29,6 +29,7 @@ def _trusted_admin_execution():
     finally:
         reset_current_user(token)
 
+
 PROXY = "http://127.0.0.1:7890"
 
 

@@ -30,10 +30,7 @@ from deeptutor.core.assessment import (
 )
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.protocol import (
-    SUBMISSION_ASSISTANT_FIELD,
-    SUBMISSION_PREVIOUS_TURN_FIELD,
     SUBMISSION_REPLAY_FIELD,
-    SUBMISSION_USER_FIELD,
     ActiveTurnConflict,
 )
 from deeptutor.utils.secret_files import ensure_private_directory, ensure_private_file

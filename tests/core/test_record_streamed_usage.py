@@ -114,15 +114,25 @@ def test_unpriced_stream_never_leaves_known_subtotal_as_total(mode, monkeypatch)
         provider="fixture-only",
         model="fixture-only",
         price_cny={
-            "currency": "CNY", "provider": "fixture-only", "model": "fixture-only",
-            "version": "fixture-v1", "rates_per_million": {"input": "1"},
+            "currency": "CNY",
+            "provider": "fixture-only",
+            "model": "fixture-only",
+            "version": "fixture-v1",
+            "rates_per_million": {"input": "1"},
         },
-        billable_tokens={"input": 1, "cache_read": 0, "cache_write": 0, "output": 0, "reasoning": 0},
+        billable_tokens={
+            "input": 1,
+            "cache_read": 0,
+            "cache_write": 0,
+            "output": 0,
+            "reasoning": 0,
+        },
     )
     assert tracker.summary()["total_cost_cny"] == "0.000001"
     if mode == "direct_missing":
         tracker.add_from_response({})
     elif mode == "exception":
+
         def broken_recorder(_):
             raise ValueError("fixture diagnostic failure")
 

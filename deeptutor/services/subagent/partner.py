@@ -87,13 +87,26 @@ class PartnerBackend(SubagentBackend):
         )
 
     async def consult(
-        self, question: str, *, on_event: OnEvent, cwd: str | None = None,
-        session_id: str | None = None, config: BackendConfig | None = None,
-        images: list[str] | None = None, partner_id: str | None = None,
+        self,
+        question: str,
+        *,
+        on_event: OnEvent,
+        cwd: str | None = None,
+        session_id: str | None = None,
+        config: BackendConfig | None = None,
+        images: list[str] | None = None,
+        partner_id: str | None = None,
     ) -> ConsultResult:
         with self.payer_context():
-            return await self._consult(question, on_event=on_event, cwd=cwd,
-                session_id=session_id, config=config, images=images, partner_id=partner_id)
+            return await self._consult(
+                question,
+                on_event=on_event,
+                cwd=cwd,
+                session_id=session_id,
+                config=config,
+                images=images,
+                partner_id=partner_id,
+            )
 
     async def _consult(
         self,

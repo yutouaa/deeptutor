@@ -21,8 +21,8 @@ from deeptutor.services.rag.pipelines.graphrag.errors import (
 
 @pytest.fixture(autouse=True)
 def _trusted_admin_execution(monkeypatch):
-    from deeptutor.services.plans import access
     from deeptutor.multi_user.paths import local_admin_user
+    from deeptutor.services.plans import access
 
     # These adapter compatibility tests also run in plain executor threads.
     # Authenticate their fake deployment actor explicitly at the shared gate.

@@ -7,10 +7,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from deeptutor.api.routers import _llm_ws_gate as gate
 from deeptutor.api.routers import auth, question, quiz_judge
 from deeptutor.multi_user.models import LOCAL_ADMIN_ID
 from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
-from deeptutor.api.routers import _llm_ws_gate as gate
 
 
 def _identity(*, admin: bool) -> BillingIdentity:
@@ -35,9 +35,7 @@ def test_student_without_plan_is_rejected_before_model_resolution(monkeypatch):
     )
 
     with pytest.raises(PlanAccessError) as caught:
-        with gate.llm_ws_billing_scope(
-            operation_id="op", source="question_ws", selection=None
-        ):
+        with gate.llm_ws_billing_scope(operation_id="op", source="question_ws", selection=None):
             pytest.fail("an account without a plan must not enter the LLM scope")
 
     assert caught.value.code == "model_selection_missing"
@@ -50,8 +48,12 @@ def test_student_uses_only_the_authorized_plan_selection(monkeypatch):
     activated = []
     reset = []
     monkeypatch.setattr(gate, "capture_billing_identity", lambda *_args, **_kwargs: identity)
-    monkeypatch.setattr(gate, "apply_allowed_llm_selection", lambda value: (activated.append(value), value)[1])
-    monkeypatch.setattr(gate, "activate_llm_selection", lambda value: (SimpleNamespace(model="plan-model"), "token"))
+    monkeypatch.setattr(
+        gate, "apply_allowed_llm_selection", lambda value: (activated.append(value), value)[1]
+    )
+    monkeypatch.setattr(
+        gate, "activate_llm_selection", lambda value: (SimpleNamespace(model="plan-model"), "token")
+    )
     monkeypatch.setattr(gate, "reset_llm_selection", lambda token: reset.append(token))
 
     with gate.llm_ws_billing_scope(
@@ -137,7 +139,9 @@ async def test_quiz_student_denial_has_no_started_frame_or_llm_call(monkeypatch)
 
     await quiz_judge.websocket_quiz_judge(socket)
 
-    assert socket.sent == [{"type": "error", "code": "model_forbidden", "content": "blocked before provider"}]
+    assert socket.sent == [
+        {"type": "error", "code": "model_forbidden", "content": "blocked before provider"}
+    ]
     assert socket.closed is True
     assert called == []
     reset.assert_called_once_with(token)
@@ -182,7 +186,9 @@ async def test_question_student_denial_happens_before_task_or_output(monkeypatch
 
     await question.websocket_question_generate(socket)
 
-    assert socket.sent == [{"type": "error", "code": "admission_insufficient", "content": "blocked before provider"}]
+    assert socket.sent == [
+        {"type": "error", "code": "admission_insufficient", "content": "blocked before provider"}
+    ]
     assert socket.closed is True
     task_manager.generate_task_id.assert_not_called()
     reset.assert_called_once_with(token)
@@ -200,7 +206,11 @@ async def test_question_admin_success_reaches_coordinator(monkeypatch, tmp_path)
         update_task_status=MagicMock(),
     )
     monkeypatch.setattr(question.TaskIDManager, "get_instance", lambda: manager)
-    monkeypatch.setattr(question, "get_path_service", lambda: SimpleNamespace(get_question_batch_dir=lambda _task: tmp_path))
+    monkeypatch.setattr(
+        question,
+        "get_path_service",
+        lambda: SimpleNamespace(get_question_batch_dir=lambda _task: tmp_path),
+    )
     monkeypatch.setattr(question, "get_response_language", lambda **_kwargs: "en")
     monkeypatch.setattr(
         "deeptutor.services.llm.config.get_llm_config",

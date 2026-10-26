@@ -753,11 +753,18 @@ async def test_admin_callback_expires_and_is_consumed_once(tmp_path):
 async def test_student_cannot_start_or_load_oauth_service(tmp_path, monkeypatch):
     from deeptutor.multi_user.context import reset_current_user, set_current_user
     from deeptutor.multi_user.models import CurrentUser, UserScope
+
     service, callback, oauth, *_ = await _oauth_service(tmp_path)
-    user = CurrentUser(id="student", username="student", role="user",
-                       scope=UserScope(kind="user", user_id="student", root=tmp_path / "student"))
+    user = CurrentUser(
+        id="student",
+        username="student",
+        role="user",
+        scope=UserScope(kind="user", user_id="student", root=tmp_path / "student"),
+    )
     token = set_current_user(user)
-    monkeypatch.setattr(service_module, "_codex_secrets_root", lambda: pytest.fail("secret path loaded"))
+    monkeypatch.setattr(
+        service_module, "_codex_secrets_root", lambda: pytest.fail("secret path loaded")
+    )
     try:
         with pytest.raises(CodexAuthError) as denied:
             await service.start_login()

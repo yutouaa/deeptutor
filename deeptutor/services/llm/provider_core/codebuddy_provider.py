@@ -226,6 +226,7 @@ class CodeBuddyProvider(LLMProvider):
         session_id: str = "",
     ) -> LLMResponse:
         from deeptutor.services.llm.metrics import begin_plan_attempt, require_unmetered_admin
+
         require_unmetered_admin("codebuddy_agent_sdk")
         audit = begin_plan_attempt(getattr(self, "_billing_config", None), "chat", {}, "")
         audit.meter_id = "admin_codebuddy_sdk_opaque"

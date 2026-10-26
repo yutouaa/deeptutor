@@ -40,10 +40,29 @@ def _require_platform_tool_config(kwargs: dict[str, Any], definition: ToolDefini
     if payer.is_admin if payer is not None else actor is not None and actor.is_admin:
         return
     protected = {
-        "api_key", "token", "secret", "base_url", "api_base", "server_url", "provider",
-        "model", "model_id", "profile_id", "llm_selection", "llm_config", "config",
-        "max_tokens", "temperature", "reasoning_effort", "embedding_model", "embedding_config",
-        "rag_provider", "search_mode", "top_k", "proxy", "headers",
+        "api_key",
+        "token",
+        "secret",
+        "base_url",
+        "api_base",
+        "server_url",
+        "provider",
+        "model",
+        "model_id",
+        "profile_id",
+        "llm_selection",
+        "llm_config",
+        "config",
+        "max_tokens",
+        "temperature",
+        "reasoning_effort",
+        "embedding_model",
+        "embedding_config",
+        "rag_provider",
+        "search_mode",
+        "top_k",
+        "proxy",
+        "headers",
     }
     public = {parameter.name for parameter in definition.parameters}
     # 官方 v1.6.15 的引导学习循环会给 rag 注入这几个内部参数；
@@ -425,7 +444,9 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     "error_type": evidence.error or None,
                     "presentation_sources": presentation_sources,
                 },
-                model_message=evidence.model_message(language=language) if vision_supported else None,
+                model_message=evidence.model_message(language=language)
+                if vision_supported
+                else None,
             )
         normalized_away = {key for key in exact_keys if selectors.get(key) is None}
         extra_kwargs = {
@@ -463,7 +484,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "The search completed successfully."
             )
         visual_sources = []
-        for source in (result.get("sources") or []):
+        for source in result.get("sources") or []:
             if not isinstance(source, dict):
                 continue
             nested = source.get("visual_assets")
@@ -473,9 +494,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 visual_sources.append(source)
         model_message = None
         if visual_sources and vision_supported:
-            model_message = _rag_visual_model_message(
-                kb_name, visual_sources, language=language
-            )
+            model_message = _rag_visual_model_message(kb_name, visual_sources, language=language)
             if model_message is None:
                 content += (
                     "\n检索到的来源图片当前不可用于像素检查。"

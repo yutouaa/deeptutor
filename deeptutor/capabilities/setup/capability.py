@@ -33,8 +33,8 @@ from deeptutor.capabilities.setup.binding import (
 )
 from deeptutor.capabilities.setup.tools import SETUP_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
-from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 from deeptutor.services.prompt.language import localized_prompt
+from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 
 
 class SetupCapability:

@@ -76,13 +76,15 @@ async def refresh_starter_suggestions(request: SuggestionRefreshRequest):
     Synchronous, unlike the read: a human clicked and is waiting for a
     different set.
     """
-    from deeptutor.services.suggestions import refresh_suggestions
     from deeptutor.services.plans.access import PlanAccessError
+    from deeptutor.services.suggestions import refresh_suggestions
 
     try:
         result = await refresh_suggestions(request.operation_id)
     except PlanAccessError as exc:
-        raise HTTPException(422 if exc.code == "operation_id_required" else 403, detail=exc.detail) from exc
+        raise HTTPException(
+            422 if exc.code == "operation_id_required" else 403, detail=exc.detail
+        ) from exc
     return {**result.to_dict(), "stale": False, "operation_id": request.operation_id}
 
 

@@ -129,16 +129,22 @@ class UsageTracker:
             return None
         from deeptutor.logging.stats.llm_stats import project_cost_summary, sum_costs_cny
 
-        physical = self._collector.calls[self._cost_start:] if self._collector is not None else []
+        physical = self._collector.calls[self._cost_start :] if self._collector is not None else []
         # The physical observer replaces estimated cash; it is never added to it.
-        cost_cny = sum_costs_cny(call.get("cost_cny") for call in physical) if physical else self.total_cost_cny
-        return project_cost_summary({
-            "total_cost_cny": cost_cny,
-            "total_tokens": self.total_tokens,
-            "total_calls": self.calls,
-            "prompt_tokens": self.prompt_tokens,
-            "completion_tokens": self.completion_tokens,
-        })
+        cost_cny = (
+            sum_costs_cny(call.get("cost_cny") for call in physical)
+            if physical
+            else self.total_cost_cny
+        )
+        return project_cost_summary(
+            {
+                "total_cost_cny": cost_cny,
+                "total_tokens": self.total_tokens,
+                "total_calls": self.calls,
+                "prompt_tokens": self.prompt_tokens,
+                "completion_tokens": self.completion_tokens,
+            }
+        )
 
 
 def message_content_chars(message: dict[str, Any]) -> int:

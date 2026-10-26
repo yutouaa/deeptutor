@@ -177,6 +177,25 @@ def validate_schedule(schedule: CronSchedule) -> None:
     raise ValueError(f"unknown schedule kind {schedule.kind!r}")
 
 
+# 这些计费类跳过是确定性的（账号没了、身份对不上、没有可用模型、原调用待核对），
+# 重试没有意义，停用任务。周额度用完、套餐过期、账本暂时不可用等是暂时的：
+# 本次跳过，保持启用，等条件恢复后下一个到期点自然再跑。
+_PERMANENT_BILLING_SKIPS = (
+    "billing: trusted account or saved dispatch operation is missing",
+    "billing: saved account is no longer available",
+    "billing: original dispatch requires reconciliation",
+    "billing: billing_identity_missing",
+    "billing: billing_identity_changed",
+    "billing: model_forbidden",
+    "billing: model_selection_missing",
+    "billing: operation_forbidden",
+)
+
+
+def _stops_job(error: str) -> bool:
+    return error.startswith(_PERMANENT_BILLING_SKIPS) or "reconciliation" in error
+
+
 class CronService:
     """Shared job store plus the leader-owned in-process scheduler."""
 
@@ -393,7 +412,7 @@ class CronService:
         )
         job.state.run_history = job.state.run_history[-_MAX_RUN_HISTORY:]
 
-        if status != "ok" and error and (error.startswith("billing:") or "reconciliation" in error):
+        if status != "ok" and error and _stops_job(error):
             job.enabled = False
             self.repository.upsert(asdict(job))
         elif status == "ok" and (job.delete_after_run or job.schedule.kind == "at"):

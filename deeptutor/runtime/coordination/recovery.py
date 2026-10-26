@@ -60,10 +60,13 @@ class TurnRecoveryService:
             return False
         if live:
             changed = await self.repository.transition_turn(
-                turn_id, TurnStatus.FAILED.value, expected_status=str(turn["status"]),
+                turn_id,
+                TurnStatus.FAILED.value,
+                expected_status=str(turn["status"]),
                 fencing_token=int(turn.get("fencing_token") or 0),
                 error="The worker executing this turn was lost; regenerate to retry",
-                failure_code=TurnFailureCode.WORKER_LOST.value, retryable=True,
+                failure_code=TurnFailureCode.WORKER_LOST.value,
+                retryable=True,
             )
             if not changed:
                 return None

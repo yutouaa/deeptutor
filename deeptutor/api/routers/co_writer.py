@@ -89,8 +89,6 @@ def _validated_llm_selection(payload: LLMSelectionPayload | None) -> dict[str, s
     from deeptutor.multi_user.context import get_current_user
     from deeptutor.multi_user.model_access import (
         apply_allowed_llm_selection,
-        has_capability_access,
-        redacted_model_access,
     )
     from deeptutor.multi_user.personal_models import merge_personal_llm_profiles
     from deeptutor.services.config import get_model_catalog_service
@@ -327,6 +325,7 @@ async def _run_react_edit(
 
     selected_text, instruction, tools = _prepare_react_edit_request(request, language)
     from deeptutor.services.plans.access import current_billing_identity
+
     billing = current_billing_identity()
     operation_id = billing.operation_id if billing else uuid.uuid4().hex
 
@@ -436,9 +435,18 @@ async def _run_react_edit(
             partial = "".join(response_chunks) or getattr(exc, "partial_text", "")
             if billing is not None and partial:
                 from deeptutor.services.plans.store import get_plan_store
-                await asyncio.shield(asyncio.to_thread(get_plan_store().update_execution, billing,
-                    partial_result={"edited_text": partial,
-                                    "operation_id": operation_id, "unfinished": True}))
+
+                await asyncio.shield(
+                    asyncio.to_thread(
+                        get_plan_store().update_execution,
+                        billing,
+                        partial_result={
+                            "edited_text": partial,
+                            "operation_id": operation_id,
+                            "unfinished": True,
+                        },
+                    )
+                )
             raise
 
         edited_text = _clean_react_edit_output(
@@ -473,6 +481,7 @@ async def _run_react_edit(
         }
         if billing is not None:
             from deeptutor.services.plans.store import get_plan_store
+
             await asyncio.to_thread(get_plan_store().update_execution, billing, result=result)
         if stream is not None:
             await stream.result(result, source="co_writer_react_edit")
@@ -522,10 +531,14 @@ async def _stream_react_edit(
             task.cancel()
 
 
-
 def _edit_operation(handler):
     from functools import wraps
-    from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+
+    from deeptutor.services.plans.access import (
+        PlanAccessError,
+        billing_scope,
+        capture_billing_identity,
+    )
     from deeptutor.services.plans.store import get_plan_store
 
     @wraps(handler)
@@ -541,13 +554,22 @@ def _edit_operation(handler):
         try:
             claim = await asyncio.to_thread(ledger.begin_execution, identity, request.model_dump())
             if not claim["created"]:
-                saved = ledger.operation(identity.operation_id, identity.account_id, is_admin=identity.is_admin)
+                saved = await asyncio.to_thread(
+                    ledger.operation,
+                    identity.operation_id,
+                    identity.account_id,
+                    is_admin=identity.is_admin,
+                )
                 if saved["status"] == "complete":
                     if handler.__name__ == "edit_text_react_stream":
-                        return StreamingResponse(iter([f"event: result\ndata: {json.dumps(saved['result'])}\n\n"]),
-                                                 media_type="text/event-stream")
+                        return StreamingResponse(
+                            iter([f"event: result\ndata: {json.dumps(saved['result'])}\n\n"]),
+                            media_type="text/event-stream",
+                        )
                     return saved["result"]
-                raise PlanAccessError("operation_result_pending", "Recover the original edit operation")
+                raise PlanAccessError(
+                    "operation_result_pending", "Recover the original edit operation"
+                )
             with billing_scope(identity):
                 result = await handler(request)
             if isinstance(result, StreamingResponse):
@@ -559,7 +581,9 @@ def _edit_operation(handler):
                             async for chunk in iterator:
                                 yield chunk
                         finally:
-                            await asyncio.shield(asyncio.to_thread(ledger.finish_execution, identity))
+                            await asyncio.shield(
+                                asyncio.to_thread(ledger.finish_execution, identity)
+                            )
 
                 result.body_iterator = scoped_stream()
                 return result
@@ -577,6 +601,7 @@ def _edit_operation(handler):
             raise
 
     return run
+
 
 @router.post("/documents/actions/edit", response_model=EditResponse)
 @_edit_operation

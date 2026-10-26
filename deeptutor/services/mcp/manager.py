@@ -79,6 +79,7 @@ def _admin_scope_allowed(owner: str) -> bool:
     allowed = payer.is_admin if payer is not None else user is not None and user.is_admin
     return allowed and _admin_owner(owner)
 
+
 #: Matches the MCP SDK's ``ProgressFnT``: ``(progress, total, message)``. Spelled
 #: out here rather than imported so this module keeps its lazy ``mcp`` import —
 #: the package is an optional dependency.

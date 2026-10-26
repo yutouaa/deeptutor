@@ -260,3 +260,56 @@ class TestSchedulerLoop:
         assert refreshed.state.last_status == "error"
         assert "boom" in (refreshed.state.last_error or "")
         assert refreshed.state.next_run_at_ms is not None
+
+
+class TestBillingSkipPolicy:
+    """计费类跳过只对确定性的原因停用任务；额度用完、账本暂时不可用等不应永久关掉。"""
+
+    @staticmethod
+    async def _run_once(tmp_path, error: str):
+        async def on_job(_job):
+            return "skipped", error
+
+        service = CronService(store_path=tmp_path / "jobs.json", on_job=on_job)
+        job = service.add_job(
+            name="reminder",
+            message="say hi",
+            schedule=CronSchedule(kind="every", every_seconds=60),
+            owner=_chat_owner(),
+        )
+        job.state.next_run_at_ms = _now_ms() - 1
+        await service._run_job(job)
+        return job
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            "billing: admission_insufficient",
+            "billing: plan_expired",
+            "billing: ledger_unavailable",
+            "billing: admission_changed",
+        ],
+    )
+    async def test_transient_billing_skips_keep_the_job_enabled_and_rescheduled(
+        self, tmp_path, error
+    ):
+        job = await self._run_once(tmp_path, error)
+        assert job.enabled is True
+        assert job.state.next_run_at_ms is not None
+        assert job.state.last_error == error
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            "billing: saved account is no longer available",
+            "billing: trusted account or saved dispatch operation is missing",
+            "billing: original dispatch requires reconciliation; it will not be resent",
+            "billing: model_forbidden",
+            "billing: billing_identity_missing",
+        ],
+    )
+    async def test_deterministic_billing_skips_disable_the_job(self, tmp_path, error):
+        job = await self._run_once(tmp_path, error)
+        assert job.enabled is False

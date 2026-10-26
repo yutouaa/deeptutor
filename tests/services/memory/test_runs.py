@@ -140,10 +140,13 @@ async def test_run_records_error_when_runner_raises(manager: RunManager) -> None
 
 
 @pytest.mark.asyncio
-async def test_failed_nonstream_receipt_retains_body_without_applying_document(manager, monkeypatch):
+async def test_failed_nonstream_receipt_retains_body_without_applying_document(
+    manager, monkeypatch
+):
     from types import SimpleNamespace
-    from deeptutor.services.memory.consolidator.modes import _runtime
+
     from deeptutor.services import llm
+    from deeptutor.services.memory.consolidator.modes import _runtime
     from deeptutor.services.plans.access import PlanAccessError
 
     monkeypatch.setattr(llm, "get_llm_config", lambda: SimpleNamespace(model="offline"))
@@ -164,8 +167,13 @@ async def test_failed_nonstream_receipt_retains_body_without_applying_document(m
         await _runtime.call_llm(system_prompt="system", user_prompt="user", on_event=on_event)
         raise AssertionError("unfinished body must never become a document edit")
 
-    run = await manager.start(layer="L2", key="chat", mode="update", runner=runner,
-                              operation_id="memory-partial-settlement")
+    run = await manager.start(
+        layer="L2",
+        key="chat",
+        mode="update",
+        runner=runner,
+        operation_id="memory-partial-settlement",
+    )
     await run._task
     end = next(e.payload for e in run.events if e.payload.get("stage") == "llm_io_end")
     assert run.status == "error" and end["unfinished"] is True
@@ -175,20 +183,25 @@ async def test_failed_nonstream_receipt_retains_body_without_applying_document(m
 
 
 @pytest.mark.asyncio
-async def test_recovered_completed_run_preserves_result_and_account_boundary(manager: RunManager, tmp_path) -> None:
+async def test_recovered_completed_run_preserves_result_and_account_boundary(
+    manager: RunManager, tmp_path
+) -> None:
     from deeptutor.services.plans.access import BillingIdentity, billing_scope
 
     async def runner(on_event):
         await on_event({"stage": "progress", "text": "retained"})
 
-    run = await manager.start(layer="L2", key="chat", mode="update", runner=runner,
-                              operation_id="recover-memory")
+    run = await manager.start(
+        layer="L2", key="chat", mode="update", runner=runner, operation_id="recover-memory"
+    )
     await run._task
     restarted = RunManager()
     restored = restarted.get(run.id)
     assert restored is not None and restored.status == "done" and restored.error is None
     assert any(event.payload.get("text") == "retained" for event in restored.events)
-    with billing_scope(BillingIdentity("other", "other-operation", "other-execution", "offline_fixture")):
+    with billing_scope(
+        BillingIdentity("other", "other-operation", "other-execution", "offline_fixture")
+    ):
         assert restarted.get(run.id) is None
 
 

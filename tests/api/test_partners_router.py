@@ -777,22 +777,40 @@ class TestWebContinuity:
                     "type": "attach_idle",
                     "session_key": "web-current",
                 }
-                socket.send_json({"content": "stale", "session_key": "web-old", "operation_id": "stale-send"})
+                socket.send_json(
+                    {"content": "stale", "session_key": "web-old", "operation_id": "stale-send"}
+                )
                 stale = socket.receive_json()
                 assert stale["type"] == "stale_session"
                 assert stale["active_session_key"] == "web-current"
-                message = {"content": "valid", "session_key": "web-current", "operation_id": "stable-send"}
+                message = {
+                    "content": "valid",
+                    "session_key": "web-current",
+                    "operation_id": "stable-send",
+                }
                 socket.send_json(message)
                 assert socket.receive_json() == {
                     "type": "accepted",
                     "session_key": "web-current",
                     "operation_id": "stable-send",
                 }
-                assert socket.receive_json() == {"type": "content", "content": "answer", "operation_id": "stable-send"}
+                assert socket.receive_json() == {
+                    "type": "content",
+                    "content": "answer",
+                    "operation_id": "stable-send",
+                }
                 assert socket.receive_json() == {"type": "done", "operation_id": "stable-send"}
                 socket.send_json(message)
-                assert socket.receive_json() == {"type": "accepted", "session_key": "web-current", "operation_id": "stable-send"}
-                assert socket.receive_json() == {"type": "content", "content": "answer", "operation_id": "stable-send"}
+                assert socket.receive_json() == {
+                    "type": "accepted",
+                    "session_key": "web-current",
+                    "operation_id": "stable-send",
+                }
+                assert socket.receive_json() == {
+                    "type": "content",
+                    "content": "answer",
+                    "operation_id": "stable-send",
+                }
                 assert socket.receive_json() == {"type": "done", "operation_id": "stable-send"}
                 socket.send_json({**message, "content": "changed question"})
                 conflict = socket.receive_json()

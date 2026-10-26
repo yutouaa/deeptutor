@@ -33,7 +33,13 @@ from typing import Any, Awaitable, Callable, Literal
 import uuid
 
 from deeptutor.services.file_io import atomic_write_text as _atomic_write
-from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope, capture_billing_identity, current_billing_identity
+from deeptutor.services.plans.access import (
+    BillingIdentity,
+    PlanAccessError,
+    billing_scope,
+    capture_billing_identity,
+    current_billing_identity,
+)
 from deeptutor.services.plans.store import get_plan_store
 
 logger = logging.getLogger(__name__)
@@ -135,6 +141,7 @@ class RunManager:
     @staticmethod
     def _account() -> str:
         from deeptutor.multi_user.context import get_current_user_or_none
+
         billing = current_billing_identity()
         user = get_current_user_or_none()
         return billing.account_id if billing else user.id if user else ""
@@ -157,13 +164,25 @@ class RunManager:
         data = saved.get("result")
         if not data or "mode" not in data:
             return None
-        run = Run(id=data["id"], layer=data["layer"], key=data["key"], mode=data["mode"],
-            params=data["params"], language=data["language"], user_label=account_id,
+        run = Run(
+            id=data["id"],
+            layer=data["layer"],
+            key=data["key"],
+            mode=data["mode"],
+            params=data["params"],
+            language=data["language"],
+            user_label=account_id,
             account_id=account_id,
             status=data["status"] if data["status"] not in ("queued", "running") else "error",
-            started_at=data["started_at"], ended_at=data.get("ended_at"),
-            error=data.get("error") or ("The interrupted run is retained for reconciliation; it will not be rerun"
-                                       if data["status"] in ("queued", "running") else None))
+            started_at=data["started_at"],
+            ended_at=data.get("ended_at"),
+            error=data.get("error")
+            or (
+                "The interrupted run is retained for reconciliation; it will not be rerun"
+                if data["status"] in ("queued", "running")
+                else None
+            ),
+        )
         run.events = [RunEvent(**event) for event in data.get("events", [])]
         run._next_seq = max((event.seq for event in run.events), default=-1) + 1
         self._runs[run_id] = run
@@ -212,15 +231,21 @@ class RunManager:
         """
         identity = capture_billing_identity(operation_id or uuid.uuid4().hex, "memory")
         ledger = get_plan_store()
-        claim = await asyncio.to_thread(ledger.begin_execution, identity,
-            {"layer": layer, "key": key, "mode": mode, "params": params, "language": language})
+        claim = await asyncio.to_thread(
+            ledger.begin_execution,
+            identity,
+            {"layer": layer, "key": key, "mode": mode, "params": params, "language": language},
+        )
         if not claim["created"]:
             old = self.get(identity.operation_id)
             if old is not None:
                 return old
-            raise PlanAccessError("operation_result_pending", "Recover the original memory operation")
+            raise PlanAccessError(
+                "operation_result_pending", "Recover the original memory operation"
+            )
         if mode != "merge":
             from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+
             apply_allowed_llm_selection((params or {}).get("llm_selection"))
         async with self._lock:
             if self.active_for(layer, key) is not None:
@@ -350,10 +375,20 @@ class RunManager:
             try:
                 await self._emit(run, {"stage": "run_ended", "status": run.status})
                 if run.billing:
-                    await asyncio.to_thread(get_plan_store().finish_execution, run.billing,
-                                            "settled" if run.status == "done" else "failed")
+                    await asyncio.to_thread(
+                        get_plan_store().finish_execution,
+                        run.billing,
+                        "settled" if run.status == "done" else "failed",
+                    )
             finally:
-                self._active.pop((run.billing.account_id if run.billing else self._account(), run.layer, run.key), None)
+                self._active.pop(
+                    (
+                        run.billing.account_id if run.billing else self._account(),
+                        run.layer,
+                        run.key,
+                    ),
+                    None,
+                )
                 for w in list(run._waiters):
                     w.set()
                 _current_run.reset(token)
@@ -373,8 +408,16 @@ class RunManager:
 
     async def _persist(self, run: Run) -> None:
         if run.billing is not None:
-            await asyncio.to_thread(get_plan_store().update_execution, run.billing,
-                result={**run.to_dict(), "events": [{"seq": e.seq, "ts": e.ts, "payload": e.payload} for e in run.events]})
+            await asyncio.to_thread(
+                get_plan_store().update_execution,
+                run.billing,
+                result={
+                    **run.to_dict(),
+                    "events": [
+                        {"seq": e.seq, "ts": e.ts, "payload": e.payload} for e in run.events
+                    ],
+                },
+            )
 
     def _evict_if_needed(self) -> None:
         while len(self._order) > _MAX_HISTORY:

@@ -109,7 +109,9 @@ async def test_settlement_failure_keeps_nonstream_body_and_original_operation(su
     messages = await store.get_messages(session["id"])
     partial = next(row for row in messages if row["role"] == "assistant")
     assert partial["content"] == "Returned SDK body" and partial["metadata"]["partial"] is True
-    assert any((e.get("metadata") or {}).get("plan_error_code") == "ledger_unavailable" for e in events)
+    assert any(
+        (e.get("metadata") or {}).get("plan_error_code") == "ledger_unavailable" for e in events
+    )
     same_session, same_turn = await service.start_turn(payload)
     assert same_turn["id"] == turn["id"] and calls["count"] == 1
 
@@ -341,7 +343,9 @@ async def test_failed_transmission_replays_original_and_explicit_regenerate_exec
     assert session["id"] == first_session["id"]
     assert retried_turn["id"] == failed_turn["id"]
     assert calls["count"] == 1
-    session, retried_turn = await service.regenerate_last_turn(session["id"], operation_id="explicit-retry")
+    session, retried_turn = await service.regenerate_last_turn(
+        session["id"], operation_id="explicit-retry"
+    )
     events = await _events(service, retried_turn["id"])
     assert retried_turn["id"] != failed_turn["id"]
     rows = await store.get_messages(session["id"])
@@ -571,4 +575,74 @@ async def test_replacement_availability_matches_configured_store_before_mutation
     with pytest.raises(HTTPException) as error:
         await sessions.replace_submission(body)
     assert error.value.status_code == 501
+    assert calls["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_start_that_fails_before_any_turn_can_be_retried_with_the_same_submission_id(
+    submission_service, monkeypatch
+):
+    """回合没建立就失败时，账本占位要释放，同一个提交 ID 可以原样重试。
+
+    否则 SDK、CLI 复用提交 ID 的重试会永远得到“请勿重发”，而实际上从未出过任何调用。
+    """
+    service, store, _coordinator, _registry, calls = submission_service
+    real = service._start_turn_impl
+    state = {"attempts": 0}
+
+    async def flaky(data):
+        state["attempts"] += 1
+        if state["attempts"] == 1:
+            raise RuntimeError("Select a model included in your active plan before sending.")
+        return await real(data)
+
+    monkeypatch.setattr(service, "_start_turn_impl", flaky)
+    payload = {"content": "Hello", "client_submission_id": "retry-after-failed-start"}
+
+    with pytest.raises(RuntimeError, match="active plan"):
+        await service.start_turn(payload)
+    session, turn = await service.start_turn(payload)
+    await _events(service, turn["id"])
+
+    assert state["attempts"] == 2
+    assert calls["count"] == 1
+    assert (await store.get_turn(turn["id"]))["status"] == "completed"
+    assert session["id"]
+
+
+@pytest.mark.asyncio
+async def test_same_operation_id_cannot_be_redirected_to_another_workspace(
+    submission_service, monkeypatch
+):
+    service, _store, _coordinator, _registry, _calls = submission_service
+    from deeptutor.services.plans.access import PlanAccessError
+
+    async def admitted(_data):
+        return {"id": "session-1"}, {"id": "turn-1"}
+
+    monkeypatch.setattr(service, "_start_turn_impl", admitted)
+    await service.start_turn(
+        {"content": "Hello", "client_submission_id": "pinned-workspace", "workspace_id": "a"}
+    )
+    with pytest.raises(PlanAccessError) as refused:
+        await service.start_turn(
+            {"content": "Hello", "client_submission_id": "pinned-workspace", "workspace_id": "b"}
+        )
+    assert refused.value.code == "operation_conflict"
+
+
+@pytest.mark.asyncio
+async def test_missing_user_context_is_refused_when_authentication_is_enabled(
+    submission_service, monkeypatch
+):
+    """认证开启却没有用户上下文，说明入口漏装了用户，不能静默当成免计量的本地管理员。"""
+    service, _store, _coordinator, _registry, calls = submission_service
+    from deeptutor.services.plans.access import PlanAccessError
+
+    monkeypatch.setattr("deeptutor.services.config.load_auth_settings", lambda: {"enabled": True})
+    with pytest.raises(PlanAccessError) as refused:
+        await service.start_turn({"content": "Hello", "client_submission_id": "no-payer"})
+    assert refused.value.code == "billing_identity_missing"
+    with pytest.raises(PlanAccessError):
+        await service.regenerate_last_turn("any-session")
     assert calls["count"] == 0

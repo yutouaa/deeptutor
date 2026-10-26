@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import wraps
 import importlib.util
@@ -13,6 +14,28 @@ from deeptutor.services.notebook import get_notebook_manager
 
 from .container import get_application_container
 from .contracts import TurnRequest
+
+
+@contextmanager
+def _local_maintenance_user():
+    """SDK、CLI 是显式的本地维护入口：进程所有者没有登录态，按本地管理员运行。
+
+    远程入口（HTTP、WebSocket）必须自己装好认证后的用户，不经过这里；
+    共享的 ``TurnApplicationService`` 因此可以对缺少用户的调用直接拒绝。
+    """
+    from deeptutor.multi_user.context import (
+        get_current_user_or_none,
+        reset_current_user,
+        set_current_user,
+    )
+    from deeptutor.multi_user.paths import local_admin_user
+
+    token = set_current_user(local_admin_user()) if get_current_user_or_none() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            reset_current_user(token)
 
 
 def _in_app_workspace(method):
@@ -144,7 +167,7 @@ class DeepTutorApp:
         )
         if workspace_id is None:
             workspace_id = current_workspace_id()
-        with workspace_context(workspace_id):
+        with _local_maintenance_user(), workspace_context(workspace_id):
             result = await self.turns.start_turn(
                 {
                     **request.to_payload(),
@@ -205,7 +228,8 @@ class DeepTutorApp:
         overrides: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self.container.start()
-        return await self.turns.regenerate_last_turn(session_id, overrides=overrides)
+        with _local_maintenance_user():
+            return await self.turns.regenerate_last_turn(session_id, overrides=overrides)
 
     @_in_app_workspace
     async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:

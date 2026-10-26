@@ -169,37 +169,60 @@ def test_an_unknown_state_completes_nothing() -> None:
 @pytest.mark.parametrize("actor,deadline", [("", 9999999999), ("local-admin", 0)])
 def test_untrusted_or_expired_admin_oauth_does_not_deliver_a_code(monkeypatch, actor, deadline):
     async def run():
-        flow = oauth._PendingFlow(owner_id="local-admin", actor_id=actor, deadline=deadline,
-                                  server="notion", result=asyncio.get_running_loop().create_future())
+        flow = oauth._PendingFlow(
+            owner_id="local-admin",
+            actor_id=actor,
+            deadline=deadline,
+            server="notion",
+            result=asyncio.get_running_loop().create_future(),
+        )
         monkeypatch.setitem(oauth._PENDING, "old-state", flow)
         assert oauth.complete_authorization("old-state", "secret-code") is False
         assert not flow.result.done()
+
     asyncio.run(run())
 
 
 def test_student_start_refuses_before_forget_or_network(monkeypatch, roots):
     from deeptutor.multi_user.context import reset_current_user, set_current_user
     from deeptutor.multi_user.models import CurrentUser, UserScope
-    user = CurrentUser(id="student", username="student", role="user",
-                       scope=UserScope(kind="user", user_id="student", root=roots / "student"))
+
+    user = CurrentUser(
+        id="student",
+        username="student",
+        role="user",
+        scope=UserScope(kind="user", user_id="student", root=roots / "student"),
+    )
     token = set_current_user(user)
     monkeypatch.setattr(oauth, "forget", lambda *_: pytest.fail("secret store touched"))
     try:
         with pytest.raises(PermissionError):
-            asyncio.run(oauth.begin_authorization(server_url="https://invalid", server_name="notion",
-                                                 owner_id="student", redirect_uri="https://invalid/cb"))
+            asyncio.run(
+                oauth.begin_authorization(
+                    server_url="https://invalid",
+                    server_name="notion",
+                    owner_id="student",
+                    redirect_uri="https://invalid/cb",
+                )
+            )
     finally:
         reset_current_user(token)
 
 
 def test_callback_refuses_disabled_admin_before_delivering_code(monkeypatch):
-    monkeypatch.setattr("deeptutor.multi_user.identity.get_user_by_id",
-                        lambda _uid: ("admin", {"role": "admin", "disabled": True}))
+    monkeypatch.setattr(
+        "deeptutor.multi_user.identity.get_user_by_id",
+        lambda _uid: ("admin", {"role": "admin", "disabled": True}),
+    )
 
     async def run():
-        flow = oauth._PendingFlow(owner_id="disabled-admin", actor_id="disabled-admin",
-                                  deadline=time.monotonic() + 60, server="notion",
-                                  result=asyncio.get_running_loop().create_future())
+        flow = oauth._PendingFlow(
+            owner_id="disabled-admin",
+            actor_id="disabled-admin",
+            deadline=time.monotonic() + 60,
+            server="notion",
+            result=asyncio.get_running_loop().create_future(),
+        )
         monkeypatch.setitem(oauth._PENDING, "disabled-state", flow)
         assert not oauth.complete_authorization("disabled-state", "code")
         assert not flow.result.done()
@@ -210,7 +233,13 @@ def test_callback_refuses_disabled_admin_before_delivering_code(monkeypatch):
 def test_a_state_cannot_be_replayed(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _exercise() -> tuple[bool, bool]:
         loop = asyncio.get_running_loop()
-        flow = oauth._PendingFlow(owner_id="local-admin", actor_id="local-admin", deadline=time.monotonic() + 60, server="notion", result=loop.create_future())
+        flow = oauth._PendingFlow(
+            owner_id="local-admin",
+            actor_id="local-admin",
+            deadline=time.monotonic() + 60,
+            server="notion",
+            result=loop.create_future(),
+        )
         monkeypatch.setitem(oauth._PENDING, "state-1", flow)
         first = oauth.complete_authorization("state-1", "code-1")
         second = oauth.complete_authorization("state-1", "code-2")
@@ -224,7 +253,13 @@ def test_a_state_cannot_be_replayed(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_completing_a_flow_hands_the_code_to_its_own_waiter() -> None:
     async def _exercise() -> tuple[str, str | None]:
         loop = asyncio.get_running_loop()
-        flow = oauth._PendingFlow(owner_id="local-admin", actor_id="local-admin", deadline=time.monotonic() + 60, server="notion", result=loop.create_future())
+        flow = oauth._PendingFlow(
+            owner_id="local-admin",
+            actor_id="local-admin",
+            deadline=time.monotonic() + 60,
+            server="notion",
+            result=loop.create_future(),
+        )
         oauth._PENDING["state-xyz"] = flow
         try:
             assert oauth.complete_authorization("state-xyz", "the-code") is True

@@ -38,6 +38,7 @@ _USERS_WRITE_LOCK = threading.Lock()
 class MultipleAdminsError(ValueError):
     """Raised when persisted data violates the single-admin invariant."""
 
+
 AUTH_DIR = SYSTEM_ROOT / "auth"
 USERS_FILE = AUTH_DIR / "users.json"
 SECRET_FILE = AUTH_DIR / "auth_secret"
@@ -113,7 +114,9 @@ def _canonicalize_users(users: dict[str, Any]) -> tuple[dict[str, dict[str, Any]
     changed = False
     for index, (username, value) in enumerate(users.items()):
         default_role: Role = "admin" if index == 0 else "user"
-        raw_role = str(value.get("role") or default_role) if isinstance(value, dict) else default_role
+        raw_role = (
+            str(value.get("role") or default_role) if isinstance(value, dict) else default_role
+        )
         record = _canonical_record(str(username), value, default_role=default_role)
         if record is None:
             changed = True
@@ -249,9 +252,13 @@ def save_user(
         # to disk below, and the bootstrap admin must stay an in-memory overlay.
         users = load_users()
         env_username, _ = _env_bootstrap_admin()
-        if env_username and env_username != username and any(
-            normalize_role(str(item.get("role") or "user")) == "admin"
-            for item in users.values()
+        if (
+            env_username
+            and env_username != username
+            and any(
+                normalize_role(str(item.get("role") or "user")) == "admin"
+                for item in users.values()
+            )
         ):
             raise MultipleAdminsError(
                 "Configured bootstrap administrator conflicts with the stored administrator."

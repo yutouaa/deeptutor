@@ -16,11 +16,11 @@ import uuid
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from deeptutor.api.routers._llm_ws_gate import llm_ws_billing_scope
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
 from deeptutor.services.llm import stream as llm_stream
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.utils.error_utils import format_exception_message
-from deeptutor.api.routers._llm_ws_gate import llm_ws_billing_scope
 
 logger = logging.getLogger(__name__)
 _config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -410,9 +410,7 @@ async def websocket_quiz_judge(websocket: WebSocket):
             operation_id=uuid.uuid4().hex,
             source="quiz_judge_ws",
             selection=(
-                data.get("llm_selection")
-                if isinstance(data.get("llm_selection"), dict)
-                else None
+                data.get("llm_selection") if isinstance(data.get("llm_selection"), dict) else None
             ),
         )
         billing_scope_cm.__enter__()

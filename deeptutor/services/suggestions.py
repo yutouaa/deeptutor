@@ -601,7 +601,6 @@ def _is_fresh(cached: SuggestionSet | None, language: str, *, now: float) -> boo
     )
 
 
-
 async def _generate_and_cache(language: str, material: _Material, *, manual=False) -> SuggestionSet:
     from deeptutor.services.plans.access import billing_scope, capture_billing_identity
     from deeptutor.services.plans.store import digest, get_plan_store
@@ -609,13 +608,22 @@ async def _generate_and_cache(language: str, material: _Material, *, manual=Fals
     if not material:
         return await _generate_and_cache_impl(language, material)
     cached = _load()
-    payload = {"fingerprint": _fingerprint(material, language), "language": language,
-               "previous_generation": cached.generated_at if cached else None}
+    payload = {
+        "fingerprint": _fingerprint(material, language),
+        "language": language,
+        "previous_generation": cached.generated_at if cached else None,
+    }
     identity = capture_billing_identity("suggestions-" + digest(payload), "suggestions")
     # Account is part of the durable operation key, even when two learners have
     # the same material and language.
-    identity = type(identity)(identity.account_id, identity.operation_id + "-" + identity.account_id,
-        identity.execution_id, identity.source, identity.is_admin, identity.parent_operation_id)
+    identity = type(identity)(
+        identity.account_id,
+        identity.operation_id + "-" + identity.account_id,
+        identity.execution_id,
+        identity.source,
+        identity.is_admin,
+        identity.parent_operation_id,
+    )
     ledger = get_plan_store()
     claim = await asyncio.to_thread(ledger.begin_execution, identity, payload)
     if manual:
@@ -624,17 +632,25 @@ async def _generate_and_cache(language: str, material: _Material, *, manual=Fals
             await asyncio.to_thread(ledger.finish_execution, identity, "failed")
         return await _generate_and_cache_impl(language, material)
     if not claim["created"]:
-        saved = ledger.operation(identity.operation_id, identity.account_id, is_admin=identity.is_admin)
+        saved = await asyncio.to_thread(
+            ledger.operation, identity.operation_id, identity.account_id, is_admin=identity.is_admin
+        )
         data = saved.get("result")
         if data:
-            return SuggestionSet(tuple(Suggestion(**item) for item in data["suggestions"]),
-                data["language"], data["generated_at"], data["fingerprint"], data["status"])
+            return SuggestionSet(
+                tuple(Suggestion(**item) for item in data["suggestions"]),
+                data["language"],
+                data["generated_at"],
+                data["fingerprint"],
+                data["status"],
+            )
         return SuggestionSet((), language, time.time(), payload["fingerprint"], status="error")
     with billing_scope(identity):
         value = await _generate_and_cache_impl(language, material)
         await asyncio.to_thread(ledger.update_execution, identity, result=value.to_dict())
-        await asyncio.to_thread(ledger.finish_execution, identity,
-                               "settled" if value.status == "ready" else "failed")
+        await asyncio.to_thread(
+            ledger.finish_execution, identity, "settled" if value.status == "ready" else "failed"
+        )
         return value
 
 
@@ -661,30 +677,50 @@ async def _generate_and_cache_impl(language: str, material: _Material) -> Sugges
 
 async def refresh_suggestions(operation_id: str | None = None) -> SuggestionSet:
     from deeptutor.multi_user.context import get_current_user_or_none
-    from deeptutor.services.workspace.context import current_workspace_id
-    from deeptutor.services.plans.access import PlanAccessError, billing_scope, capture_billing_identity
+    from deeptutor.services.plans.access import (
+        PlanAccessError,
+        billing_scope,
+        capture_billing_identity,
+    )
     from deeptutor.services.plans.store import get_plan_store
+    from deeptutor.services.workspace.context import current_workspace_id
 
     user = get_current_user_or_none()
     if not operation_id and (user is None or not user.is_admin):
         raise PlanAccessError("operation_id_required", "A stable operation_id is required")
     identity = capture_billing_identity(operation_id or uuid4().hex, "suggestions_refresh")
     ledger = get_plan_store()
-    claim = await asyncio.to_thread(ledger.begin_execution, identity,
-                                   {"action": "suggestions_refresh", "workspace_id": current_workspace_id()})
+    claim = await asyncio.to_thread(
+        ledger.begin_execution,
+        identity,
+        {"action": "suggestions_refresh", "workspace_id": current_workspace_id()},
+    )
     if not claim["created"]:
-        data = ledger.operation(identity.operation_id, identity.account_id, is_admin=identity.is_admin).get("result")
+        saved = await asyncio.to_thread(
+            ledger.operation, identity.operation_id, identity.account_id, is_admin=identity.is_admin
+        )
+        data = saved.get("result")
         if not data:
-            raise PlanAccessError("operation_unknown", "Recover the original suggestions operation; do not resend it")
-        return SuggestionSet(tuple(Suggestion(**item) for item in data["suggestions"]),
-                             data["language"], data["generated_at"], data["fingerprint"], data["status"])
+            raise PlanAccessError(
+                "operation_unknown", "Recover the original suggestions operation; do not resend it"
+            )
+        return SuggestionSet(
+            tuple(Suggestion(**item) for item in data["suggestions"]),
+            data["language"],
+            data["generated_at"],
+            data["fingerprint"],
+            data["status"],
+        )
 
     async def run():
         with billing_scope(identity):
             value = await _refresh_suggestions_impl()
             await asyncio.to_thread(ledger.update_execution, identity, result=value.to_dict())
-            await asyncio.to_thread(ledger.finish_execution, identity,
-                                   "failed" if value.status == "error" else "settled")
+            await asyncio.to_thread(
+                ledger.finish_execution,
+                identity,
+                "failed" if value.status == "error" else "settled",
+            )
             return value
 
     # Keep the receipt writer alive after an HTTP disconnect, along with the bounded work.

@@ -15,12 +15,11 @@ import json
 from typing import Any
 
 import pytest
-from deeptutor.multi_user.context import reset_current_user, set_current_user
-from deeptutor.multi_user.paths import local_admin_user
-
 from typer.testing import CliRunner
 
 from deeptutor.app import TurnRequest
+from deeptutor.multi_user.context import reset_current_user, set_current_user
+from deeptutor.multi_user.paths import local_admin_user
 from deeptutor_cli import common as cli_common
 from deeptutor_cli.common import _resolve_answer
 from deeptutor_cli.main import app

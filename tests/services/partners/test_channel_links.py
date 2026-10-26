@@ -155,9 +155,13 @@ async def test_a_linked_sender_gets_their_own_private_history(
     from deeptutor.multi_user import model_access
 
     selection = {"profile_id": "test", "model_id": "included"}
-    monkeypatch.setattr(model_access, "redacted_model_access", lambda _uid: {
-        "llm": [{**selection, "available": True}],
-    })
+    monkeypatch.setattr(
+        model_access,
+        "redacted_model_access",
+        lambda _uid: {
+            "llm": [{**selection, "available": True}],
+        },
+    )
     runner = PartnerRunner("ada", PartnerConfig(name="Ada", llm_selection=selection), MessageBus())
     code = links.issue_link_code("ada", alice.id).code
     links.redeem_link_code("ada", code, channel="qq", sender_id="90210")

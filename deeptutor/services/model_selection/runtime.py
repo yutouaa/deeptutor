@@ -42,9 +42,11 @@ def activate_llm_selection(selection: Any) -> tuple[LLMConfig, Token[LLMConfig |
     """Resolve and install a scoped LLM config for the current async context."""
     config = resolve_llm_config_for_selection(selection)
     from deeptutor.services.plans.access import current_billing_identity
+
     identity = current_billing_identity()
     if identity is not None and not identity.is_admin:
         from deeptutor.services.plans.store import get_plan_store
+
         get_plan_store().model_rate(identity.account_id, config.profile_id, config.model_id)
     token = llm_config_module.set_scoped_llm_config(config)
     return config, token

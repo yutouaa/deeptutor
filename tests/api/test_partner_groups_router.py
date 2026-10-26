@@ -29,24 +29,43 @@ def test_student_charged_action_requires_stable_id_without_using_client_payer(cl
     monkeypatch.setattr(manager_module, "can_use_partner", lambda _pid: True)
     actor = CurrentUser("u_student", "student", "user", scope_for_user("u_student", is_admin=False))
     with user_context(actor):
-        group_id = client.post("/api/partner-groups", json={
-            "name": "Student panel", "member_ids": ["ada", "bob"],
-        }).json()["group_id"]
-        response = client.post(f"/api/partner-groups/{group_id}/messages", json={
-            "content": "question", "session_key": "student", "account_id": "local-admin",
-            "is_admin": True, "metadata": {"payer": "local-admin"},
-        })
+        group_id = client.post(
+            "/api/partner-groups",
+            json={
+                "name": "Student panel",
+                "member_ids": ["ada", "bob"],
+            },
+        ).json()["group_id"]
+        response = client.post(
+            f"/api/partner-groups/{group_id}/messages",
+            json={
+                "content": "question",
+                "session_key": "student",
+                "account_id": "local-admin",
+                "is_admin": True,
+                "metadata": {"payer": "local-admin"},
+            },
+        )
         assert response.status_code == 403
         assert response.json()["detail"]["code"] == "operation_id_required"
-        assert client.get(f"/api/partner-groups/{group_id}/history", params={"session_key": "student"}).json() == []
+        assert (
+            client.get(
+                f"/api/partner-groups/{group_id}/history", params={"session_key": "student"}
+            ).json()
+            == []
+        )
 
 
-def test_rest_websocket_message_and_summary_replay_same_receipt_after_live_cache_clear(client, monkeypatch):
+def test_rest_websocket_message_and_summary_replay_same_receipt_after_live_cache_clear(
+    client, monkeypatch
+):
     from deeptutor.services.plans.access import current_billing_identity
     from deeptutor.services.plans.store import get_plan_store
 
     partners = client.app.state.partners
-    monkeypatch.setattr(partners, "get_partner", lambda pid: SimpleNamespace(running=True, partner_id=pid))
+    monkeypatch.setattr(
+        partners, "get_partner", lambda pid: SimpleNamespace(running=True, partner_id=pid)
+    )
     calls = []
 
     async def send_group_message(partner_id, content, **kwargs):
@@ -55,12 +74,21 @@ def test_rest_websocket_message_and_summary_replay_same_receipt_after_live_cache
         return f"{partner_id} answer"
 
     monkeypatch.setattr(partners, "send_group_message", send_group_message)
-    group_id = client.post("/api/partner-groups", json={
-        "name": "Replay panel", "member_ids": ["ada", "bob"],
-    }).json()["group_id"]
+    group_id = client.post(
+        "/api/partner-groups",
+        json={
+            "name": "Replay panel",
+            "member_ids": ["ada", "bob"],
+        },
+    ).json()["group_id"]
     url = f"/api/partner-groups/{group_id}/messages"
-    body = {"content": "question", "session_key": "replay", "operation_id": "group-message-replay",
-            "account_id": "forged", "is_admin": False}
+    body = {
+        "content": "question",
+        "session_key": "replay",
+        "operation_id": "group-message-replay",
+        "account_id": "forged",
+        "is_admin": False,
+    }
     first = client.post(url, json=body)
     assert first.status_code == 200
     manager = client.app.state.partner_groups
@@ -79,9 +107,16 @@ def test_rest_websocket_message_and_summary_replay_same_receipt_after_live_cache
                 assert frame["result"] == first.json()
                 break
     assert len(calls) == 2
-    assert get_plan_store().get_execution("group-message-replay", "local-admin")["account_id"] == "local-admin"
+    assert (
+        get_plan_store().get_execution("group-message-replay", "local-admin")["account_id"]
+        == "local-admin"
+    )
     summary_url = f"/api/partner-groups/{group_id}/rounds/{first.json()['turn_id']}/summary"
-    summary_body = {"session_key": "replay", "partner_id": "ada", "operation_id": "group-summary-replay"}
+    summary_body = {
+        "session_key": "replay",
+        "partner_id": "ada",
+        "operation_id": "group-summary-replay",
+    }
     summary = client.post(summary_url, json=summary_body)
     assert summary.status_code == 200
     manager._completed_turns.clear()
@@ -91,7 +126,9 @@ def test_rest_websocket_message_and_summary_replay_same_receipt_after_live_cache
 
 def test_retry_and_approve_replay_before_target_status_revalidation(client, monkeypatch):
     partners = client.app.state.partners
-    monkeypatch.setattr(partners, "get_partner", lambda pid: SimpleNamespace(running=True, partner_id=pid))
+    monkeypatch.setattr(
+        partners, "get_partner", lambda pid: SimpleNamespace(running=True, partner_id=pid)
+    )
     calls = []
 
     async def send_group_message(partner_id, content, **kwargs):
@@ -101,12 +138,21 @@ def test_retry_and_approve_replay_before_target_status_revalidation(client, monk
         return f"{partner_id} answer"
 
     monkeypatch.setattr(partners, "send_group_message", send_group_message)
-    group_id = client.post("/api/partner-groups", json={
-        "name": "Actions panel", "member_ids": ["ada", "bob"],
-    }).json()["group_id"]
-    turn = client.post(f"/api/partner-groups/{group_id}/messages", json={
-        "content": "question", "session_key": "actions", "operation_id": "group-actions-start",
-    }).json()
+    group_id = client.post(
+        "/api/partner-groups",
+        json={
+            "name": "Actions panel",
+            "member_ids": ["ada", "bob"],
+        },
+    ).json()["group_id"]
+    turn = client.post(
+        f"/api/partner-groups/{group_id}/messages",
+        json={
+            "content": "question",
+            "session_key": "actions",
+            "operation_id": "group-actions-start",
+        },
+    ).json()
     retry_url = f"/api/partner-groups/{group_id}/turns/{turn['turn_id']}/partners/ada/retry"
     retry_body = {"session_key": "actions", "operation_id": "group-retry-stable"}
     retry = client.post(retry_url, json=retry_body)
@@ -115,11 +161,18 @@ def test_retry_and_approve_replay_before_target_status_revalidation(client, monk
     manager._completed_turns.clear()
     assert client.post(retry_url, json=retry_body).json() == retry.json()
     assert len(calls) == 3
-    invocation = client.post(f"/api/partner-groups/{group_id}/invocations", json={
-        "session_key": "actions", "requester_partner_id": "ada", "target_partner_id": "bob",
-        "question": "Follow up?",
-    }).json()
-    approve_url = f"/api/partner-groups/{group_id}/invocations/{invocation['invocation_id']}/approve"
+    invocation = client.post(
+        f"/api/partner-groups/{group_id}/invocations",
+        json={
+            "session_key": "actions",
+            "requester_partner_id": "ada",
+            "target_partner_id": "bob",
+            "question": "Follow up?",
+        },
+    ).json()
+    approve_url = (
+        f"/api/partner-groups/{group_id}/invocations/{invocation['invocation_id']}/approve"
+    )
     approve_body = {"session_key": "actions", "operation_id": "group-approve-stable"}
     approve = client.post(approve_url, json=approve_body)
     assert approve.status_code == 200

@@ -101,6 +101,7 @@ async def run_update(
     settings = load_memory_settings()
     token = None
     from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+
     selection = apply_allowed_llm_selection(llm_selection)
     if selection:
         _config, token = activate_llm_selection(selection)

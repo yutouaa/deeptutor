@@ -16,8 +16,8 @@ from deeptutor.services.config import (
     load_system_settings,
 )
 from deeptutor.services.config.origins import normalize_origins
-from deeptutor.services.path_service import get_path_service
 from deeptutor.services.i18n import localize_message
+from deeptutor.services.path_service import get_path_service
 
 ensure_runtime_settings_files()
 export_runtime_settings_to_env(overwrite=True)

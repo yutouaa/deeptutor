@@ -16,8 +16,20 @@ from .points import POINT_SCALE, USAGE_CATEGORIES, parse_points
 
 CATEGORIES = tuple(sorted(USAGE_CATEGORIES))
 _RFC3339 = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})"
-_SECRET_KEYS = {"key", "apikey", "authorization", "password", "secret", "token", "accesstoken",
-                "refreshtoken", "credentials", "headers", "extraheaders", "cookie"}
+_SECRET_KEYS = {
+    "key",
+    "apikey",
+    "authorization",
+    "password",
+    "secret",
+    "token",
+    "accesstoken",
+    "refreshtoken",
+    "credentials",
+    "headers",
+    "extraheaders",
+    "cookie",
+}
 
 
 def parse_decimal_6(value: str) -> int:
@@ -51,9 +63,16 @@ def _url(value: Any) -> None:
     if not isinstance(value, str):
         raise ValueError("来源须为无凭据HTTP(S) URL")
     parsed = urlsplit(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
         raise ValueError("来源须为无凭据HTTP(S) URL")
-    if any(re.sub(r"[^a-z]", "", key.lower()) in _SECRET_KEYS for key, _ in parse_qsl(parsed.query)):
+    if any(
+        re.sub(r"[^a-z]", "", key.lower()) in _SECRET_KEYS for key, _ in parse_qsl(parsed.query)
+    ):
         raise ValueError("URL不得包含凭据")
 
 
@@ -75,7 +94,10 @@ def _secrets(value: Any) -> None:
             parsed = urlsplit(value)
             if parsed.username or parsed.password:
                 raise ValueError("价目不得包含带凭据URL")
-            if any(re.sub(r"[^a-z]", "", key.lower()) in _SECRET_KEYS for key, _ in parse_qsl(parsed.query)):
+            if any(
+                re.sub(r"[^a-z]", "", key.lower()) in _SECRET_KEYS
+                for key, _ in parse_qsl(parsed.query)
+            ):
                 raise ValueError("价目URL不得包含凭据")
     elif isinstance(value, float) and not math.isfinite(value):
         raise ValueError("JSON不得含非有限值")
@@ -100,8 +122,11 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
         if len(document.encode("utf-8")) > 1_048_576:
             raise ValueError("JSON不得超过1MiB")
         try:
-            data = json.loads(document, object_pairs_hook=_pairs,
-                              parse_constant=lambda _: (_ for _ in ()).throw(ValueError("非法JSON数值")))
+            data = json.loads(
+                document,
+                object_pairs_hook=_pairs,
+                parse_constant=lambda _: (_ for _ in ()).throw(ValueError("非法JSON数值")),
+            )
         except (json.JSONDecodeError, RecursionError) as exc:
             raise ValueError("无效JSON") from exc
     elif isinstance(document, dict):
@@ -114,12 +139,20 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
         data = deepcopy(document)
     else:
         raise ValueError("document须为JSON对象或文本")
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema_version")) is not int
+        or data["schema_version"] != 1
+    ):
         raise ValueError("仅支持schema_version=1")
     if data.get("currency") != "CNY" or data.get("unit") != "1M_tokens":
         raise ValueError("仅支持原生CNY/1M_tokens")
     entries = data.get("entries")
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 1000 or any(not isinstance(e, dict) for e in entries):
+    if (
+        not isinstance(entries, list)
+        or not 1 <= len(entries) <= 1000
+        or any(not isinstance(e, dict) for e in entries)
+    ):
         raise ValueError("entries须为1至1000行对象")
     try:
         _secrets(data)
@@ -155,7 +188,10 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
                     row["price_cny"] = _price(row["price_cny"])
             elif status in ("included", "not_applicable"):
                 allowed.add("contract_evidence")
-                if not isinstance(row.get("contract_evidence"), str) or not row["contract_evidence"].strip():
+                if (
+                    not isinstance(row.get("contract_evidence"), str)
+                    or not row["contract_evidence"].strip()
+                ):
                     block(sub, "非独立收费状态缺合同依据")
                 if status == "included":
                     allowed.add("included_in")
@@ -175,18 +211,42 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
                 target = value[target].get("included_in")
                 if not isinstance(target, str):
                     break
-            if seen and (not isinstance(value.get(target), dict) or value[target].get("status") != "priced"):
+            if seen and (
+                not isinstance(value.get(target), dict) or value[target].get("status") != "priced"
+            ):
                 block(f"{path}.{category}", "包含关系须最终归入priced类别")
 
     fields(data, {"schema_version", "currency", "unit", "entries"}, "document")
     identities = set()
     for index, entry in enumerate(entries):
         path = f"entries[{index}]"
-        fields(entry, {"provider_name", "profile_id", "model_id", "supplier_model", "source_url",
-                       "checked_at", "effective_from", "effective_until", "billing_time_basis",
-                       "billing_time_basis_source", "pricing"}, path)
-        for field in ("provider_name", "profile_id", "model_id", "supplier_model", "source_url",
-                      "checked_at", "effective_from", "billing_time_basis_source"):
+        fields(
+            entry,
+            {
+                "provider_name",
+                "profile_id",
+                "model_id",
+                "supplier_model",
+                "source_url",
+                "checked_at",
+                "effective_from",
+                "effective_until",
+                "billing_time_basis",
+                "billing_time_basis_source",
+                "pricing",
+            },
+            path,
+        )
+        for field in (
+            "provider_name",
+            "profile_id",
+            "model_id",
+            "supplier_model",
+            "source_url",
+            "checked_at",
+            "effective_from",
+            "billing_time_basis_source",
+        ):
             if not isinstance(entry.get(field), str) or not entry[field].strip():
                 block(f"{path}.{field}", "缺少必填身份或来源")
         identity = (entry.get("profile_id"), entry.get("model_id"))
@@ -206,11 +266,18 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
                 except ValueError:
                     block(f"{path}.{field}", "时间须为带时区RFC3339")
         try:
-            if entry.get("effective_until") and _time(entry["effective_until"]) <= _time(entry.get("effective_from")):
+            if entry.get("effective_until") and _time(entry["effective_until"]) <= _time(
+                entry.get("effective_from")
+            ):
                 block(path, "effective_until须晚于effective_from")
         except ValueError:
             pass
-        if entry.get("billing_time_basis") not in ("request_start", "request_end", "provider_billed", "unknown"):
+        if entry.get("billing_time_basis") not in (
+            "request_start",
+            "request_end",
+            "provider_billed",
+            "unknown",
+        ):
             block(f"{path}.billing_time_basis", "不支持的计费时点依据")
         pricing = entry.get("pricing")
         if not isinstance(pricing, dict):
@@ -244,8 +311,12 @@ def normalize_document(document: str | dict) -> tuple[dict, list[dict]]:
                     block(sub, "时段须为合法HH:mm半开区间，结束可为24:00")
                 categories(band.get("categories"), f"{sub}.categories")
             intervals.sort()
-            if (not intervals or intervals[0][0] != 0 or intervals[-1][1] != 1440
-                    or any(a[1] != b[0] for a, b in zip(intervals, intervals[1:]))):
+            if (
+                not intervals
+                or intervals[0][0] != 0
+                or intervals[-1][1] != 1440
+                or any(a[1] != b[0] for a, b in zip(intervals, intervals[1:]))
+            ):
                 block(f"{path}.pricing.bands", "时段须无重叠且完整覆盖全天")
             if len(intervals) == len(bands):
                 bands.sort(key=lambda row: row["start"])
@@ -263,27 +334,49 @@ def _minute(value: Any, *, end: bool = False) -> int:
     return hour * 60 + minute
 
 
-def binding_proof(config: Any, *, connection_ref: str = "", wire_api: str | None = None,
-                  meter_id: str | None = None) -> dict:
+def binding_proof(
+    config: Any,
+    *,
+    connection_ref: str = "",
+    wire_api: str | None = None,
+    meter_id: str | None = None,
+) -> dict:
     """只冻结计价身份；凭据/header不进入内容或指纹。"""
     endpoint = getattr(config, "effective_url", None) or getattr(config, "base_url", None) or ""
     parsed = urlsplit(endpoint)
-    if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username
-            or parsed.password or parsed.query or parsed.fragment):
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError("无法证明无凭据实际端点")
     endpoint = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}{parsed.path.rstrip('/')}"
     provider = getattr(config, "provider_name", None) or getattr(config, "binding", "")
     configured = getattr(config, "wire_api", None) or "auto"
-    allowed = (["chat", "responses"] if provider in {"openai", "azure_openai"}
-               else ["anthropic"] if getattr(config, "api_format", None) == "anthropic" or provider == "anthropic"
-               else ["chat" if configured in {"auto", "chat_completions"} else configured])
-    proof = {"profile_id": getattr(config, "profile_id", ""), "model_id": getattr(config, "model_id", ""),
-             "provider_name": provider, "supplier_model": getattr(config, "model", ""),
-             "connection_ref": connection_ref, "binding": getattr(config, "binding", ""),
-             "allowed_wire_apis": sorted(allowed),
-             "api_version": getattr(config, "api_version", None),
-             "endpoint_fingerprint": hashlib.sha256(endpoint.encode()).hexdigest()}
-    if not all(proof[field] for field in ("profile_id", "model_id", "provider_name", "supplier_model")):
+    allowed = (
+        ["chat", "responses"]
+        if provider in {"openai", "azure_openai"}
+        else ["anthropic"]
+        if getattr(config, "api_format", None) == "anthropic" or provider == "anthropic"
+        else ["chat" if configured in {"auto", "chat_completions"} else configured]
+    )
+    proof = {
+        "profile_id": getattr(config, "profile_id", ""),
+        "model_id": getattr(config, "model_id", ""),
+        "provider_name": provider,
+        "supplier_model": getattr(config, "model", ""),
+        "connection_ref": connection_ref,
+        "binding": getattr(config, "binding", ""),
+        "allowed_wire_apis": sorted(allowed),
+        "api_version": getattr(config, "api_version", None),
+        "endpoint_fingerprint": hashlib.sha256(endpoint.encode()).hexdigest(),
+    }
+    if not all(
+        proof[field] for field in ("profile_id", "model_id", "provider_name", "supplier_model")
+    ):
         raise ValueError("缺少真实目录绑定")
     if wire_api is not None:
         wire_api = "chat" if wire_api == "chat_completions" else wire_api
@@ -301,20 +394,39 @@ def binding_for_model(profile_id: str, model_id: str) -> dict:
 
     config = _catalog_binding(profile_id, model_id)
     catalog = admin_catalog()
-    profile = next((p for p in catalog.get("services", {}).get("llm", {}).get("profiles", [])
-                    if p.get("id") == profile_id), None)
+    profile = next(
+        (
+            p
+            for p in catalog.get("services", {}).get("llm", {}).get("profiles", [])
+            if p.get("id") == profile_id
+        ),
+        None,
+    )
     model = next((m for m in (profile or {}).get("models", []) if m.get("id") == model_id), None)
     if profile is None or model is None:
         raise ValueError("当前目录绑定不可用")
-    reference = model.get("provider_ref") or profile.get("provider_ref") or (
-        {"connection_id": profile["connection_id"]} if profile.get("connection_id")
-        else {"service": "llm", "profile_id": profile_id})
-    reference = {key: reference[key] for key in ("connection_id", "service", "profile_id") if key in reference}
-    return binding_proof(config, connection_ref=json.dumps(reference, sort_keys=True, separators=(",", ":")))
+    reference = (
+        model.get("provider_ref")
+        or profile.get("provider_ref")
+        or (
+            {"connection_id": profile["connection_id"]}
+            if profile.get("connection_id")
+            else {"service": "llm", "profile_id": profile_id}
+        )
+    )
+    reference = {
+        key: reference[key]
+        for key in ("connection_id", "service", "profile_id")
+        if key in reference
+    }
+    return binding_proof(
+        config, connection_ref=json.dumps(reference, sort_keys=True, separators=(",", ":"))
+    )
 
 
-def assert_binding(proof: dict, config: Any, *, wire_api: str | None = None,
-                   body_model: str | None = None) -> None:
+def assert_binding(
+    proof: dict, config: Any, *, wire_api: str | None = None, body_model: str | None = None
+) -> None:
     if not isinstance(proof, dict):
         raise ValueError("缺少冻结价格绑定")
     current = binding_for_model(proof.get("profile_id", ""), proof.get("model_id", ""))
@@ -325,8 +437,9 @@ def assert_binding(proof: dict, config: Any, *, wire_api: str | None = None,
     if actual != current or body_model is not None and body_model != current["supplier_model"]:
         raise ValueError("实际请求与冻结价格绑定不符")
     wire_api = "chat" if wire_api == "chat_completions" else wire_api
-    if wire_api is not None and (wire_api not in current["allowed_wire_apis"]
-                                or proof.get("wire_api", wire_api) != wire_api):
+    if wire_api is not None and (
+        wire_api not in current["allowed_wire_apis"] or proof.get("wire_api", wire_api) != wire_api
+    ):
         raise ValueError("实际wire与冻结计量语义不符")
 
 
@@ -334,8 +447,10 @@ def bind_document(normalized: dict) -> tuple[dict, list[dict]]:
     proofs, blockers = {}, []
     for index, entry in enumerate(normalized["entries"]):
         try:
-            if any(not isinstance(entry.get(key), str) or not entry[key].strip()
-                   for key in ("profile_id", "model_id", "provider_name", "supplier_model")):
+            if any(
+                not isinstance(entry.get(key), str) or not entry[key].strip()
+                for key in ("profile_id", "model_id", "provider_name", "supplier_model")
+            ):
                 raise ValueError("缺少完整绑定身份")
             proof = binding_for_model(entry.get("profile_id", ""), entry.get("model_id", ""))
             if any(entry.get(key) != proof[key] for key in ("provider_name", "supplier_model")):
@@ -347,14 +462,27 @@ def bind_document(normalized: dict) -> tuple[dict, list[dict]]:
 
 
 def _ready_entry(entry: dict) -> list[dict]:
-    document = {"schema_version": 1, "currency": "CNY", "unit": "1M_tokens",
-                "entries": [{key: value for key, value in entry.items()
-                             if key not in {"price_version", "cost_price_version", "binding_proof"}}]}
+    document = {
+        "schema_version": 1,
+        "currency": "CNY",
+        "unit": "1M_tokens",
+        "entries": [
+            {
+                key: value
+                for key, value in entry.items()
+                if key not in {"price_version", "cost_price_version", "binding_proof"}
+            }
+        ],
+    }
     _, blockers = normalize_document(document)
     if blockers:
         raise ValueError("价格行含未知或不可表达条件")
     pricing = entry["pricing"]
-    return [pricing["categories"]] if pricing["kind"] == "flat" else [row["categories"] for row in pricing["bands"]]
+    return (
+        [pricing["categories"]]
+        if pricing["kind"] == "flat"
+        else [row["categories"] for row in pricing["bands"]]
+    )
 
 
 def derive_model(entry: dict, points_per_cny: str) -> dict:
@@ -363,35 +491,65 @@ def derive_model(entry: dict, points_per_cny: str) -> dict:
     rates, maximum = {}, {}
     for category in CATEGORIES:
         rows = [group[category] for group in groups]
-        if len({json.dumps({k: v for k, v in row.items() if k != "price_cny"}, sort_keys=True)
-                for row in rows}) != 1:
+        if (
+            len(
+                {
+                    json.dumps({k: v for k, v in row.items() if k != "price_cny"}, sort_keys=True)
+                    for row in rows
+                }
+            )
+            != 1
+        ):
             raise ValueError("跨时段类别合同不一致")
-        maximum[category] = max(parse_decimal_6(row["price_cny"]) if row["status"] == "priced" else 0
-                                for row in rows)
+        maximum[category] = max(
+            parse_decimal_6(row["price_cny"]) if row["status"] == "priced" else 0 for row in rows
+        )
         rates[category] = maximum[category] * multiplier
     if not any(rates.values()):
         raise ValueError("全零价格不能生成当前收费模型")
-    return {"rates": rates, "basis": {"maximum_micro_cny_per_million": maximum,
-            "points_per_cny": str(multiplier), "categories": deepcopy(groups[0]),
-            "pricing": deepcopy(entry["pricing"])}}
+    return {
+        "rates": rates,
+        "basis": {
+            "maximum_micro_cny_per_million": maximum,
+            "points_per_cny": str(multiplier),
+            "categories": deepcopy(groups[0]),
+            "pricing": deepcopy(entry["pricing"]),
+        },
+    }
 
 
-def cash_quote(entry: dict, *, started_at: Any, ended_at: Any = None,
-               provider_billed_at: Any = None, usage: dict | None = None) -> dict:
+def cash_quote(
+    entry: dict,
+    *,
+    started_at: Any,
+    ended_at: Any = None,
+    provider_billed_at: Any = None,
+    usage: dict | None = None,
+) -> dict:
     """返回逐调用冻结估算；未知保持null，不默认N、不把点数当现金。"""
-    quote = {"currency": "CNY", "cost_cny": None, "estimated": True, "price_cny": None,
-             "categories": None, "reason": None}
+    quote = {
+        "currency": "CNY",
+        "cost_cny": None,
+        "estimated": True,
+        "price_cny": None,
+        "categories": None,
+        "reason": None,
+    }
     try:
         _ready_entry(entry)
         start = _time(started_at)
         if ended_at is not None and _time(ended_at) < start:
             raise ValueError("结束时点早于开始")
         basis = entry["billing_time_basis"]
-        chosen = {"request_start": started_at, "request_end": ended_at,
-                  "provider_billed": provider_billed_at}.get(basis)
+        chosen = {
+            "request_start": started_at,
+            "request_end": ended_at,
+            "provider_billed": provider_billed_at,
+        }.get(basis)
         stamp = _time(chosen)
-        if stamp < _time(entry["effective_from"]) or (entry.get("effective_until")
-                and stamp >= _time(entry["effective_until"])):
+        if stamp < _time(entry["effective_from"]) or (
+            entry.get("effective_until") and stamp >= _time(entry["effective_until"])
+        ):
             raise ValueError("调用时点不在价格有效范围")
         pricing = entry["pricing"]
         categories = pricing.get("categories")
@@ -399,25 +557,46 @@ def cash_quote(entry: dict, *, started_at: Any, ended_at: Any = None,
         if pricing["kind"] == "daily_bands":
             local = stamp.astimezone(ZoneInfo(pricing["timezone"]))
             minute = local.hour * 60 + local.minute
-            band = next(row for row in pricing["bands"] if _minute(row["start"]) <= minute < _minute(row["end"], end=True))
+            band = next(
+                row
+                for row in pricing["bands"]
+                if _minute(row["start"]) <= minute < _minute(row["end"], end=True)
+            )
             categories = band["categories"]
-        rates = {key: row["price_cny"] if row["status"] == "priced" else "0.000000"
-                 for key, row in categories.items()}
+        rates = {
+            key: row["price_cny"] if row["status"] == "priced" else "0.000000"
+            for key, row in categories.items()
+        }
         version = entry.get("cost_price_version") or entry.get("price_version")
         if not isinstance(version, str) or not version:
             raise ValueError("缺少已保存价格版本")
-        quote.update({"price_cny": {"currency": "CNY", "provider": entry["provider_name"],
-                      "model": entry["supplier_model"], "version": version, "rates_per_million": rates},
-                      "categories": deepcopy(categories), "billing_at": stamp.isoformat(),
-                      "billing_time_basis": basis, "band": deepcopy(band)})
+        quote.update(
+            {
+                "price_cny": {
+                    "currency": "CNY",
+                    "provider": entry["provider_name"],
+                    "model": entry["supplier_model"],
+                    "version": version,
+                    "rates_per_million": rates,
+                },
+                "categories": deepcopy(categories),
+                "billing_at": stamp.isoformat(),
+                "billing_time_basis": basis,
+                "band": deepcopy(band),
+            }
+        )
         if usage is not None:
-            if set(usage) != set(CATEGORIES) or any(type(n) is not int or n < 0 for n in usage.values()):
+            if set(usage) != set(CATEGORIES) or any(
+                type(n) is not int or n < 0 for n in usage.values()
+            ):
                 raise ValueError("现金估算需要五类互斥整数用量")
             if any(usage[key] and categories[key]["status"] != "priced" for key in CATEGORIES):
                 raise ValueError("非独立收费类别必须在互斥用量中为0")
             numerator = sum(usage[key] * parse_decimal_6(rates[key]) for key in CATEGORIES)
             whole, fraction = divmod(numerator, POINT_SCALE * POINT_SCALE)
-            quote["cost_cny"] = (f"{whole}.{fraction:012d}".rstrip("0").rstrip("."))
+            quote["cost_cny"] = f"{whole}.{fraction:012d}".rstrip("0").rstrip(".")
     except (ValueError, KeyError, TypeError, StopIteration):
-        quote.update({"cost_cny": None, "price_cny": None, "reason": "价格/计费时点/互斥用量依据未知"})
+        quote.update(
+            {"cost_cny": None, "price_cny": None, "reason": "价格/计费时点/互斥用量依据未知"}
+        )
     return quote
