@@ -81,12 +81,15 @@ async def websocket_mimic_generate(websocket: WebSocket):
     """
     from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
     from deeptutor.multi_user.context import reset_current_user
+    from deeptutor.services.plans.access import PlanAccessError
 
     user_token = await ws_require_auth(websocket)
     if user_token is ws_auth_failed:
         return
 
     await websocket.accept()
+    billing_scope_cm = None
+    billing_scope_entered = False
 
     pusher_task = None
     original_stdout = sys.stdout
@@ -94,6 +97,27 @@ async def websocket_mimic_generate(websocket: WebSocket):
     try:
         # 1. Wait for config
         data = await websocket.receive_json()
+        try:
+            billing_scope_cm = _llm_ws_scope(
+                operation_id=uuid.uuid4().hex,
+                source="question_mimic_ws",
+                selection=(
+                    data.get("llm_selection")
+                    if isinstance(data.get("llm_selection"), dict)
+                    else None
+                ),
+            )
+            billing_scope_cm.__enter__()
+            billing_scope_entered = True
+        except PlanAccessError as exc:
+            await websocket.send_json(
+                {
+                    "type": "error",
+                    "code": exc.code,
+                    "content": exc.detail.get("message", str(exc)),
+                }
+            )
+            return
         mode = data.get("mode", "parsed")  # "upload" or "parsed"
         kb_name = data.get("kb_name", "ai_textbook")
         max_questions = data.get("max_questions")
@@ -332,6 +356,11 @@ async def websocket_mimic_generate(websocket: WebSocket):
         except Exception:
             logger.warning("Failed to send error event to client", exc_info=True)
     finally:
+        if billing_scope_entered and billing_scope_cm is not None:
+            try:
+                billing_scope_cm.__exit__(None, None, None)
+            except Exception:
+                logger.exception("Failed to close mimic billing scope")
         # Ensure stdout is always restored
         sys.stdout = original_stdout
 

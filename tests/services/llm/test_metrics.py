@@ -188,6 +188,50 @@ def test_plan_usage_rejects_noncanonical_nested_cache_alias_even_when_matching()
         metrics.normalize_plan_usage(raw, "chat")
 
 
+@pytest.mark.parametrize(
+    ("kind", "usage"),
+    [
+        (
+            "chat",
+            {
+                **_plan_stream_usage(),
+                "prompt_tokens_details": {"cached_tokens": 1, "reasoning_tokens": 0},
+            },
+        ),
+        (
+            "chat",
+            {
+                **_plan_stream_usage(),
+                "completion_tokens_details": {"reasoning_tokens": 0, "cached_tokens": 0},
+            },
+        ),
+        (
+            "responses",
+            {
+                "input_tokens": 4,
+                "output_tokens": 5,
+                "total_tokens": 9,
+                "input_tokens_details": {"cached_tokens": 1, "reasoning_tokens": 0},
+                "output_tokens_details": {"reasoning_tokens": 0},
+            },
+        ),
+        (
+            "responses",
+            {
+                "input_tokens": 4,
+                "output_tokens": 5,
+                "total_tokens": 9,
+                "input_tokens_details": {"cached_tokens": 1},
+                "output_tokens_details": {"reasoning_tokens": 0, "cached_tokens": 0},
+            },
+        ),
+    ],
+)
+def test_plan_usage_rejects_nested_detail_aliases(kind, usage):
+    with pytest.raises(ValueError, match="Non-canonical"):
+        metrics.normalize_plan_usage(usage, kind)
+
+
 def test_plan_usage_rejects_noncanonical_anthropic_cache_write_alias():
     raw = {
         "input_tokens": 4,

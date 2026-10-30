@@ -337,6 +337,21 @@ class PlanStore:
                 for item in value["suggestions"]
                 if isinstance(item, dict)
             ]
+        if isinstance(value.get("partial_text"), str):
+            result["partial_text"] = value["partial_text"]
+        if isinstance(value.get("events"), list):
+            result["events"] = [
+                {
+                    key: item[key]
+                    for key in (
+                        "type", "content", "event", "metadata", "source",
+                        "stage", "activity_id", "operation_id",
+                    )
+                    if key in item
+                }
+                for item in value["events"]
+                if isinstance(item, dict)
+            ]
         return result
 
     def _pricing_state(self, db):

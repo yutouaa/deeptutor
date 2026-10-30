@@ -12,6 +12,8 @@ const translate = (key: string) => key;
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ authenticated: true, loading: false, statusAvailable: true, enabled: true, isAdmin: false, userId: "student" }) }));
 vi.mock("@/features/plans/MyPlanSection", () => ({ PlanAdmissionStatus: () => null, usePlanAdmission: () => ({ allowed: true, reload: vi.fn() }) }));
+// The header's workspace chip has its own tests; it reads the workspace list.
+vi.mock("@/components/sidebar/PageBar", () => ({ ScopeChip: () => null }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: translate, i18n: { language: "en" } }),
 }));

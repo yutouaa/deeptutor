@@ -78,6 +78,11 @@ from deeptutor.services.settings.interface_settings import (
 from deeptutor.services.settings.interface_settings import (
     get_enabled_optional_tools as _get_enabled_optional_tools,
 )
+from deeptutor.services.settings.page_customization import (
+    ChatPageCustomization,
+    LearningPageCustomization,
+    PageCustomization,
+)
 from deeptutor.services.settings.starter_settings import (
     TRACE_COUNT_RANGE as STARTER_TRACE_COUNT_RANGE,
 )
@@ -586,9 +591,21 @@ def _require_settings_admin() -> None:
 
 
 def _require_codex_oauth_actor() -> None:
-    """Credential lifecycle is deployment configuration, including OAuth."""
-    _require_settings_admin()
-    from deeptutor.services.partners.scope import is_partner_user_id
+    """Gate the Codex OAuth lifecycle: personal, not administrative.
+
+    Every one of these endpoints acts on the *caller's own* credentials —
+    ``get_codex_oauth_service()`` resolves the store, the model catalog, and
+    the callback route from owner scope — so requiring an administrator was
+    what left ordinary users unable to use Codex at all: an owner-bound
+    profile is (correctly) never grantable, and they could not sign in for
+    themselves either (#781).
+
+    A partner is refused: it is a synthetic user whose owner is a real
+    account, so letting one in would mean acting on that person's login —
+    including signing them out. Partners inherit the owner's login at call
+    time and need no lifecycle of their own.
+    """
+    from deeptutor.core.identities import is_partner_user_id
 
     if is_partner_user_id(get_current_user().id):
         raise HTTPException(
@@ -2181,6 +2198,36 @@ async def get_ui_settings(request: Request = None):
             fields = PERSONAL_UI_FIELDS
     settings = load_ui_settings()
     return {field: settings.get(field) for field in fields}
+
+
+# Private: user-authored starting prompts must never enter the public /ui payload.
+def _page_customization() -> PageCustomization:
+    return PageCustomization.model_validate(load_ui_settings().get("page_customization") or {})
+
+
+@router.get("/page-customization")
+async def get_page_customization():
+    return _page_customization().model_dump()
+
+
+def _save_page_section(section: str, value: BaseModel) -> dict[str, Any]:
+    def update(stored):
+        current = PageCustomization.model_validate(stored.get("page_customization") or {})
+        setattr(current, section, value)
+        return {**stored, "page_customization": current.model_dump()}
+
+    atomic_update(_settings_file(), update)
+    return _page_customization().model_dump()
+
+
+@router.put("/page-customization/chat")
+async def update_chat_page_customization(update: ChatPageCustomization):
+    return _save_page_section("chat", update)
+
+
+@router.put("/page-customization/learning")
+async def update_learning_page_customization(update: LearningPageCustomization):
+    return _save_page_section("learning", update)
 
 
 @router.put("/ui")

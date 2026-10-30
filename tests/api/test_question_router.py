@@ -113,7 +113,11 @@ def _load_question_router_module(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setitem(sys.modules, "deeptutor.tools", fake_tools)
     monkeypatch.setitem(sys.modules, "deeptutor.tools.question", fake_tools_question)
 
-    return importlib.import_module("deeptutor.api.routers.question")
+    module = importlib.import_module("deeptutor.api.routers.question")
+    # The router's billing gate is exercised separately; keep these workflow
+    # fixtures focused on WebSocket framing while still supplying a valid scope.
+    monkeypatch.setattr(module, "_llm_ws_scope", lambda **_kwargs: _noop_context())
+    return module
 
 
 def _build_app(router_module) -> FastAPI:
@@ -155,6 +159,32 @@ def test_mimic_websocket_accepts_config_and_returns_messages(
     assert messages[0]["stage"] == "init"
     assert messages[1]["stage"] == "processing"
     assert messages[2]["content"] == "stub mimic failure"
+
+
+def test_mimic_websocket_enters_shared_billing_gate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    question_router_module = _load_question_router_module(monkeypatch)
+    calls: list[dict] = []
+
+    @contextmanager
+    def scoped(**kwargs):
+        calls.append(kwargs)
+        yield
+
+    monkeypatch.setattr(question_router_module, "_llm_ws_scope", scoped)
+    async def fake_mimic(**_kwargs):
+        return {"success": False, "error": "gated"}
+
+    monkeypatch.setattr(question_router_module, "mimic_exam_questions", fake_mimic)
+    monkeypatch.setattr(question_router_module, "_mimic_output_dir", lambda: tmp_path)
+    with TestClient(_build_app(question_router_module)) as client:
+        with client.websocket_connect("/ws/questions/mimic") as websocket:
+            websocket.send_json({"mode": "parsed", "paper_path": str(tmp_path)})
+            assert websocket.receive_json()["type"] == "status"
+
+    assert calls and calls[0]["source"] == "question_mimic_ws"
+    assert isinstance(calls[0]["operation_id"], str)
 
 
 # ---------------------------------------------------------------------------

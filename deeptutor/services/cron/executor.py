@@ -132,6 +132,12 @@ async def _maybe_send_desktop_notification(job: CronJob, text: str) -> None:
 
 async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
     """Run the partner turn and publish the reply through the original channel."""
+    from deeptutor.modules.catalog import require_module
+
+    require_module("partners")
+    from deeptutor.modules.catalog import require_module
+
+    require_module("partners")
     from deeptutor.partners.bus.events import InboundMessage
     from deeptutor.services.partners import get_partner_manager
 
@@ -191,6 +197,8 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
         _retracted_round_call_id,
         _should_capture_assistant_content,
     )
+    from deeptutor.services.workspace.context import resolve_workspace_scope, workspace_context
+    from deeptutor.services.workspace.models import WorkspaceError
 
     if job.owner.is_admin:
         user = local_admin_user()
@@ -204,109 +212,114 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
 
     prompt = _reminder_prompt(job)
     with user_context(user):
-        store = get_sqlite_session_store()
-        session = await store.get_session(job.owner.session_id)
-        if session is None:
-            return "error", "session no longer exists"
-        from deeptutor.multi_user.model_access import apply_allowed_llm_selection
-        from deeptutor.services.model_selection.runtime import (
-            activate_llm_selection,
-            reset_llm_selection,
-        )
-
-        selection = apply_allowed_llm_selection(
-            (session.get("preferences") or {}).get("llm_selection")
-        )
-        _, llm_token = activate_llm_selection(selection)
-
-        history = await store.get_messages_for_context(job.owner.session_id)
-        context = UnifiedContext(
-            session_id=job.owner.session_id,
-            user_message=prompt,
-            conversation_history=[
-                {"role": m.get("role"), "content": m.get("content")}
-                for m in history
-                if m.get("role") in {"user", "assistant"} and m.get("content")
-            ],
-            active_capability="chat",
-            language=job.owner.language or "en",
-            metadata={
-                "turn_id": f"cron-{job.id}-{uuid.uuid4().hex[:8]}",
-                "source": "cron",
-                "cron_job_id": job.id,
-            },
-        )
-
-        final_text = ""
-        errors: list[str] = []
-        segments: list[tuple[str | None, str]] = []
-        retracted: set[str] = set()
-        failure = None
         try:
-            async for event in get_turn_engine().execute(context):
-                meta: dict[str, Any] = event.metadata or {}
-                if event.type == StreamEventType.RESULT and event.source == "chat":
-                    final_text = str(meta.get("response") or "")
-                elif event.type == StreamEventType.ERROR and event.content:
-                    errors.append(event.content)
-                if _should_capture_assistant_content(event):
-                    segments.append((meta.get("call_id"), event.content))
-                call_id = _retracted_round_call_id(event)
-                if call_id:
-                    retracted.add(call_id)
-        except Exception as exc:
-            failure = exc
-            errors.append(str(exc))
-            if not segments and getattr(exc, "partial_text", ""):
-                segments.append((None, exc.partial_text))
-        finally:
-            reset_llm_selection(llm_token)
+            scope = resolve_workspace_scope(job.owner.workspace_id)
+        except WorkspaceError:
+            return "error", "workspace no longer exists"
+        with workspace_context(scope):
+            store = get_sqlite_session_store()
+            session = await store.get_session(job.owner.session_id)
+            if session is None:
+                return "error", "session no longer exists"
+            from deeptutor.multi_user.model_access import apply_allowed_llm_selection
+            from deeptutor.services.model_selection.runtime import (
+                activate_llm_selection,
+                reset_llm_selection,
+            )
 
-        unfinished = bool(failure or errors or not final_text.strip())
-        final_text = final_text or _assemble_persisted_answer(segments, retracted)
-        if not final_text.strip():
-            if failure:
-                raise failure
-            return "error", (errors[-1] if errors else "turn produced no answer")
+            selection = apply_allowed_llm_selection(
+                (session.get("preferences") or {}).get("llm_selection")
+            )
+            _, llm_token = activate_llm_selection(selection)
 
-        billing = current_billing_identity()
-        metadata = {
-            "cron_job_id": job.id,
-            "partial": unfinished,
-            **({"operation_id": billing.operation_id} if billing else {}),
-        }
-        await store.add_message(
-            session_id=job.owner.session_id,
-            role="user",
-            content=prompt,
-            capability="chat",
-            metadata=metadata,
-        )
-        await store.add_message(
-            session_id=job.owner.session_id,
-            role="assistant",
-            content=final_text,
-            capability="chat",
-            metadata=metadata,
-        )
-        if unfinished:
-            if billing:
-                from deeptutor.services.plans.store import get_plan_store
+            history = await store.get_messages_for_context(job.owner.session_id)
+            context = UnifiedContext(
+                session_id=job.owner.session_id,
+                user_message=prompt,
+                conversation_history=[
+                    {"role": m.get("role"), "content": m.get("content")}
+                    for m in history
+                    if m.get("role") in {"user", "assistant"} and m.get("content")
+                ],
+                active_capability="chat",
+                language=job.owner.language or "en",
+                metadata={
+                    "turn_id": f"cron-{job.id}-{uuid.uuid4().hex[:8]}",
+                    "source": "cron",
+                    "cron_job_id": job.id,
+                },
+            )
 
-                await asyncio.to_thread(
-                    get_plan_store().update_execution,
-                    billing,
-                    partial_result={
-                        "session_id": job.owner.session_id,
-                        "content": final_text,
-                        "unfinished": True,
-                    },
-                )
-            if failure:
-                raise failure
-            return "error", (errors[-1] if errors else "turn produced no final answer")
-        await _maybe_send_desktop_notification(job, final_text)
-    return "ok", None
+            final_text = ""
+            errors: list[str] = []
+            segments: list[tuple[str | None, str]] = []
+            retracted: set[str] = set()
+            failure = None
+            try:
+                async for event in get_turn_engine().execute(context):
+                    meta: dict[str, Any] = event.metadata or {}
+                    if event.type == StreamEventType.RESULT and event.source == "chat":
+                        final_text = str(meta.get("response") or "")
+                    elif event.type == StreamEventType.ERROR and event.content:
+                        errors.append(event.content)
+                    if _should_capture_assistant_content(event):
+                        segments.append((meta.get("call_id"), event.content))
+                    call_id = _retracted_round_call_id(event)
+                    if call_id:
+                        retracted.add(call_id)
+            except Exception as exc:
+                failure = exc
+                errors.append(str(exc))
+                if not segments and getattr(exc, "partial_text", ""):
+                    segments.append((None, exc.partial_text))
+            finally:
+                reset_llm_selection(llm_token)
+
+            unfinished = bool(failure or errors or not final_text.strip())
+            final_text = final_text or _assemble_persisted_answer(segments, retracted)
+            if not final_text.strip():
+                if failure:
+                    raise failure
+                return "error", (errors[-1] if errors else "turn produced no answer")
+
+            billing = current_billing_identity()
+            metadata = {
+                "cron_job_id": job.id,
+                "partial": unfinished,
+                **({"operation_id": billing.operation_id} if billing else {}),
+            }
+            await store.add_message(
+                session_id=job.owner.session_id,
+                role="user",
+                content=prompt,
+                capability="chat",
+                metadata=metadata,
+            )
+            await store.add_message(
+                session_id=job.owner.session_id,
+                role="assistant",
+                content=final_text,
+                capability="chat",
+                metadata=metadata,
+            )
+            if unfinished:
+                if billing:
+                    from deeptutor.services.plans.store import get_plan_store
+
+                    await asyncio.to_thread(
+                        get_plan_store().update_execution,
+                        billing,
+                        partial_result={
+                            "session_id": job.owner.session_id,
+                            "content": final_text,
+                            "unfinished": True,
+                        },
+                    )
+                if failure:
+                    raise failure
+                return "error", (errors[-1] if errors else "turn produced no final answer")
+            await _maybe_send_desktop_notification(job, final_text)
+        return "ok", None
 
 
 __all__ = ["execute_job"]

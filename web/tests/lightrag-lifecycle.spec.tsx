@@ -358,3 +358,4 @@ it.each(["header", "documents"])(
 );
 
 vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ enabled: true, authenticated: true, isAdmin: true, userId: "fixture-admin", statusAvailable: true, loading: false, learningPolicy: null }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));

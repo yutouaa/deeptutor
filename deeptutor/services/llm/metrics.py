@@ -430,7 +430,12 @@ def _reject_noncanonical_usage_fields(usage: Any, kind: str) -> None:
     }
     for detail_name in detail_names:
         nested = _field_names(_raw(usage, detail_name))
-        if nested & nested_aliases:
+        forbidden = set(nested_aliases)
+        if detail_name in {"prompt_tokens_details", "input_tokens_details"}:
+            forbidden.add("reasoning_tokens")
+        else:
+            forbidden.add("cached_tokens")
+        if nested & forbidden:
             raise ValueError(f"Non-canonical nested raw usage fields: {detail_name}")
 
 

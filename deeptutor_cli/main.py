@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 import sys
 
 import typer
 
 from deeptutor.logging import configure_logging
+from deeptutor.modules.catalog import manifests, module_enabled
 from deeptutor.runtime.mode import RunMode, set_mode
 from deeptutor.services.i18n import localize_typer_help, t
 
@@ -19,6 +21,7 @@ from .doctor import register as register_doctor
 from .init_cmd import register as register_init
 from .kb import register as register_kb
 from .memory import register as register_memory
+from .module import register as register_module
 from .notebook import register as register_notebook
 from .partner import register as register_partner
 from .plugin import register as register_plugin
@@ -76,8 +79,20 @@ register_notebook(notebook_app)
 register_provider(provider_app)
 register_book(book_app)
 register_workspace(workspace_app)
+for owner, module in manifests().items():
+    if not module_enabled(owner):
+        continue
+    for command in module["commands"]:
+        group = typer.Typer(help=command["help"])
+        module_path, attribute = command["register"].split(":", 1)
+        getattr(import_module(module_path), attribute)(group)
+        app.add_typer(group, name=command["name"])
+
 register_doctor(app)
 register_init(app)
+module_app = typer.Typer(help=t("cli.module_help", "Install, remove and inspect optional modules."))
+app.add_typer(module_app, name="module")
+register_module(module_app)
 
 
 @app.command("run")

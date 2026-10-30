@@ -601,12 +601,12 @@ def _is_fresh(cached: SuggestionSet | None, language: str, *, now: float) -> boo
     )
 
 
-async def _generate_and_cache(language: str, material: _Material, *, manual=False) -> SuggestionSet:
+async def _generate_and_cache(language: str, material: _Material, *, manual=False, avoid: tuple[str, ...] = ()) -> SuggestionSet:
     from deeptutor.services.plans.access import billing_scope, capture_billing_identity
     from deeptutor.services.plans.store import digest, get_plan_store
 
     if not material:
-        return await _generate_and_cache_impl(language, material)
+        return await _generate_and_cache_impl(language, material, avoid)
     cached = _load()
     payload = {
         "fingerprint": _fingerprint(material, language),
@@ -630,7 +630,7 @@ async def _generate_and_cache(language: str, material: _Material, *, manual=Fals
         # A new explicit operation can retry; a page probe must not retry its failure.
         if claim["created"]:
             await asyncio.to_thread(ledger.finish_execution, identity, "failed")
-        return await _generate_and_cache_impl(language, material)
+        return await _generate_and_cache_impl(language, material, avoid)
     if not claim["created"]:
         saved = await asyncio.to_thread(
             ledger.operation, identity.operation_id, identity.account_id, is_admin=identity.is_admin
@@ -646,7 +646,7 @@ async def _generate_and_cache(language: str, material: _Material, *, manual=Fals
             )
         return SuggestionSet((), language, time.time(), payload["fingerprint"], status="error")
     with billing_scope(identity):
-        value = await _generate_and_cache_impl(language, material)
+        value = await _generate_and_cache_impl(language, material, avoid)
         await asyncio.to_thread(ledger.update_execution, identity, result=value.to_dict())
         await asyncio.to_thread(
             ledger.finish_execution, identity, "settled" if value.status == "ready" else "failed"
@@ -654,7 +654,7 @@ async def _generate_and_cache(language: str, material: _Material, *, manual=Fals
         return value
 
 
-async def _generate_and_cache_impl(language: str, material: _Material) -> SuggestionSet:
+async def _generate_and_cache_impl(language: str, material: _Material, avoid: tuple[str, ...] = ()) -> SuggestionSet:
     """Generate from *material* and cache the result — unless it is a failure.
 
     An empty result is only written when it is the *right* answer: there was no
@@ -665,7 +665,7 @@ async def _generate_and_cache_impl(language: str, material: _Material) -> Sugges
     pass would see nothing due and never retry. Those are dropped instead, and
     the next visit tries again.
     """
-    value = await _generate(language, material)
+    value = await _generate(language, material, avoid)
     if value.status == "error":
         _failures[_scope_key()] = language
     else:
@@ -742,7 +742,9 @@ async def _refresh_suggestions_impl() -> SuggestionSet:
     async def generate():
         language = _output_language()
         material = await asyncio.to_thread(_collect_material, _trace_count())
-        return await _generate_and_cache(language, material, manual=True)
+        cached = _load()
+        avoid = cached.recent_labels() if cached and cached.language == language else ()
+        return await _generate_and_cache(language, material, manual=True, avoid=avoid)
 
     task = asyncio.create_task(_bounded_generation(generate))
     _inflight[key] = task
@@ -783,7 +785,8 @@ async def _regenerate_if_due() -> SuggestionSet:
     cached = _load()
     if _is_fresh(cached, language, now=time.time()) and cached.fingerprint == fingerprint:
         return cached
-    return await _generate_and_cache(language, material)
+    avoid = cached.recent_labels() if cached and cached.language == language else ()
+    return await _generate_and_cache(language, material, avoid=avoid)
 
 
 def _schedule_probe(*, force: bool = False) -> None:
