@@ -14,6 +14,14 @@
 #   2. Configure provider profiles from the web Settings page or model_catalog.json
 # ============================================
 
+# Build-time mirrors are overridable and always retain an official fallback.
+ARG APT_MIRROR=https://mirrors.aliyun.com
+ARG APT_FALLBACK=https://deb.debian.org
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+ARG PIP_INDEX_FALLBACK=https://pypi.org/simple
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG NPM_REGISTRY_FALLBACK=https://registry.npmjs.org
+
 # ============================================
 # Stage 1: Frontend Builder
 # ============================================
@@ -22,15 +30,24 @@
 # so there is no need to cross-compile this stage.
 FROM --platform=$BUILDPLATFORM node:22-slim AS frontend-builder
 
+ARG NPM_REGISTRY
+ARG NPM_REGISTRY_FALLBACK
+
 WORKDIR /app/web
 
 # Copy package files first for better caching
 COPY web/package.json web/package-lock.json* ./
 
-# Install dependencies with generous timeout for CI environments
-RUN npm config set fetch-timeout 600000 && \
-    npm config set fetch-retries 5 && \
-    npm ci --legacy-peer-deps
+# Install dependencies with generous timeout for CI environments. The lockfile
+# keeps integrity data; replace-registry-host lets the selected registry serve
+# its tarballs without rewriting package-lock.json.
+RUN set -eux; \
+    npm config set fetch-timeout 600000; \
+    npm config set fetch-retries 5; \
+    npm config set replace-registry-host always; \
+    if ! npm ci --legacy-peer-deps --registry="${NPM_REGISTRY}"; then \
+        npm ci --legacy-peer-deps --registry="${NPM_REGISTRY_FALLBACK}"; \
+    fi
 
 # Copy frontend source code
 COPY web/ ./
@@ -63,6 +80,11 @@ FROM node:22-slim AS node-runtime
 # ============================================
 FROM python:3.11-slim AS python-base
 
+ARG APT_MIRROR
+ARG APT_FALLBACK
+ARG PIP_INDEX_URL
+ARG PIP_INDEX_FALLBACK
+
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -75,21 +97,47 @@ WORKDIR /app
 # Install system dependencies
 # Note: libgl1 and libglib2.0-0 are required for OpenCV (used by mineru)
 # Rust is required for building tiktoken and other packages without pre-built wheels
-RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-    curl \
-    git \
-    build-essential \
-    libgl1 \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender1 \
-    pkg-config \
-    libssl-dev \
-    && rm -rf /var/lib/apt/lists/* \
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+RUN set -eux; \
+    cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources.official; \
+    sed -i \
+        -e "s|http://deb.debian.org|${APT_MIRROR}|g" \
+        -e "s|https://deb.debian.org|${APT_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources; \
+    apt_install() { \
+        apt-get -o Acquire::Retries=3 update && \
+        apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$@"; \
+    }; \
+    if ! apt_install \
+        curl \
+        git \
+        build-essential \
+        libgl1 \
+        libglib2.0-0 \
+        libsm6 \
+        libxext6 \
+        libxrender1 \
+        pkg-config \
+        libssl-dev; then \
+        cp /tmp/debian.sources.official /etc/apt/sources.list.d/debian.sources; \
+        sed -i \
+            -e "s|http://deb.debian.org|${APT_FALLBACK}|g" \
+            -e "s|https://deb.debian.org|${APT_FALLBACK}|g" \
+            /etc/apt/sources.list.d/debian.sources; \
+        rm -rf /var/lib/apt/lists/*; \
+        apt_install \
+            curl \
+            git \
+            build-essential \
+            libgl1 \
+            libglib2.0-0 \
+            libsm6 \
+            libxext6 \
+            libxrender1 \
+            pkg-config \
+            libssl-dev; \
+    fi; \
+    rm -rf /var/lib/apt/lists/* /tmp/debian.sources.official; \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 
 # Add Rust to PATH
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -97,13 +145,21 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 # Copy requirements and install Python dependencies
 COPY requirements/ ./requirements/
 COPY requirements.txt ./
-RUN pip install --upgrade pip && \
-    pip install -r requirements.txt
+RUN set -eux; \
+    if ! pip install --index-url "${PIP_INDEX_URL}" --upgrade pip; then \
+        pip install --index-url "${PIP_INDEX_FALLBACK}" --upgrade pip; \
+    fi; \
+    if ! pip install --index-url "${PIP_INDEX_URL}" -r requirements.txt; then \
+        pip install --index-url "${PIP_INDEX_FALLBACK}" -r requirements.txt; \
+    fi
 
 # ============================================
 # Stage 3: Production Image
 # ============================================
 FROM python:3.11-slim AS production
+
+ARG APT_MIRROR
+ARG APT_FALLBACK
 
 # Labels
 LABEL maintainer="DeepTutor Team" \
@@ -137,25 +193,56 @@ WORKDIR /app
 # Office previews convert documents to PDF in the main app. Writer, Calc and
 # Impress cover DOCX, XLSX and PPTX; Noto CJK preserves Chinese text and
 # Liberation supplies common Latin font substitutes in the rendered pages.
-RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Retries=3 update \
-    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-    curl \
-    ca-certificates \
-    bash \
-    git \
-    supervisor \
-    libgl1 \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender1 \
-    libreoffice-writer \
-    libreoffice-calc \
-    libreoffice-impress \
-    fonts-noto-cjk \
-    fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources.official; \
+    sed -i \
+        -e "s|http://deb.debian.org|${APT_MIRROR}|g" \
+        -e "s|https://deb.debian.org|${APT_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources; \
+    apt_install() { \
+        apt-get -o Acquire::Retries=3 update && \
+        apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$@"; \
+    }; \
+    if ! apt_install \
+        curl \
+        ca-certificates \
+        bash \
+        git \
+        supervisor \
+        libgl1 \
+        libglib2.0-0 \
+        libsm6 \
+        libxext6 \
+        libxrender1 \
+        libreoffice-writer \
+        libreoffice-calc \
+        libreoffice-impress \
+        fonts-noto-cjk \
+        fonts-liberation; then \
+        cp /tmp/debian.sources.official /etc/apt/sources.list.d/debian.sources; \
+        sed -i \
+            -e "s|http://deb.debian.org|${APT_FALLBACK}|g" \
+            -e "s|https://deb.debian.org|${APT_FALLBACK}|g" \
+            /etc/apt/sources.list.d/debian.sources; \
+        rm -rf /var/lib/apt/lists/*; \
+        apt_install \
+            curl \
+            ca-certificates \
+            bash \
+            git \
+            supervisor \
+            libgl1 \
+            libglib2.0-0 \
+            libsm6 \
+            libxext6 \
+            libxrender1 \
+            libreoffice-writer \
+            libreoffice-calc \
+            libreoffice-impress \
+            fonts-noto-cjk \
+            fonts-liberation; \
+    fi; \
+    rm -rf /var/lib/apt/lists/* /tmp/debian.sources.official
 
 # Copy Node.js from node-runtime stage (platform-matched binary)
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
@@ -553,6 +640,11 @@ ENTRYPOINT ["/app/entrypoint.sh"]
 # ============================================
 FROM production AS development
 
+ARG APT_MIRROR
+ARG APT_FALLBACK
+ARG PIP_INDEX_URL
+ARG PIP_INDEX_FALLBACK
+
 # `next dev` compiles from source, so the development image needs the whole
 # web tree. This used to cherry-pick node_modules, package.json and
 # next.config.js on top of the production stage — but that stage's ./web is
@@ -574,16 +666,39 @@ RUN rm -rf /app/web/.next \
     && chown deeptutor:deeptutor /app/web /app/web/.next
 
 # Install development tools
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    vim \
-    git \
-    && rm -rf /var/lib/apt/lists/*
+RUN set -eux; \
+    cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources.official; \
+    sed -i \
+        -e "s|http://deb.debian.org|${APT_MIRROR}|g" \
+        -e "s|https://deb.debian.org|${APT_MIRROR}|g" \
+        /etc/apt/sources.list.d/debian.sources; \
+    apt_install() { \
+        apt-get -o Acquire::Retries=3 update && \
+        apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$@"; \
+    }; \
+    if ! apt_install vim git; then \
+        cp /tmp/debian.sources.official /etc/apt/sources.list.d/debian.sources; \
+        sed -i \
+            -e "s|${APT_MIRROR}|${APT_FALLBACK}|g" \
+            -e "s|http://deb.debian.org|${APT_FALLBACK}|g" \
+            -e "s|https://deb.debian.org|${APT_FALLBACK}|g" \
+            /etc/apt/sources.list.d/debian.sources; \
+        rm -rf /var/lib/apt/lists/*; \
+        apt_install vim git; \
+    fi; \
+    rm -rf /var/lib/apt/lists/* /tmp/debian.sources.official
 
 # Install development Python packages
-RUN pip install --no-cache-dir \
-    pre-commit \
-    black \
-    ruff
+RUN set -eux; \
+    if ! pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" \
+        pre-commit \
+        black \
+        ruff; then \
+        pip install --no-cache-dir --index-url "${PIP_INDEX_FALLBACK}" \
+            pre-commit \
+            black \
+            ruff; \
+    fi
 
 # Development overrides only the program definitions (uvicorn --reload and
 # `next dev`); the shared daemon-level /etc/supervisor/supervisord.conf from

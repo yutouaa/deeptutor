@@ -265,3 +265,43 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 部署构建暴露 `web/components/partners/PartnerChat.tsx:95` 使用 `recomputeAnswerContent` 却未导入。02 核对 `web/lib/stream.ts` 的实际导出后，仅补充同一命名导入，保留 receipt 的 `partial/events` 重算路径和现有 `shouldAppendEventContent` 行为；未重构 PartnerChat 或改变回执语义。
 
 验证：`git diff --check` 通过；静态符号扫描确认导入、导出和调用点一致。`npm run typecheck` 仍受当前 `web/node_modules/typescript/bin/tsc` 缺失阻断，未将环境缺依赖误报为类型通过。未修改 `tasks.md`，未执行 Git、部署或真实 API/模型验证。
+
+## 国内构建源接入与远端探测（2026-10-31）
+
+本窗口只处理构建期依赖源，目标是缓解 Dockerfile 中 Debian `apt-get update` 卡住，同时保留可覆盖和官方回退路径。修改文件仅为 `Dockerfile`、`Dockerfile.runner` 与本交接文档；未修改 `tasks.md`、proposal/design/specs、运行数据或依赖版本。
+
+### 已写入的构建配置
+
+- `Dockerfile` 顶部新增可覆盖的 build args：`APT_MIRROR`/`APT_FALLBACK`、`PIP_INDEX_URL`/`PIP_INDEX_FALLBACK`、`NPM_REGISTRY`/`NPM_REGISTRY_FALLBACK`。默认分别为阿里云 Debian/PyPI、npmmirror，回退为 `deb.debian.org`、`pypi.org`、`registry.npmjs.org`。
+- frontend builder 的 `npm ci` 使用 `--registry` 先试 npmmirror，失败后完整重试官方源；保留 `fetch-timeout=600000`、`fetch-retries=5`，并设置 `replace-registry-host=always`，不改写 `web/package-lock.json` 的 integrity/resolved 内容。
+- Python base、production、development 以及 `Dockerfile.runner` 的构建期 APT 均先把 `debian.sources` 的 `deb.debian.org` 主机替换为 `APT_MIRROR`，以 `Acquire::Retries=3` 完整执行 update/install；事务失败时恢复官方主机并用同一重试参数重新执行，成功后清理 `/var/lib/apt/lists/*` 与临时备份。保留 Rust 下载的 HTTPS 与 TLS 参数。
+- Python 依赖安装先使用 `PIP_INDEX_URL`，失败后用 `PIP_INDEX_FALLBACK` 完整重试；继续沿用现有 `PIP_NO_CACHE_DIR=1`/`--no-cache-dir`，未把镜像写入运行时环境。
+
+### 远端只读证据
+
+验证主机为 `ubuntu@106.53.123.54`（Ubuntu 24.04，`amd64`），命令为 BatchMode SSH 后执行只读 `curl`，没有写远端文件、构建镜像或启动服务。
+
+| 类别 | 实测 URL | 结果 |
+| --- | --- | --- |
+| APT 主仓 | `https://mirrors.aliyun.com/debian/dists/bookworm/InRelease` | HTTP 200，151075 bytes，约 0.053s |
+| APT 安全仓 | `https://mirrors.aliyun.com/debian-security/dists/bookworm-security/InRelease` | HTTP 200，34770 bytes，约 0.038s |
+| APT 对照 | `https://mirrors.tuna.tsinghua.edu.cn/debian{,-security}/dists/bookworm{,-security}/InRelease` | HTTP 200；约 0.271–0.415s，较阿里云慢 |
+| PyPI | `https://mirrors.aliyun.com/pypi/simple/{pyyaml,pydantic,openai,mcp}/` | 四项复探 HTTP 200；约 0.048–0.091s。`mcp` 首次探测出现一次 curl 格式错误，重复请求 HTTP 200、37517 bytes |
+| npm 锁定版本 | `https://registry.npmmirror.com/{typescript/5.9.3,next/16.2.3,react/19.2.3,react-dom/19.2.3,@types/node/25.0.3}` | 五项 HTTP 200；约 0.048–0.153s，版本与当前 `web/package-lock.json` 一致 |
+
+官方 Debian 对照请求也返回 HTTP 200，但 bookworm/security 约 3.27s/1.15s；官方 npm `typescript` 对照约 1.26s。选择镜像只依据该远端当次延迟和可达性，未据此宣称完整依赖安装或生产可用性。
+
+### 明确未改项与边界
+
+- `requirements/*.txt`、`requirements.txt`、`pyproject.toml` 未加入全局 index 配置；`web/package-lock.json` 的 `resolved` URL 未批量改写，锁文件和完整性校验保持原样。
+- `Dockerfile` 运行时按需安装缺失 CLI 的 `apt-get update` 路径未改；`Dockerfile.runner` 中注释掉的 LibreOffice 可选块未改。它们不属于本次已授权的构建期卡顿修复。
+- 文档/脚本中的 `https://sh.rustup.rs`、GitHub clone/API、Docker 基础镜像 registry 和用户配置中的 provider/local URL 未替换；这些来源不是当前依赖安装入口，且本窗口没有对其做兼容性实测。
+- 没有硬编码密钥、切换付费模型、创建真实许可、运行质量集、部署或执行 Git 操作。
+
+### 自测与复跑
+
+- `git diff --check`：通过。
+- 远端探测原始命令和响应已记录在仓外 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/dev-selftest/source-mirror-20261031/`。
+- 当前电脑没有 `docker` 命令，因此未执行本地 Docker build；也未在远端执行完整构建、`apt install`、`pip install` 或 `npm ci`。下一次构建可直接使用默认镜像，或以 `--build-arg APT_MIRROR=...`、`PIP_INDEX_URL=...`、`NPM_REGISTRY=...` 覆盖，并在失败时自动重试官方源。
+
+本节是 02 的构建配置与开发自测交接，不代 03 的浏览器/独立验收，也不改变 6.2、6.3、7.4–7.6、8.5 的任务状态。
