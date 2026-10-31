@@ -2929,20 +2929,11 @@ export default function ChatWorkspace() {
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
-<<<<<<< HEAD
               <PlanAdmissionStatus operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />
-              {/* Starter chips sit between the composer and the spacer, so they
-                ride up with the composer on the empty screen and disappear the
-                moment the conversation has a first message. Clicking one sends
-                it through the normal send path: this page is already a draft
-                session when it has no messages, so that both creates the
-                session and starts it on the topic. */}
-=======
               {/* Starters sit between the composer and the spacer, so they ride
                 up with the composer on the empty screen and disappear the
                 moment the conversation has a first message. Picking one only
                 writes it into the composer: sending stays the learner's. */}
->>>>>>> upstream/main
               {!hasMessages ? (
                 <StarterSuggestions
                   workspaceId={state.workspaceId || ""}

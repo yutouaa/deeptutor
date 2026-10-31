@@ -248,3 +248,14 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 02 自测为 metrics+points 67、call wiring+attempts 89、pricing 64 passed；03 独立复验为 metrics 22、call wiring 78、attempts 11、points 45、pricing 64，合计 **220 passed / 0 failed**，独立 probe 通过。报告分别见 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/dev-selftest/meter-gap-fix-20261024/` 与 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-meter-reverify-20261024/`。
 
 该结果只证明离线 strict meter/receipt 范围；真实 SiliconFlow 0731 usage、计费硬界和流式终帧仍未验证，OpenSpec 7.4/7.5/7.6 不勾选。源码窗口已释放，未提交、未推送、未部署。
+
+## 2026-10-31 ChatWorkspace v1.7 冲突清理
+
+线上候选构建在 `web/features/chat/components/ChatWorkspace.tsx:2932-2945` 发现残留 Git 冲突标记。02 只读扫描全仓后确认该处是唯一真实冲突块；其他匹配到的 `=======` 均为源码分隔线，不是冲突标记。
+
+- 选择保留 upstream 已合入的 `queueWhileStreaming`、`QueuedMessages` `inputFooter` 和 starter 仅预填语义。
+- 选择保留本地 `PlanAdmissionStatus`，继续显示 operation admission/套餐计量状态。
+- 删除冲突标记和冲突注释；未引入 UI 设计、字体、主题或组件改造。
+- OpenSpec 任务状态未修改；6.2、6.3、7.4–7.6、8.5 仍由对应角色独立验收或后续窗口处理。
+
+验证：精确冲突标记扫描无结果；`git diff --check` 通过；静态断言确认三个关键路径存在。`web/node_modules` 当前缺少 `typescript` 与 `vitest`，因此 `npm run typecheck` 和 ChatWorkspace 单测未能启动，未以失败环境结果代替类型或浏览器验收。
