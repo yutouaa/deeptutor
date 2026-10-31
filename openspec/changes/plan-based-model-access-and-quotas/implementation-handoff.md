@@ -259,3 +259,9 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 - OpenSpec 任务状态未修改；6.2、6.3、7.4–7.6、8.5 仍由对应角色独立验收或后续窗口处理。
 
 验证：精确冲突标记扫描无结果；`git diff --check` 通过；静态断言确认三个关键路径存在。`web/node_modules` 当前缺少 `typescript` 与 `vitest`，因此 `npm run typecheck` 和 ChatWorkspace 单测未能启动，未以失败环境结果代替类型或浏览器验收。
+
+## 2026-10-31 PartnerChat 最小导入修复
+
+部署构建暴露 `web/components/partners/PartnerChat.tsx:95` 使用 `recomputeAnswerContent` 却未导入。02 核对 `web/lib/stream.ts` 的实际导出后，仅补充同一命名导入，保留 receipt 的 `partial/events` 重算路径和现有 `shouldAppendEventContent` 行为；未重构 PartnerChat 或改变回执语义。
+
+验证：`git diff --check` 通过；静态符号扫描确认导入、导出和调用点一致。`npm run typecheck` 仍受当前 `web/node_modules/typescript/bin/tsc` 缺失阻断，未将环境缺依赖误报为类型通过。未修改 `tasks.md`，未执行 Git、部署或真实 API/模型验证。

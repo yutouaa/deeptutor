@@ -39,7 +39,7 @@ import {
   mergeGeneratedFiles,
   unlinkedGeneratedFiles,
 } from "@/components/common/InlineFileCard";
-import { shouldAppendEventContent } from "@/lib/stream";
+import { recomputeAnswerContent, shouldAppendEventContent } from "@/lib/stream";
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
 import { AssistantActivity } from "@/features/chat/trace";
 import {
