@@ -305,3 +305,29 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 - 当前电脑没有 `docker` 命令，因此未执行本地 Docker build；也未在远端执行完整构建、`apt install`、`pip install` 或 `npm ci`。下一次构建可直接使用默认镜像，或以 `--build-arg APT_MIRROR=...`、`PIP_INDEX_URL=...`、`NPM_REGISTRY=...` 覆盖，并在失败时自动重试官方源。
 
 本节是 02 的构建配置与开发自测交接，不代 03 的浏览器/独立验收，也不改变 6.2、6.3、7.4–7.6、8.5 的任务状态。
+
+## Rustup 国内镜像回退修复（2026-10-31）
+
+05 专项 Debug 证明此前 Dockerfile:140 的 `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y` 是 06 构建唯一的外部下载阻塞；`Dockerfile.runner` 没有 Rustup 安装点。本次新增修复仍只触及 `Dockerfile` 与本交接文档，未修改 `Dockerfile.runner`、依赖/锁文件、`tasks.md`、运行数据或 Git。
+
+### 配置与流程
+
+- 顶层新增可覆盖 build args：
+  - `RUSTUP_INSTALL_URL=https://mirrors.ustc.edu.cn/misc/rustup-install.sh`
+  - `RUSTUP_DIST_SERVER=https://mirrors.ustc.edu.cn/rust-static`
+  - `RUSTUP_UPDATE_ROOT=https://mirrors.ustc.edu.cn/rust-static/rustup`
+  - `RUSTUP_FALLBACK_INSTALL_URL=https://sh.rustup.rs`
+- 仅 `python-base` stage 重新声明这些参数。安装块先用 `curl --fail --location --silent --show-error --retry 3 --retry-all-errors --connect-timeout 15 --max-time 600` 将镜像脚本下载到 `/tmp/rustup-install.sh`，以镜像 `RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT` 执行 `sh ... -y`。
+- 镜像下载或安装失败时删除临时脚本，`unset RUSTUP_DIST_SERVER RUSTUP_UPDATE_ROOT`，用同一 HTTPS/重试/超时策略下载 `RUSTUP_FALLBACK_INSTALL_URL` 并执行；`trap ... 0` 确保成功和失败路径都清理临时文件。没有继续使用 `curl | sh`，避免下载错误被管道末端状态掩盖。
+
+### 05 只读证据
+
+05 报告 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/debug-rustup-20261031/report.json` 记录：科大安装脚本 HTTP 200/29915 bytes、stable dist HTTP 200/921460 bytes、update HTTP 200/40 bytes、`rustup-init` HTTP 200/21139856 bytes；清华 dist/update 可达，但猜测的 `rustup-init.sh` 路径 HTTP 404，因此没有选作安装脚本入口。官方脚本本机 HTTP 200，但 06 远端原始构建曾在官方首次下载无活动。
+
+### 自测与限制
+
+- Git Bash `sh -n` 对 Rustup fallback shell 块通过（exit 0），确认 `trap 0`、条件回退和 `unset` 语法可解析。
+- `git diff --check` 与静态断言通过；OpenSpec instructions 仍为 33/39，未勾选任何任务。
+- 未在本机或远端执行 Docker build、完整 rustup toolchain 安装、Cargo crates.io 下载或官方回退实跑；这些仍由 06/03 后续窗口独立验证。镜像端点的公开可达性不等同于部署主机完整构建成功。
+
+本节仅交回 02 的构建修复与复跑入口，不代 03 验收，不声明真实模型/API/许可或生产构建通过。

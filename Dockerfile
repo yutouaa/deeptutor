@@ -21,6 +21,10 @@ ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 ARG PIP_INDEX_FALLBACK=https://pypi.org/simple
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 ARG NPM_REGISTRY_FALLBACK=https://registry.npmjs.org
+ARG RUSTUP_INSTALL_URL=https://mirrors.ustc.edu.cn/misc/rustup-install.sh
+ARG RUSTUP_DIST_SERVER=https://mirrors.ustc.edu.cn/rust-static
+ARG RUSTUP_UPDATE_ROOT=https://mirrors.ustc.edu.cn/rust-static/rustup
+ARG RUSTUP_FALLBACK_INSTALL_URL=https://sh.rustup.rs
 
 # ============================================
 # Stage 1: Frontend Builder
@@ -84,6 +88,10 @@ ARG APT_MIRROR
 ARG APT_FALLBACK
 ARG PIP_INDEX_URL
 ARG PIP_INDEX_FALLBACK
+ARG RUSTUP_INSTALL_URL
+ARG RUSTUP_DIST_SERVER
+ARG RUSTUP_UPDATE_ROOT
+ARG RUSTUP_FALLBACK_INSTALL_URL
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -137,7 +145,25 @@ RUN set -eux; \
             libssl-dev; \
     fi; \
     rm -rf /var/lib/apt/lists/* /tmp/debian.sources.official; \
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    rustup_script=/tmp/rustup-install.sh; \
+    cleanup_rustup() { rm -f "$rustup_script"; }; \
+    trap cleanup_rustup 0; \
+    if ! ( \
+        curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+            --retry 3 --retry-all-errors --connect-timeout 15 --max-time 600 \
+            --output "$rustup_script" "$RUSTUP_INSTALL_URL" \
+        && env \
+            RUSTUP_DIST_SERVER="$RUSTUP_DIST_SERVER" \
+            RUSTUP_UPDATE_ROOT="$RUSTUP_UPDATE_ROOT" \
+            sh "$rustup_script" -y \
+    ); then \
+        rm -f "$rustup_script"; \
+        unset RUSTUP_DIST_SERVER RUSTUP_UPDATE_ROOT; \
+        curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+            --retry 3 --retry-all-errors --connect-timeout 15 --max-time 600 \
+            --output "$rustup_script" "$RUSTUP_FALLBACK_INSTALL_URL"; \
+        sh "$rustup_script" -y; \
+    fi
 
 # Add Rust to PATH
 ENV PATH="/root/.cargo/bin:${PATH}"
