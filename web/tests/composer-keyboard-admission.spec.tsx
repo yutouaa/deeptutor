@@ -9,6 +9,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("@/lib/workspace-drafts", () => ({
+  currentWorkspaceDraftLocation: () => ({ workspaceId: "", pathname: "/chat" }),
   readWorkspaceDraft: async () => null,
   saveWorkspaceDraft: async () => undefined,
 }));
@@ -77,6 +78,21 @@ it("sends an answer with Enter while the streaming turn awaits the user", () => 
 
 it("preserves text while an ordinary turn is streaming", () => {
   const { input, onSend } = composer({ isStreaming: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  expect(input).toHaveValue("Explain limits");
+});
+
+it("queues with Enter while streaming when the surface enables queuing", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onSend).toHaveBeenCalledExactlyOnceWith("Explain limits");
+  expect(input).toHaveValue("");
+});
+
+it("preserves the queued draft when the selected model is no longer allowed", () => {
+  const { input, onSend } = composer({ isStreaming: true, queueWhileStreaming: true,
+    llmSelection: { profile_id: "removed", model_id: "untrusted" } });
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onSend).not.toHaveBeenCalled();
   expect(input).toHaveValue("Explain limits");

@@ -1,14 +1,7 @@
-"""Who may drive the Codex OAuth lifecycle (issue #781).
+"""套餐部署的 Codex OAuth 配置权限。
 
-These five endpoints act on the *caller's own* credentials — the store, the
-model catalog, and the callback route are all resolved from owner scope — so
-the administrator gate that used to sit on them was what left ordinary users
-unable to use Codex at all: an owner-bound profile is never grantable, and
-they could not sign in for themselves either.
-
-What replaces it is narrower, not absent: a partner is refused. A partner is
-a synthetic user whose owner is a real account, so admitting one would mean
-acting on that person's login — including signing them out.
+管理员保留本人 OAuth 生命周期；学生和 partner 必须在服务调用前被拒绝。
+owner 范围仍约束凭据、模型目录和回调，不赋予学生配置权限。
 """
 
 from __future__ import annotations
@@ -56,6 +49,10 @@ class _Service:
 
     async def refresh_models(self) -> dict[str, Any]:
         self.calls.append("refresh")
+        return {"connection": "connected"}
+
+    async def complete_login_with_callback_url(self, callback_url: str) -> dict[str, Any]:
+        self.calls.append("complete")
         return {"connection": "connected"}
 
     async def set_reasoning_effort(
@@ -126,7 +123,28 @@ def test_admin_codex_lifecycle_is_retained(client, tmp_path, method, path):
     current["user"] = _user("local-admin", role="admin", root=tmp_path)
     response = getattr(test_client, method)(path)
     assert response.status_code == 200
-    assert service.calls
+    assert service.calls == [path.rsplit("/", 1)[-1]]
+
+
+@pytest.mark.parametrize("actor", ["student", "partner", "admin"])
+def test_manual_callback_completion_keeps_the_same_configuration_gate(
+    client, tmp_path, actor: str
+) -> None:
+    test_client, service, current = client
+    if actor == "admin":
+        current["user"] = _user("local-admin", role="admin", root=tmp_path / "admin")
+    elif actor == "partner":
+        current["user"] = _user(
+            f"{PARTNER_USER_PREFIX}ada", role="user", root=tmp_path / "partner-ada"
+        )
+
+    response = test_client.post(
+        "/api/settings/providers/openai-codex/oauth/complete",
+        json={"callback_url": "http://localhost/callback?code=fixture-code&state=fixture-state"},
+    )
+
+    assert response.status_code == (200 if actor == "admin" else 403)
+    assert service.calls == (["complete"] if actor == "admin" else [])
 
 
 @pytest.mark.parametrize(("method", "path"), CODEX_ROUTES)

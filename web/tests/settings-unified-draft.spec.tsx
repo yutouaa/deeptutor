@@ -19,20 +19,32 @@ import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
+import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), theme: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  theme: vi.fn(),
+  push: vi.fn(),
+  auth: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({
   apiUrl: (s: string) => s,
   apiFetch: (...args: unknown[]) => mocks.fetch(...args),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mocks.push }),
+}));
 const t = (key: string, values?: Record<string, unknown>) => key.replace(/{{(.*?)}}/g, (_, name) => String(values?.[name] ?? name));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t, i18n: { language: "en" } }),
 }));
-vi.mock("@/lib/theme", () => ({
-  setTheme: (...args: unknown[]) => mocks.theme(...args),
-}));
+vi.mock("@/lib/theme", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/theme")>("@/lib/theme");
+  return {
+    ...actual,
+    setTheme: (...args: unknown[]) => mocks.theme(...args),
+  };
+});
 vi.mock("@/context/AppShellContext", () => ({
   useAppShell: () => ({
     codeBlockTheme: "github",
@@ -54,8 +66,12 @@ const reply = (value: unknown, ok = true) => ({
   json: async () => value,
 });
 beforeEach(() => {
+  updateRecoveryPrincipal(null);
+  mocks.auth.mockReset();
+  mocks.auth.mockResolvedValue({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" });
   live = defaultCatalog();
   stored = null;
+  mocks.push.mockReset();
   resources = {
     workspace: { path: "/original" },
     "video-learning": { provider: "youtube" },
@@ -477,6 +493,17 @@ it("allows incomplete model drafts but blocks Apply before writing any live sett
   expect(stored.catalog.services.llm.profiles[0].models[0].model).toBe("");
   await act(() => settings.applyCatalog());
   expect(settings.draftState).toBe("saved");
+  // Apply names the model and opens the editor that can fix it, instead of
+  // failing with a message that points at no visible field.
+  expect(mocks.push).toHaveBeenCalledWith(
+    "/settings/llm?profile=new&model=new",
+  );
+  expect(settings.toast).toContain(
+    "Add a model ID for new on the Language models page before applying changes.",
+  );
+  expect(
+    mocks.fetch.mock.calls.filter(([url]) => url === "/api/settings/apply"),
+  ).toHaveLength(0);
   expect(writes("/api/settings/workspace")).toHaveLength(0);
   expect(live.services.llm.profiles).toHaveLength(0);
 });
@@ -523,4 +550,161 @@ it("keeps edits made while Apply is pending for the next Apply", async () => {
   expect(settings.draftState).toBe("clean");
 });
 
-vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "fixture-admin" })) }));
+vi.mock("@/lib/auth", () => ({ fetchAuthStatus: (...args: unknown[]) => mocks.auth(...args) }));
+
+const studentAuth = (user_id: string) => ({
+  enabled: true, authenticated: true, is_admin: false, role: "user", user_id,
+});
+const switchAccount = (user_id: string) => updateRecoveryPrincipal(studentAuth(user_id));
+
+it.each(["auth", "ui", "ui-json"])("ignores the old account's delayed %s response and keeps student settings usable", async (stage) => {
+  switchAccount("alice");
+  let release!: (value: unknown) => void;
+  const old = new Promise((resolve) => { release = resolve; });
+  const fallback = mocks.fetch.getMockImplementation()!;
+  let intercepted = false;
+  if (stage === "auth") {
+    mocks.auth.mockImplementationOnce(() => { intercepted = true; return old; });
+  } else {
+    mocks.auth.mockResolvedValue(studentAuth("alice"));
+  }
+  mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (stage !== "auth" && !intercepted && url === "/api/settings/ui" && !init?.method) {
+      intercepted = true;
+      return stage === "ui" ? old : { ...reply({}), json: () => old };
+    }
+    return fallback(url, init);
+  });
+  render(<App page="" />);
+  await waitFor(() => expect(intercepted).toBe(true));
+  resources.ui = { theme: "dark", language: "zh", response_language: "zh", content_font_scale: 125 };
+  mocks.auth.mockResolvedValue(studentAuth("bob"));
+  await act(async () => switchAccount("bob"));
+  await waitFor(() => expect(settings.language).toBe("zh"));
+  await act(async () => release(stage === "auth"
+    ? { enabled: true, authenticated: true, is_admin: true, role: "admin", user_id: "alice" }
+    : stage === "ui" ? reply({ theme: "snow", language: "en" }) : { theme: "snow", language: "en" }));
+  expect(settings.theme).toBe("dark");
+  expect(settings.contentFontScale).toBe(125);
+  expect(settings.catalogEditable).toBe(false);
+  expect(mocks.fetch.mock.calls.some(([url]) => url === "/api/settings" || url === "/api/settings/draft")).toBe(false);
+  await act(async () => { await settings.updateLanguage("en"); await settings.saveDraft(); });
+  expect(sessionStorage.getItem("dt:settings:personal-draft:bob")).toContain('"language":"en"');
+  await act(() => settings.applyCatalog());
+  expect(resources.ui.language).toBe("en");
+  await act(() => settings.discardDraft());
+  const before = mocks.fetch.mock.calls.length;
+  await act(async () => {
+    expect(await settings.applyService("llm")).toBe(false);
+    expect(await settings.saveProvider("llm", "private")).toBe(false);
+    expect(await settings.saveRegistry({ kind: "default", service: "llm", profile_id: "private" })).toBe(false);
+    expect(await settings.stagePreset("private-preset")).toBe(false);
+  });
+  expect(mocks.fetch.mock.calls).toHaveLength(before);
+  expect(mocks.fetch.mock.calls.some(([url]) => url === "/api/settings/draft")).toBe(false);
+});
+
+it.each(["service", "registry", "provider"])("ignores a stale administrator %s save after switching to a student", async (operation) => {
+  switchAccount("alice");
+  live.services.llm.profiles = [{
+    id: "private", name: "Private admin", binding: "openai", api_key: "private-sentinel", base_url: "https://private.invalid/v1", api_version: "",
+    models: [{ id: "m", name: "M", model: "private-model" }],
+  }];
+  render(<App page="" />);
+  await ready();
+  let release!: (value: unknown) => void;
+  const old = new Promise((resolve) => { release = resolve; });
+  const fallback = mocks.fetch.getMockImplementation()!;
+  mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) =>
+    url === `/api/settings/apply/${operation}` ? old : fallback(url, init));
+  let saving!: Promise<boolean>;
+  await act(async () => {
+    saving = operation === "service" ? settings.applyService("llm")
+      : operation === "provider" ? settings.saveProvider("llm", "private")
+      : settings.saveRegistry({ kind: "default", service: "llm", profile_id: "private", model_id: "m" });
+  });
+  await waitFor(() => expect(settings.applying).toBe(true));
+  mocks.auth.mockResolvedValue(studentAuth("bob"));
+  resources.ui = { theme: "snow", language: "zh", response_language: "zh" };
+  await act(async () => switchAccount("bob"));
+  await waitFor(() => expect(settings.language).toBe("zh"));
+  await act(async () => { release(reply({ catalog: live, draft: { catalog: live } })); expect(await saving).toBe(false); });
+  expect(settings.catalogEditable).toBe(false);
+  expect(settings.catalog.services.llm.profiles).toEqual([]);
+  expect(settings.draft.services.llm.profiles).toEqual([]);
+  expect(settings.applying).toBe(false);
+  expect(JSON.stringify(settings.draft)).not.toContain("private-sentinel");
+});
+function parserResource(engine: string, available = false) {
+  return {
+    engine,
+    engines: { docling: { mode: "local" } },
+    available_engines: [
+      { id: "text_only", name: "Text-only", available: true },
+      ...["docling", "markitdown", "liteparse", "pymupdf4llm"].map((id) => ({
+        id, name: id, available: id === engine && available,
+      })),
+    ],
+    readiness: {},
+    installable: ["docling", "markitdown", "liteparse", "pymupdf4llm"],
+    mineru: { api_token_set: false },
+  };
+}
+
+it.each(["docling", "markitdown", "liteparse", "pymupdf4llm"])(
+  "shows deployment instructions and rechecks %s without installing packages",
+  async (engine) => {
+    resources["document-parsing"] = parserResource(engine);
+    render(<App page="document-parsing" />);
+    await ready();
+    const recheck = await screen.findByRole("button", { name: "Recheck availability" });
+    expect(screen.getByText(`parse-${engine}`)).toBeInTheDocument();
+    expect(screen.getByText(`python scripts/install_extras.py parse-${engine}`)).toBeInTheDocument();
+    expect(screen.getByText(`deeptutor module install parser-${engine}`)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download & install" })).not.toBeInTheDocument();
+    resources["document-parsing"] = parserResource(engine, true);
+    fireEvent.click(recheck);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Recheck availability" })).not.toBeInTheDocument());
+    expect(mocks.fetch.mock.calls.filter(([url]) => String(url).includes("document-parsing/install"))).toHaveLength(0);
+    expect(writes("/api/settings/document-parsing")).toHaveLength(0);
+  },
+);
+
+it("refreshes availability without replacing the pending parser selection", async () => {
+  resources["document-parsing"] = parserResource("text_only");
+  render(<App page="document-parsing" />);
+  await ready();
+  fireEvent.click(await screen.findByRole("button", { name: /^markitdown\s*Not installed/ }));
+  const recheck = await screen.findByRole("button", { name: "Recheck availability" });
+  const refreshed = parserResource("markitdown", true);
+  resources["document-parsing"] = { ...refreshed, engine: "text_only" };
+  fireEvent.click(recheck);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Recheck availability" })).not.toBeInTheDocument());
+  expect(settings.pendingExtensionPayload("document-parsing")).toHaveProperty("engine", "markitdown");
+  expect(screen.getByRole("button", { name: /^markitdown\s*Active/ })).toBeInTheDocument();
+  expect(writes("/api/settings/document-parsing")).toHaveLength(0);
+});
+
+it("reports a failed recheck, retains guidance, and allows retry when still missing", async () => {
+  resources["document-parsing"] = parserResource("markitdown");
+  render(<App page="document-parsing" />);
+  await ready();
+  const recheck = await screen.findByRole("button", { name: "Recheck availability" });
+  const fetch = mocks.fetch.getMockImplementation()!;
+  let resolve: (value: unknown) => void = () => {};
+  mocks.fetch.mockImplementation((url: string, init?: RequestInit) =>
+    url === "/api/settings/document-parsing"
+      ? new Promise((done) => { resolve = done; })
+      : fetch(url, init),
+  );
+  fireEvent.click(recheck);
+  expect(screen.getByRole("button", { name: "Checking availability…" })).toBeDisabled();
+  await act(async () => resolve(reply({ detail: "Parser server unavailable" }, false)));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Parser server unavailable");
+  expect(screen.getByText("python scripts/install_extras.py parse-markitdown")).toBeInTheDocument();
+  mocks.fetch.mockImplementation(fetch);
+  fireEvent.click(screen.getByRole("button", { name: "Recheck availability" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("This parser is still unavailable");
+  expect(mocks.fetch.mock.calls.filter(([url]) => String(url).includes("document-parsing/install"))).toHaveLength(0);
+});

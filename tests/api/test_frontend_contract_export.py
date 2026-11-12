@@ -56,6 +56,25 @@ def test_openapi_operation_ids_are_unique_for_type_generation() -> None:
     assert len(operation_ids) == len(set(operation_ids))
 
 
+def test_merged_router_assembly_registers_each_http_operation_once() -> None:
+    import warnings
+
+    from fastapi.openapi.utils import get_openapi
+
+    from deeptutor.api.main import app
+
+    app.openapi()  # Expand deferred routers before checking the actual registrations.
+    with warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        openapi = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    assert not [
+        warning for warning in captured if "Duplicate Operation ID" in str(warning.message)
+    ]
+    assert openapi["paths"]
+    for prefix in ("/api/plans/", "/api/courses/", "/api/creations/"):
+        assert any(path.startswith(prefix) for path in openapi["paths"])
+
+
 def test_openapi_roles_match_the_identity_contract() -> None:
     from deeptutor.multi_user.models import VALID_ROLES
 

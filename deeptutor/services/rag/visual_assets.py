@@ -106,35 +106,47 @@ def _text(value: Any) -> str:
 
 def _asset_aliases(asset: Path, asset_dir: Path | None) -> set[str]:
     """Return parser-relative aliases without falling back to a basename guess."""
-    aliases = {asset.as_posix(), asset.resolve().as_posix()}
+    resolved = asset.resolve()
+    aliases = {asset.as_posix(), resolved.as_posix()}
     if asset_dir is not None:
+        root = asset_dir.resolve()
         try:
-            aliases.add(asset.resolve().relative_to(asset_dir.resolve()).as_posix())
-            aliases.add(asset.resolve().relative_to(asset_dir.resolve().parent).as_posix())
+            aliases.add(resolved.relative_to(root).as_posix())
+            aliases.add(resolved.relative_to(root.parent).as_posix())
         except ValueError:
             pass
-    return {value.replace("\\", "/").lstrip("./") for value in aliases}
+    return {value.replace("\\", "/").removeprefix("./") for value in aliases}
+
+
+def _block_path_aliases(block: dict[str, Any], asset_dir: Path | None) -> set[str]:
+    raw = str(block.get("img_path") or block.get("path") or "").replace("\\", "/")
+    if not raw:
+        return set()
+    raw_path = Path(raw)
+    aliases = {raw_path.as_posix().removeprefix("./")}
+    if raw_path.is_absolute():
+        aliases.add(raw_path.resolve().as_posix())
+    elif asset_dir is not None:
+        aliases.add((asset_dir / raw_path).resolve().as_posix())
+    return aliases
 
 
 def _block_details(
-    blocks: list[dict[str, Any]] | None, asset: Path, asset_dir: Path | None = None
+    blocks: list[dict[str, Any]] | None,
+    asset: Path,
+    asset_dir: Path | None = None,
+    *,
+    matched_blocks: list[tuple[int, dict[str, Any]]] | None = None,
 ) -> tuple[str, str, int | None, int | None, list[float] | None, str]:
     if not blocks:
         return "", "", None, None, None, ""
-    for index, block in enumerate(blocks):
+    entries = enumerate(blocks) if matched_blocks is None else matched_blocks
+    for index, block in entries:
         if not isinstance(block, dict):
             continue
-        raw = str(block.get("img_path") or block.get("path") or "")
-        if not raw:
-            continue
-        raw_path = Path(raw)
-        matches = {raw_path.as_posix().replace("\\", "/").lstrip("./")}
-        if raw_path.is_absolute():
-            matches.add(raw_path.resolve().as_posix())
-        elif asset_dir is not None:
-            matches.add((asset_dir / raw_path).resolve().as_posix())
-        if not matches & _asset_aliases(asset, asset_dir):
-            continue
+        if matched_blocks is None:
+            if not _block_path_aliases(block, asset_dir) & _asset_aliases(asset, asset_dir):
+                continue
         caption = _text(
             block.get("caption")
             or block.get("image_caption")
@@ -182,7 +194,7 @@ def _markdown_details(
     for match in _MARKDOWN_IMAGE_RE.finditer(markdown):
         raw = match.group(2).split("?", 1)[0].strip()
         candidate = Path(raw)
-        candidate_aliases = {candidate.as_posix().replace("\\", "/").lstrip("./")}
+        candidate_aliases = {candidate.as_posix().replace("\\", "/").removeprefix("./")}
         if candidate.is_absolute():
             candidate_aliases.add(candidate.resolve().as_posix())
         if not candidate_aliases & aliases:
@@ -213,6 +225,7 @@ def collect_visual_assets(
     source_key = source_key_for(kb_dir, source)
     source_hash = _sha256_file(source)
     candidates: list[VisualAssetCandidate] = []
+    blocks_by_path: dict[str, list[tuple[int, dict[str, Any]]]] | None = None
     for path in sorted(asset_dir.rglob("*")):
         try:
             loaded = _image_bytes(path)
@@ -223,10 +236,26 @@ def collect_visual_assets(
             continue
         if loaded is None:
             continue
+        if blocks_by_path is None:
+            # Resolve each block path once, and only when there is a valid image.
+            blocks_by_path = {}
+            for index, block in enumerate(parsed.blocks or []):
+                if not isinstance(block, dict):
+                    continue
+                for alias in _block_path_aliases(block, asset_dir):
+                    blocks_by_path.setdefault(alias, []).append((index, block))
         image, mime = loaded
         image_hash = sha256(image).hexdigest()
+        # Multiple aliases may identify one block; preserve its first source position.
+        matches = sorted(
+            {
+                index: block
+                for alias in _asset_aliases(path, asset_dir)
+                for index, block in blocks_by_path.get(alias, [])
+            }.items()
+        )
         caption, context, page_index, page_number, bbox, locator = _block_details(
-            parsed.blocks, path, asset_dir
+            parsed.blocks, path, asset_dir, matched_blocks=matches
         )
         md_caption, md_context, md_locator = _markdown_details(
             parsed.markdown, path, asset_dir
@@ -261,8 +290,8 @@ def collect_visual_assets(
         from deeptutor.services.rag.source_visuals import figure_labels
 
         record["figure_labels"] = figure_labels(caption)
-        if locator.startswith("blocks.json#/") and parsed.blocks:
-            block = parsed.blocks[int(locator.rsplit("/", 1)[-1])]
+        if matches:
+            block = matches[0][1]
             record.update(
                 {
                     "kind": str(block.get("type") or "image"),

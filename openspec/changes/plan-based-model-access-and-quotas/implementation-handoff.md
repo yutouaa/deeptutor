@@ -331,3 +331,37 @@ tasks中1.2–6.1勾选表示相应实现及列明的开发自测/交接已完�
 - 未在本机或远端执行 Docker build、完整 rustup toolchain 安装、Cargo crates.io 下载或官方回退实跑；这些仍由 06/03 后续窗口独立验证。镜像端点的公开可达性不等同于部署主机完整构建成功。
 
 本节仅交回 02 的构建修复与复跑入口，不代 03 验收，不声明真实模型/API/许可或生产构建通过。
+
+## 2026-11-12 官方v1.7.2同步兼容修复交接
+
+02按01唯一源码窗口完成现有合并树修复，继续既有实现。固定product为 `a61616fca70332551622c9baf928f16fafb4f5ba`，upstream为 `60fb3bdfddb30b7740c7ce3bd9b28d908f2af6db`，base为 `1ea7df155447f4caf0e3abc86b3ff5395479cd4a`；分支 `sync/upstream-v1.7.2-20261112`。原20个冲突文件的真实标记已清理，未stage；index仍保留原冲突stage，供04固定候选merge SHA。没有创建提交、推送、移动引用或部署。
+
+完整中文报告、准确命令/环境、全部失败及后续复跑、逐文件前后SHA与构建manifest位于 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/upstream-sync-20261112/dev/`：`report.md/json`、`source-manifest.json`、`build-manifest.json`、`final-check.json`。编辑前真实冲突树封存在 `baseline/` 与 `baseline-manifest.json`；实际范围及后续明确授权见 `scope.md`、`api-scope.md`、`llm-scope.md`、`web-scope.md`。不把上游838文件的自动合并算作02本轮编写。
+
+### 最终实现与复用
+
+- 保留精确可信CNY quote、套餐冻结率/价格版本/N、模型准入、账号与operation/attempt/receipt归属，以及未知usage/成本语义。OpenAI缓存参数重试保留每次物理调用计量与PermissionError直通；Claude不透明SDK仅可信管理员维护调用并记录opaque audit，学生在SDK副作用前拒绝。
+- task-model helper绑定完整scoped配置，构造及每次stream核对可信payer、有效账号和套餐模型，拒绝跨账号复用与权限错误回退。reasoning恢复继续复用官方host/recovery和现有物理meter；真实隔离PlanStore+fake SDK回归验证恢复max_tokens重新预占，不另造双重预占链。
+- knowledge继续学生脱敏与异常直通；visual assets复用原版store/解析器及官方线性索引，保留递归提图、精确相对路径和provenance；RAG工具保留中英文、page_reference与scoped text拒绝。
+- API装配复用官方RouterLoader/module mount，清除自动合并留下的重复逐路由注册，本地plans/courses仍以learning鉴权单次挂载。router index和前端OpenAPI/类型均由原后端与原生成器生成，未手工择边；turn-protocol schema无语义变化，generated文件只被生成器规范行尾。
+- OAuth helper在所有副作用前复用管理员gate，保留partner拒绝与管理员原功能。session executor只移除过时第二实参，恢复失败正文/turn收尾。cron移除废弃导入及仅服务该逻辑的收集、改现有单参helper；该项明确是“同步核查中发现的既有产品缺陷”，三方证据 `api-cron-integration-evidence.json`，不是官方merge引入。
+- Web复用原版语言组件、SettingsStore账号ownership fence、ChatStateAdapter原请求/replacement协议、ChatComposer草稿/排队链。保留admission、queue/inputFooter、starter仅预填；恢复未确认submission时重放原wire及原operation，显式regenerate新operation；切换账号拒绝迟到管理写入。没有新增界面、主题、字体或全局CSS，Markdown/公式/代码沿既有渲染能力。
+- core保留course_study与官方creator及工具共同注册，teacher保留中文教学原则并接入官方不靠文字格式泄露练习关键细节约束；Docker保留国内源及官方fallback、Node22.23.4、运行HOME与两条production安装路径的ffmpeg。
+
+### 开发自测与未决结果
+
+已通过root 62项、套餐/turn/契约635项、API/身份422项、OAuth直接131项、cron 8项、最后全新隔离home的LLM 203项；完整结果见对应报告。Web相关Vitest225项、兼容22项、排队/草稿26项、最后fixture修正后设置30项、Node编译与33项通过，最终typecheck通过。各批次有交集，不相加。`node scripts/build.mjs` exit0，Next16.2.3生成49静态页及完整standalone；构建后记录1709项tracked Web输入与5238项输出SHA，没有另行取得全部输入的构建前逐字节快照；没有启动服务。
+
+契约导出、generated check、i18n parity通过；限定13文件ESLint exit0、0 errors/1个SettingsStore稳定回调依赖warning。全局i18n audit仍exit1：vi/tr/ja/pt各缺相同201 used keys，中文4717/4717缺词0。固定HEAD/官方对象同等审计、201条逐key归因及中文使用面见 `i18n-gap-report.md/json`；本轮新增缺词0，上游四locale未丢翻译。01决定本轮不扩804条非中文补译、不放宽检查；该结果不阻止本地候选merge，但不能声明全语种完工或生产质量。中文真实浏览器面由03核验。
+
+RAG受限集合65 passed/2 skipped/1明确deselected；被排除的managed-KB symlink用例在Windows因WinError1314未获通过，需合适环境补验。旧collection初始化、Temp ACL、Windows长路径、fixture权限/旧grant、generated冲突、typecheck、queue、cron6/1等失败均保留，根报告逐项给归因与后续结果，不覆盖或伪装通过。
+
+### 隔离复跑、Git例外与窗口释放
+
+`reproduce.md` 提供可直接执行的全新仓外 `DEEPTUTOR_HOME/TEMP/TMP/--basetemp`、`DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES=1` 与项目原生 `init_user_directories()` 默认初始化；只使用合成fixture，不复制真实data/settings。`run-root-regressions.py`、`run-api-regressions.py`、`run-llm-tests.py`和各报告给准确argv、独立label与日志入口，供03在同等条件独立复验。
+
+一次普通git status刷新了index stat缓存，二进制SHA由 `de94462a0eda636fdc0eb54749592bd3d2c61f41b83e295aee19fe2a9dd1d9d2` 变为 `1d758d56e17b4ee5ac7442fdef96d772811f539323c60102416679aff7eb75a6`。`index-refresh-audit.json`证明4673个stage-0条目的blob/mode与原AUTO_MERGE完全相同，60个unmerged stage与04快照精确一致，HEAD/MERGE_HEAD未变；没有暂存修复。不回写index字节；后续只读Git禁optional locks，04接手按该审计识别缓存刷新。
+
+OpenSpec保持33/39，6.2、6.3、7.4、7.5、7.6、8.5未勾，`quality_approved=false`。proposal/design/specs/tasks/git-review及依赖package/lock的保护哈希见final-check。01独占更新的execution-management第55节由04一并纳入候选，02未编辑。
+
+02完成本轮开发自测与交接后释放源码/测试及这两份开发文档窗口，主动通知新01。后续04先在sync分支固定候选merge SHA，03冻结独立验收，通过后产品分支才ff-only。真实PC/手机同条件前后截图、真实模型/API/费用/许可、质量集、Docker镜像构建和部署没有执行；不以fixture或build结果代替在线签收。

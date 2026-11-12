@@ -137,6 +137,7 @@ def test_seed_presets_creates_defaults(service: PersonaService) -> None:
     teacher = service.get_detail("teacher")
     assert teacher.description  # frontmatter description survived
     assert "# 教师模式" in teacher.content
+    assert "题干、要求和选项保持普通文本，不使用粗体或斜体" in teacher.content
 
 
 def test_seed_presets_is_idempotent_and_non_destructive(service: PersonaService) -> None:

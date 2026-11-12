@@ -194,7 +194,6 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
     from deeptutor.services.session import get_sqlite_session_store
     from deeptutor.services.session._turn_runtime_shared import (
         _assemble_persisted_answer,
-        _retracted_round_call_id,
         _should_capture_assistant_content,
     )
     from deeptutor.services.workspace.context import resolve_workspace_scope, workspace_context
@@ -253,7 +252,6 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
             final_text = ""
             errors: list[str] = []
             segments: list[tuple[str | None, str]] = []
-            retracted: set[str] = set()
             failure = None
             try:
                 async for event in get_turn_engine().execute(context):
@@ -264,9 +262,6 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
                         errors.append(event.content)
                     if _should_capture_assistant_content(event):
                         segments.append((meta.get("call_id"), event.content))
-                    call_id = _retracted_round_call_id(event)
-                    if call_id:
-                        retracted.add(call_id)
             except Exception as exc:
                 failure = exc
                 errors.append(str(exc))
@@ -276,7 +271,7 @@ async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
                 reset_llm_selection(llm_token)
 
             unfinished = bool(failure or errors or not final_text.strip())
-            final_text = final_text or _assemble_persisted_answer(segments, retracted)
+            final_text = final_text or _assemble_persisted_answer(segments)
             if not final_text.strip():
                 if failure:
                     raise failure

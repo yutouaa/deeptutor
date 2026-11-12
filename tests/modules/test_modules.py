@@ -20,6 +20,25 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setattr(lifecycle, "state_path", lambda: tmp_path / "modules.json")
 
 
+def test_installed_distributions_skip_core_and_absent_modules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(catalog, "source_checkout", lambda: False)
+    monkeypatch.setattr(catalog, "installed", lambda name: name in {"server", "web"})
+
+    distributions = catalog.installed_distributions()
+
+    assert distributions == ["deeptutor-server", "deeptutor-web"]
+
+
+def test_installed_distributions_are_empty_in_a_source_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(catalog, "source_checkout", lambda: True)
+
+    assert catalog.installed_distributions() == []
+
+
 def test_dependent_disable_requires_explicit_order():
     assert "reading" in lifecycle.plan("disable", "knowledge")["blocked_by"]
     with pytest.raises(lifecycle.ModuleLifecycleError, match="Required by"):
@@ -78,6 +97,23 @@ def test_core_cannot_be_removed():
     for action in ("disable", "uninstall"):
         with pytest.raises(lifecycle.ModuleLifecycleError, match="core module"):
             lifecycle.plan(action, "core")
+
+
+def test_core_registers_course_study_and_creator_together():
+    from deeptutor.capabilities.registry import all_loop_capabilities
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+
+    assert {"course_study", "creator"} <= {entry.name for entry in all_loop_capabilities()}
+    registry = ToolRegistry()
+    registry.load_builtins()
+    for name in (
+        "course_overview",
+        "course_material",
+        "course_edit",
+        "course_handoff",
+        "propose_creation",
+    ):
+        assert registry.get(name) is not None
 
 
 def test_core_does_not_offer_tools_owned_by_missing_features(monkeypatch):

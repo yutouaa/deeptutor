@@ -391,3 +391,20 @@
 当前完整交付为source-manifest.json的220文件（190 modified、30 new），不把01同时更新的execution-management.md/qa-plan.md计为02写入。before-manifest.json封存296文件；两份turn protocol、points/provider-factory/identity及10个strict meter函数与BEFORE一致，proposal/design/specs未动。独立构建1428输入0漂移、4829输出SHA，完整后端453、Vitest735、Node1319通过，命令/限制见自身handoff最新小节。
 
 02仅按本轮批准更新7.1–7.3/8.1–8.4开发任务状态，8.5和独立验收、真实消费/部署/Git门禁保持未勾。源码、测试及本线程开发文档窗口现交回01；没有服务、真实API/许可/付费模型、质量集、主data、06/03数据或依赖/锁文件写入。
+
+## 2026-11-12 官方v1.7.2同步兼容窗口
+
+本轮仅按01开放范围解决既有merge树及明确追加兼容接点；精确逐文件before/after SHA、大小和编写角色见 `C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/upstream-sync-20261112/dev/source-manifest.json`，编辑前登记在同目录 `scope.md` 与三个子scope。原20冲突文件均保留可审查合并决策，不整文件盲目择边。固定product/upstream/base、具体行为与全部自测见自身handoff最新节和仓外 `report.md/json`。
+
+- 原20冲突：Dockerfile、research/token_tracker、knowledge router、core module manifest、openai_compat_provider、中文teacher persona、rag/visual_assets、builtin tools、pricing test；Web partners/new、ConnectedAgents、ChatComposer、PartnerConfigure、ChatStateAdapter、SettingsStore；generated/api.ts、schema/openapi.json；partner-chat-continuity/provider-registry-workflow/settings-unified-draft三个测试。
+- 额外实际源码：`deeptutor/services/llm/provider_core/claude_code_provider.py`、`deeptutor/services/model_selection/task_agent.py`、`deeptutor/multi_user/model_access.py`；契约必需 `deeptutor/api/main.py` 与原脚本生成的 `deeptutor/api/router_index.json`；01明确追加 `deeptutor/api/routers/settings.py`、`deeptutor/services/session/turns/executor.py`、`deeptutor/services/cron/executor.py`。reasoning_recovery/loop_host在授权范围只审查和回归，本轮保留官方实现，不制造编辑。
+- 原生成器同时规范 `web/contracts/generated/turn-protocol.ts` 的CRLF为LF，规范化后内容与编辑前相同、Git无语义diff；`web/contracts/schema/turn-protocol.json`未改变。契约必须由真实后端导出及既有generator生成，生成来源和SHA在总报告。
+- 直接既有Python回归：persona_service、modules、frontend_contract_export、settings_router、codex_oauth_scope、cron_executor、Claude provider、Responses prompt cache、task_agent、owner_bound_models、call_wiring、visual_assets、rag_selector_contract。每个精确完整路径均在source manifest与对应子scope；owner-bound旧grant fixture迁移为真实隔离套餐fixture，不恢复legacy grants。
+- Web额外直接回归：`web/tests/chat-failed-submission-recovery.spec.tsx`、`web/tests/composer-keyboard-admission.spec.tsx`、`web/tests/learning-display-settings.spec.tsx`、`web/tests/settings-theme-failed-load.spec.tsx`。
+- 开发文档只追加本文件与implementation-handoff；不编辑proposal/design/specs/tasks/git-review，不写03验收材料。`execution-management.md`的同期变更由01编写，单独列作其他角色变更，不算02源码增量。
+
+cron按“同步核查中发现的既有产品缺陷”分类；三方归因 `api-cron-integration-evidence.json`，首轮6通过/1失败及修复后8通过均保留。其余所有实际失败、修复、fixture/环境归因和未决项在 `report.md/json`，不只列最终绿色结果。
+
+源码/构建manifest与 `reproduce.md` 提供同等隔离默认配置初始化、准确复跑命令。index二进制stat缓存刷新例外见 `index-refresh-audit.json`：4673条stage-0 blob/mode、60个unmerged stage与04原快照一致；没有stage/commit/refs变动。HEAD/MERGE_HEAD仍固定，04随后负责固定候选merge SHA，03再冻结验收。
+
+本轮开发交接后释放源码及开发文档窗口。OpenSpec仍33/39、`quality_approved=false`；全局i18n四个非中文locale各201缺词及Windows symlink缺证明确未决，中文静态缺词0。未执行真实浏览器前后截图、真实模型/API/许可/质量集、Docker镜像构建或部署，未改主data/settings/依赖；不代03或用户签收。

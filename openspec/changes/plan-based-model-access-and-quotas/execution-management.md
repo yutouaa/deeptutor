@@ -571,3 +571,14 @@
 - 03 报告：[qa-r10-candidate-20261024/20261024T130748Z-03-r10/report.md](C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-r10-candidate-20261024/20261024T130748Z-03-r10/report.md)，矩阵：[matrix.json](C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/qa-r10-candidate-20261024/20261024T130748Z-03-r10/matrix.json)。候选血缘、health/listener、未认证 WS 和学生 `me` 白名单通过；当前 UI 源级检查为 `PASS-SRC`，不等于浏览器视觉通过。
 - 认证/权限与 CNY 保存列为 `BLOCKED-ENV`/`NOT-EXECUTED`：copied home settings 使匿名管理/价格接口返回 200，学生登录无 cookie，候选账根没有 price/conversion/template 数据；03 未伪造 401、CNY CAS 或套餐变更证据。
 - Chrome 仍只有用户1 profile，标记 `ENV-B05-ISOLATION-01`，截图 0；provider/model/key/API=0，`quality_approved=false`，真实模型/真机/学生试用/生产仍未验。03 未修改源码/测试/OpenSpec/Git；06 已按精确 PID 停止 r10。
+
+## 55. 官方 v1.7.2 同步协调窗口（2026-11-12）
+
+- 用户本轮授权“拉取远端官方最新更新合并到我的 git 里”，包含必要本地合并提交；未新增推送、部署或真实模型消费授权。01 仅协调与记录，04 管理 Git，02 修复集成，03 独立验收，06 准备隔离依赖。
+- 04 本轮 fetch 核实官方 `main`/`v1.7.2` 为 `60fb3bdfddb30b7740c7ce3bd9b28d908f2af6db`，本地 `main` 通过祖先检查后 ff-only 对齐。原产品 `feature/plan-based-model-access-and-quotas` 为 `a61616fca70332551622c9baf928f16fafb4f5ba`，起始工作区干净；`develop` 未移动，未创建或推进 `production`。
+- 从原产品建立 `sync/upstream-v1.7.2-20261112`，合并出现 20 文件、42 冲突块。04 已保留三方索引和合并状态并释放写窗，报告：`C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/upstream-sync-20261112/git/report.md`。
+- 02 持有唯一业务源码窗口：先处理上述精确冲突，再核查 SDK 前门禁、任务模型套餐归属、逐 attempt 推理恢复预算及原请求重放。契约由后端重新生成；直接契约源 `api/main.py` 的重复注册及必要路由索引纳入最小修复。已另开 `api/routers/settings.py` 的 OAuth 管理员 helper、`services/session/turns/executor.py` 的过时实参；`services/cron/executor.py` 仅允许经证据确认的本次集成兼容修复。路径、依据及直接回归由 02 写入 scope/交接，不扩展套餐产品设计。
+- 保留人民币价格/N 和费率冻结、套餐准入、可信扣额账号、receipt/unknown 恢复、中文化、知识库图片来源及国内构建源回退，同时合入官方功能与 UI；禁止整文件择边抹去任一方必要行为。
+- 06 已准备本地 `web/node_modules`，TypeScript/Vitest/独立 DOM 冒烟可运行，package/lock 哈希未变；报告在同一交接根的 `environment/report.md`。安装钩子跳过、正式构建及产品浏览器仍需本次独立证据。
+- 03 仅完成只读准备，未冻结候选、未签本次 QA。后续顺序为：02 自测并释放源码 → 04 创建固定候选合并 SHA → 冻结源码并交 03 独立回归 → 03 释放后由 04 将原产品 ff-only 到通过的候选。失败先记录并释放，再给 02 最小修复窗口。
+- 本次开发自测、独立 QA、真实模型/教学质量、真机/学生试用和生产验证分别记录；不沿用历史测试数字。原有 6.2、6.3、7.4–7.6、8.5 门禁不因 Git 同步自动勾选或归档，`quality_approved=false`。

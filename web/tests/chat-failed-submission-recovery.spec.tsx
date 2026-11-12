@@ -8,6 +8,7 @@ import {
 import { buildVisiblePath } from "@/lib/message-branches";
 import { initI18n } from "@/i18n/init";
 import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
+import * as notifications from "@/lib/notifications";
 import {
   resetReadingTurnState, setReadingMaterial, setReadingViewport,
   setReadingWorkspace,
@@ -64,6 +65,7 @@ vi.mock("@/features/chat/transport/UnifiedTurnClient", () => ({
       fixture.sent.push(message);
       return Promise.resolve(true);
     }
+    cancelCurrentTurn() { return Promise.resolve(true); }
     setResumeState() {}
   },
 }));
@@ -97,7 +99,13 @@ vi.mock("@/lib/session-api", () => ({
   },
   updateBranchSelection: async () => ({}),
   updateSessionTitle: async () => fixture.session ?? {},
-  updateSessionReplyLanguage: async () => fixture.session ?? {},
+  updateSessionReplyLanguage: async (
+    _sessionId: string,
+    language: string | null,
+  ) => ({
+    ...(fixture.session ?? {}),
+    preferences: { reply_language_override: language },
+  }),
 }));
 
 /** A server transcript: one completed user/assistant exchange. */
@@ -184,6 +192,11 @@ function Harness() {
         const draft = state.messages.find((message) => message.failedSubmission);
         if (typeof draft?.id === "number") void editMessage(draft.id, "Second edit");
       }}>Edit second version</button>
+      <button onClick={() => {
+        const saved = [...state.messages].reverse().find((message) =>
+          message.role === "user" && !message.failedSubmission && message.requestSnapshot);
+        if (typeof saved?.id === "number") void editMessage(saved.id, "Edited with new settings");
+      }}>Edit saved question</button>
       <button onClick={() => {
         const draft = state.messages.find((message) => message.failedSubmission);
         if (typeof draft?.id === "number") void retryFailedSubmission(draft.id);
@@ -509,7 +522,7 @@ it("preserves a stopped-before-admission draft across reload", async () => {
   render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
   await act(async () => fireEvent.click(screen.getByText("Load")));
   fireEvent.click(screen.getByText("Send"));
-  fireEvent.click(screen.getByText("Stop"));
+  await act(async () => fireEvent.click(screen.getByText("Stop")));
   expect(readMessages().at(-1)).toMatchObject({ content: "Hello offline", failed: true });
   await act(async () => fireEvent.click(screen.getByText("Load")));
   expect(readMessages().at(-1)).toMatchObject({ content: "Hello offline", failed: true });
@@ -609,7 +622,7 @@ it("marks a submission the server never received as unsent, not a failed reply",
 
 it("restores the unsent submission after a reload and resends it on retry", async () => {
   fixture.session = completedServerSession();
-  seedUnsentSubmission();
+  const originalId = seedUnsentSubmission();
   fixture.connected = true;
   render(
     <ChatStateAdapterProvider>
@@ -627,17 +640,17 @@ it("restores the unsent submission after a reload and resends it on retry", asyn
   ]);
   expect(screen.getByTestId("submissionFailed").textContent).toBe("true");
 
-  // Retry: the server transcript lacks the row, so it is resent as a new
-  // turn from the stored snapshot (no duplicate user bubble).
+  // This legacy record lacks its wire body. Fence its old reservation before
+  // replacement so a previously accepted request cannot execute twice.
   await act(async () => {
     fireEvent.click(screen.getByText("Resend"));
   });
   await vi.waitFor(() => {
-    const start = fixture.sent.find(
-      (message) => message.type === "start_turn",
-    );
-    expect(start).toMatchObject({ content: "Hello offline" });
+    expect(fixture.replacementCalls.at(-1)).toMatchObject({
+      original: originalId, request: { content: "Hello offline" },
+    });
   });
+  expect(fixture.sent.some(message => message.type === "start_turn")).toBe(false);
   // The turn completes: the server owns the transcript again and the
   // stored record is dropped.
   await act(async () => {
@@ -875,6 +888,40 @@ it("retries a failed draft with its original settings after live settings change
   }
 });
 
+it("edits a saved question with the live model and reply language (#2106)", async () => {
+  fixture.session = {
+    ...completedServerSession(),
+    messages: [{
+      id: 7, session_id: "s1", role: "user", content: "Explain binary search",
+      events: [], attachments: [], created_at: 7, parent_message_id: null,
+      metadata: { request_snapshot: {
+        content: "Explain binary search", capability: "chat", language: "en",
+        enabledTools: ["reason"], knowledgeBases: ["kb-1"],
+        llmSelection: { model_id: "model-a", profile_id: "profile-a" },
+      } },
+    }],
+  };
+  fixture.connected = true;
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  await act(async () => { fireEvent.click(screen.getByText("Change live settings")); });
+  await act(async () => { fireEvent.click(screen.getByText("Edit saved question")); });
+  const sent = fixture.sent.at(-1) as Record<string, unknown>;
+  // The question's material context carries over to the new branch…
+  expect(sent).toMatchObject({
+    type: "start_turn", content: "Edited with new settings",
+    capability: "chat", tools: ["reason"], knowledge_bases: ["kb-1"],
+  });
+  // …but the model and reply language are the ones picked after it was saved.
+  expect(sent).toMatchObject({
+    llm_selection: { model_id: "other-model", profile_id: "other-profile" },
+    language: "zh",
+  });
+  // The session already carries its language as a server-side preference, so
+  // only the resolved answer language travels with the turn.
+  expect(sent).not.toHaveProperty("reply_language_override");
+});
+
 it("retries the original reading viewport after the live document changes", async () => {
   vi.useFakeTimers();
   try {
@@ -916,7 +963,7 @@ it("Stop before admission cannot erase another tab's newer same-ID retry", async
       capability: original?.capability,
       requestSnapshot: original?.requestSnapshot,
     });
-    fireEvent.click(screen.getByText("Stop"));
+    await act(async () => fireEvent.click(screen.getByText("Stop")));
     expect(readFailedSubmission("draft:general")?.submissionId)
       .toBe(original?.submissionId);
     expect(screen.getByTestId("submissionFailed").textContent).toBe("true");
@@ -967,6 +1014,7 @@ it("restores the failed draft when /chat remounts under the same provider", () =
 });
 
 it("keeps a start_turn_rejected submission as an unsent user row across reload", async () => {
+  const notify = vi.spyOn(notifications, "notify");
   fixture.connected = true;
   fixture.session = completedServerSession();
   const firstView = render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
@@ -983,6 +1031,7 @@ it("keeps a start_turn_rejected submission as an unsent user row across reload",
     role: "user", content: "Hello offline", failed: true,
   });
   expect(readFailedSubmissions("s1")).toHaveLength(1);
+  expect(notify).toHaveBeenCalledWith("Turn rejected", expect.objectContaining({ tone: "error" }));
   firstView.unmount();
   render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
   await act(async () => { fireEvent.click(screen.getByText("Load")); });
@@ -990,6 +1039,54 @@ it("keeps a start_turn_rejected submission as an unsent user row across reload",
     role: "user", content: "Hello offline", failed: true,
   });
   expect(screen.getByTestId("lastTurnFailed").textContent).toBe("true");
+});
+
+it.each(["Retry first unsent", "Resend"])("%s replays the original wire request after reload even when the transcript advances", async (action) => {
+  fixture.connected = true;
+  fixture.session = completedServerSession();
+  const first = render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => fireEvent.click(screen.getByText("Load")));
+  await act(async () => fireEvent.click(screen.getByText("Send")));
+  const original = structuredClone(fixture.sent.find(message => message.type === "start_turn")!);
+  expect(original.parent_message_id).toBe(2);
+  expect(readFailedSubmissions("s1")[0].requestSnapshot).toMatchObject({ submissionRequest: original });
+  first.unmount();
+  const messages = fixture.session.messages as Array<Record<string, unknown>>;
+  messages.push(
+    { ...messages[0], id: 3, content: "Another tab's question", parent_message_id: 2 },
+    { ...messages[1], id: 4, content: "Another answer", parent_message_id: 3 },
+  );
+  fixture.sent = [];
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => fireEvent.click(screen.getByText("Load")));
+  await act(async () => fireEvent.click(screen.getByText("Change live settings")));
+  await act(async () => fireEvent.click(screen.getByText(action)));
+  expect(fixture.sent.find(message => message.type === "start_turn")).toEqual(original);
+  expect(fixture.replacementCalls).toHaveLength(0);
+});
+
+it.each(["Hello offline", ""])("recovers legacy draft %j by fencing its old ID before retrying", async (content) => {
+  fixture.connected = true;
+  fixture.session = completedServerSession();
+  storeFailedSubmission("s1", { content, requestSnapshot: {
+    content, capability: "chat", enabledTools: [], knowledgeBases: [], language: "en",
+    attachments: [{ type: "image", base64: "YWJj", filename: "source.png" }],
+  } });
+  const originalId = readFailedSubmissions("s1")[0].submissionId;
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => fireEvent.click(screen.getByText("Load")));
+  await act(async () => fireEvent.click(screen.getByText("Retry first unsent")));
+  expect(fixture.replacementCalls).toHaveLength(1);
+  expect(fixture.replacementCalls[0].original).toBe(originalId);
+  expect(fixture.replacementCalls[0].request.content).toBe(content);
+  expect(fixture.replacementCalls[0].request.attachments).toEqual([
+    { type: "image", base64: "YWJj", filename: "source.png" },
+  ]);
+  expect(fixture.replacementCalls[0].request.client_submission_id).not.toBe(originalId);
+  expect(fixture.sent).toEqual([{ type: "subscribe_turn", turn_id: "edited-turn", after_seq: 0 }]);
+  expect(readFailedSubmissions("s1").map(record => record.submissionId)).toEqual([
+    fixture.replacementCalls[0].request.client_submission_id,
+  ]);
 });
 
 it("keeps both unsent messages when a second direct send fails", async () => {
@@ -1115,10 +1212,12 @@ it("does not mistake another tab's identical text for this submission", async ()
   expect(readFailedSubmissions("s1")).toHaveLength(1);
   fixture.connected = true;
   await act(async () => { fireEvent.click(screen.getByText("Resend")); });
-  const retryId = fixture.sent.at(-1)?.client_submission_id;
+  const replacement = fixture.replacementCalls.at(-1);
+  expect(replacement?.original).toBe(ownId);
+  const retryId = replacement?.request.client_submission_id;
   expect(retryId).toEqual(expect.any(String));
   expect(retryId).not.toBe(ownId);
-  expect(fixture.sent.at(-1)).toMatchObject({
+  expect(replacement?.request).toMatchObject({
     type: "start_turn", content: "Hello offline", client_submission_id: retryId,
   });
   expect(fixture.sent.some((command) => command.type === "regenerate")).toBe(false);
@@ -1658,4 +1757,76 @@ it("preserves an original unsent draft when the backend lacks atomic replacement
   expect(fixture.sent).toEqual([]);
   expect(readFailedSubmissions("s1")).toEqual(before);
   expect(readMessages().some(message => message.content === "Original unsupported draft")).toBe(true);
+});
+
+it("resends a saved failed turn with the model and reply language selected now", async () => {
+  fixture.session = {
+    ...completedServerSession(),
+    status: "failed",
+    messages: [{
+      id: 3,
+      session_id: "s1",
+      role: "user",
+      content: "B",
+      events: [],
+      attachments: [],
+      created_at: 3,
+      parent_message_id: null,
+      metadata: {
+        request_snapshot: {
+          content: "B",
+          capability: "chat",
+          language: "en",
+          llmSelection: { model_id: "model-a", profile_id: "profile-a" },
+        },
+      },
+    }, {
+      id: 4,
+      session_id: "s1",
+      role: "assistant",
+      content: "the turn failed",
+      events: [],
+      attachments: [],
+      created_at: 4,
+      parent_message_id: 3,
+    }],
+  };
+  fixture.connected = true;
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  // The server echoes the persisted reply-language preference.
+  (fixture.session.preferences as Record<string, unknown>).reply_language_override = "zh";
+  await act(async () => { fireEvent.click(screen.getByText("Change live settings")); });
+  await act(async () => { fireEvent.click(screen.getByText("Resend")); });
+  expect(fixture.sent.at(-1)).toMatchObject({
+    type: "regenerate",
+    operation_id: expect.any(String),
+    session_id: "s1",
+    overrides: {
+      replay_snapshot: true,
+      llm_selection: { model_id: "other-model", profile_id: "other-profile" },
+      language: "zh",
+    },
+  });
+});
+
+it("keeps the original settings when an unsent message is edited", async () => {
+  fixture.session = completedServerSession();
+  fixture.connected = true;
+  storeFailedSubmission("s1", { submissionId: "original-edit", content: "Original", requestSnapshot: {
+    content: "Original", capability: "chat", language: "en",
+    llmSelection: { model_id: "model-a", profile_id: "profile-a" },
+    enabledTools: [], knowledgeBases: [],
+  } });
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  await act(async () => { fireEvent.click(screen.getByText("Change live settings")); });
+  await act(async () => { fireEvent.click(screen.getByText("Edit first unsent")); });
+  expect(fixture.replacementCalls).toHaveLength(1);
+  // An unsent submission keeps its own parameters: its submission id may
+  // already be reserved, and a changed request would no longer match it.
+  expect(fixture.replacementCalls[0].request).toMatchObject({
+    llm_selection: { model_id: "model-a", profile_id: "profile-a" },
+    language: "en",
+  });
 });

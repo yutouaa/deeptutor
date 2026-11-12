@@ -312,3 +312,30 @@ BREAKING CHANGE: 学生的新收费模型调用改由有效套餐与可预占额
 - `openspec/changes/plan-based-model-access-and-quotas/specs/plan-access-desktop-ui/spec.md`
 - `openspec/changes/plan-based-model-access-and-quotas/specs/plan-based-model-access/spec.md`
 - `openspec/changes/plan-based-model-access-and-quotas/tasks.md`
+
+
+## 2026-11-12 官方 v1.7.2 同步窗口
+
+本节是 04 的当前 Git 交接；上文历史预核不代表本次合并或独立 QA 已通过。01 本轮授权 fetch、官方 main 的 ff-only 更新、独立候选分支及本地合并提交；没有 push、部署或真实模型/API 授权。
+
+- 原产品分支：`feature/plan-based-model-access-and-quotas`；原始及当前分支引用均为 `a61616fca70332551622c9baf928f16fafb4f5ba`，开始时工作区干净。
+- 远端实查：origin=`git@github.com:yutouaa/deeptutor.git`；upstream=`https://github.com/HKUDS/DeepTutor.git`。本轮已 `fetch upstream --tags`，官方在线 HEAD 指向 `refs/heads/main`。
+- 官方目标：`60fb3bdfddb30b7740c7ce3bd9b28d908f2af6db`，发布提交日期 2026-11-06，源码版本及标签均为 `v1.7.2`。annotated tag 对象为 `9dbbceec99d34ee2baab1d6a40b2ef590c342d9e`，其 peeled commit 为上述目标；不把 tag 对象当合并提交。
+- 官方共同基线及更新前 main：`1ea7df155447f4caf0e3abc86b3ff5395479cd4a`。祖先检查通过，左右分叉为 `0/651`；已在 main 执行 `merge --ff-only` 更新至目标。没有移动 develop；本地不存在 production 分支，没有创建它。
+- 本次候选分支：`sync/upstream-v1.7.2-20261112`，从原产品 HEAD 创建；执行 `merge --no-ff --no-commit 60fb3bdfddb30b7740c7ce3bd9b28d908f2af6db` 后出现 **20 文件、42 冲突块**。当前候选 HEAD 仍是原产品提交，`MERGE_HEAD` 为官方目标，尚无候选 merge SHA；保留三方 index 和 merge state，不选择整段 ours/theirs、不替 02 解源码冲突。
+- 官方增量：651 个提交、838 个文件，+92857/-11844；与本地改动交叠 95 文件。新增桌面壳、creation drafts、朗读/模型发现/新 provider、task model 修复路径、reasoning recovery，以及会话和图片检索修复；详见仓外报告。
+
+### 处理顺序与语义约束
+
+1. 02 在现有 merge state 中逐文件处理后端、注册表、前端、测试冲突。保留本地 CNY/冻结价格与 N、套餐 admission、可信账号、operation/receipt 恢复、中文化、图片 provenance、原版 UI，以及 APT/PIP/npm/Rustup 镜像和官方回退。Docker 将官方 ffmpeg 纳入镜像与回退两套安装，同时保留新版 Node pin 和 HOME。
+2. 两个生成契约文件先不手工择边；后端源冲突解决后，重新导出 OpenAPI 并 generate/check TypeScript，课程、plans/pricing、operation 和官方 creation 等接口均须保留。
+3. 文本无冲突不代表语义已兼容：重点核查 Claude Code SDK 的学生副作用前门禁、task model 的套餐身份/权限、reasoning recovery 新输出硬界逐 attempt 预占，以及未确认 submission 原 ID/原请求重放与用户显式新执行的区别。推荐处理是待 02/03 复核的建议，非已经实施或通过。
+4. 02 完成并释放后由 01 冻结候选，03 独立 QA；通过后另开 04 窗口完成候选提交/复核，才允许将原产品分支 ff-only 到候选。此窗口没有新增 push 授权。
+
+### 当前验证及门禁
+
+Git 对象连通性检查、已暂存自动合并部分的 `git diff --cached --check`、OpenSpec strict validate 通过；已知 20 冲突文件之外的变更源码未发现额外行首冲突标记。完整工作树 `git diff --check` 因保留冲突标记返回 2，不能报告为通过；类型、测试、契约生成、构建、浏览器均未运行。套餐 store/router/UI 专属路径相对原产品的暂存差异为空，但新调用方仍需回归。
+
+`tasks.md` 仍为 33/39；6.2、6.3、7.4、7.5、7.6、8.5 未勾选，`quality_approved=false`，不归档 Phase3。没有读写密钥/运行数据，没有安装依赖，没有 push/部署/reset/clean。`docs/` 和 `.agents/` 继续 ignored 且本地保留；`.codegraph/` 不存在，没有新建索引。
+
+完整报告与逐文件冲突 patch/三方对象、依赖迁移和回归建议：`C:/Users/yuqingxiang/.codex/artifacts/deeptutor-plan-quotas/upstream-sync-20261112/git/report.md`、`report.json`、`conflicts.json`。04 在本轮交回后释放 Git/源码窗口，允许 01 派 02 处理上述冲突；03 与产品快进仍待后续窗口。

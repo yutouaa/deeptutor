@@ -76,6 +76,11 @@ def wired(tmp_path, monkeypatch, request):
         request.node, "callspec", None
     ) is None or request.node.callspec.params.get("referenced", True)
     install_price_catalog(monkeypatch, configs, referenced=referenced)
+    quota_points = (
+        request.node.callspec.params.get("quota_points", "10")
+        if getattr(request.node, "callspec", None)
+        else "10"
+    )
     payload = {
         "operation_id": "template",
         "kind": "plan",
@@ -83,8 +88,8 @@ def wired(tmp_path, monkeypatch, request):
         "name": "隔离 fixture",
         "level": 1,
         "duration_days": 14,
-        "total_points": "10",
-        "weekly_points": "10",
+        "total_points": quota_points,
+        "weekly_points": quota_points,
         "models": models,
     }
     template = store.save_template("admin", make_priced_payload(store, "admin", payload))
@@ -1120,12 +1125,137 @@ async def test_raw_token_cap_overrun_disables_meter_even_when_cost_is_below_hold
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "provider_name", ["openai_codex", "codebuddy", "codebuddy_http", "github_copilot"]
+    "unknown_first,quota_points,next_budget,error_code",
+    [
+        (False, "10", 2048, None),
+        (False, "0.387", 2048, "admission_insufficient"),
+        (False, "10", 16385, "unmetered_path"),
+        (True, "10", 2048, None),
+        (True, "0.7", 2048, "admission_insufficient"),
+        (True, "10", 16385, "unmetered_path"),
+    ],
+)
+async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send(
+    wired, monkeypatch, unknown_first, quota_points, next_budget, error_code
+):
+    from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
+    from deeptutor.agents.loop import pipeline as pipeline_module
+    from deeptutor.agents.loop.agent_loop import AgentLoop
+    from deeptutor.agents.loop.loop_host import AgentLoopHost
+    from deeptutor.agents.loop.loop_state import AgentLoopState
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.runtime.agentic import client as client_module
+    from deeptutor.runtime.stream_bus import StreamBus
+    from deeptutor.services.llm.config import reset_scoped_llm_config, set_scoped_llm_config
+
+    store, configs, identity = wired
+    config = configs["openai"]
+    sent = []
+
+    async def create(**body):
+        attempts = store.settlement(identity.operation_id, identity.account_id)["attempts"]
+        assert attempts[-1]["status"] == "dispatching"
+        sent.append(body)
+        first = len(sent) == 1
+        usage = None if first and unknown_first else {
+            "prompt_tokens": 100,
+            "completion_tokens": 1024 if first else 10,
+            "total_tokens": 1124 if first else 110,
+            "prompt_tokens_details": {"cached_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 0},
+        }
+
+        async def chunks():
+            # Only the reasoning-only stream shape is simulated; physical admission,
+            # strict raw usage normalization and SQLite reserve/settlement are real.
+            yield NS(
+                model=config.model,
+                choices=[NS(
+                    delta=NS(
+                        content=None if first else "Recovered answer",
+                        reasoning_content="private" if first else None,
+                        tool_calls=None,
+                    ),
+                    finish_reason="length" if first else "stop",
+                )],
+                usage=usage,
+            )
+
+        return chunks()
+
+    monkeypatch.setattr(
+        client_module, "AsyncOpenAI", lambda **kwargs: NS(chat=NS(completions=NS(create=create)))
+    )
+    monkeypatch.setattr(
+        pipeline_module,
+        "get_chat_params",
+        lambda: {
+            "responding": {"max_tokens": 1024},
+            "reasoning_budget_recovery": {
+                "strategy": "increase_output_budget", "max_tokens": next_budget,
+            },
+        },
+    )
+    token = set_scoped_llm_config(config)
+    try:
+        pipeline = AgenticChatPipeline(language="en")
+        client = client_module._build_openai_client(
+            pipeline._client_config, disable_ssl_verify=False
+        )
+        context = UnifiedContext(session_id="recovery", user_message="Solve")
+        loop = AgentLoop(
+            pipeline=pipeline, context=context, stream=StreamBus(), client=client,
+            enabled_tools=[], tool_schemas=None,
+        )
+        host = AgentLoopHost(
+            loop, [{"role": "user", "content": "Solve"}], AgentLoopState(), 0
+        )
+        with billing_scope(identity):
+            result = await host.call_round(settling=False, first=True)
+            assert result["reasoningBudgetExhausted"]
+            before = store.settlement(identity.operation_id, identity.account_id)
+            await host.continue_truncated()
+            if error_code:
+                with pytest.raises(PlanAccessError) as caught:
+                    await host.call_round(settling=False, first=False)
+                assert caught.value.code == error_code
+            else:
+                await host.call_round(settling=False, first=False)
+                assert host.result.visible_text == "Recovered answer"
+    finally:
+        reset_scoped_llm_config(token)
+
+    assert [body.get("max_completion_tokens", body.get("max_tokens")) for body in sent] == (
+        [1024] if error_code else [1024, next_budget]
+    )
+    after = store.settlement(identity.operation_id, identity.account_id)
+    assert after["attempts"][0] == before["attempts"][0]
+    expected_statuses = ["pending_reconciliation" if unknown_first else "settled"]
+    if not error_code:
+        expected_statuses.append("settled")
+    assert [attempt["status"] for attempt in after["attempts"]] == expected_statuses
+    rates = store.model_rate("student", "openai", "model")["rates"]
+    expected_bounds = [
+        metrics.plan_request_bound(config, "openai_text_v1", "chat", body, rates)
+        for body in sent
+    ]
+    assert [int(attempt["upper_bound_units"]) for attempt in after["attempts"]] == expected_bounds
+    assert int(after["held_units"]) == (expected_bounds[0] if unknown_first else 0)
+    assert len({attempt["attempt_id"] for attempt in after["attempts"]}) == len(sent)
+    assert pipeline.loop_max_tokens == 1024
+    if not error_code:
+        assert expected_bounds[1] > expected_bounds[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider_name", ["openai_codex", "codebuddy", "codebuddy_http", "github_copilot", "claude_code"]
 )
 async def test_unmetered_native_paths_deny_student_before_credentials_or_sdk(
     wired, monkeypatch, provider_name
 ):
     from deeptutor.services.llm.provider_core.codebuddy_http_provider import CodeBuddyHTTPProvider
+    from deeptutor.services.llm.provider_core import claude_code_provider
     from deeptutor.services.llm.provider_core.codebuddy_provider import CodeBuddyProvider
     from deeptutor.services.llm.provider_core.github_copilot_provider import GitHubCopilotProvider
     from deeptutor.services.llm.provider_core.openai_codex_provider import OpenAICodexProvider
@@ -1136,6 +1266,7 @@ async def test_unmetered_native_paths_deny_student_before_credentials_or_sdk(
         "codebuddy": CodeBuddyProvider,
         "codebuddy_http": CodeBuddyHTTPProvider,
         "github_copilot": GitHubCopilotProvider,
+        "claude_code": claude_code_provider.ClaudeCodeProvider,
     }[provider_name]
     provider = object.__new__(cls)
     provider.default_model = "unmetered"
@@ -1147,6 +1278,9 @@ async def test_unmetered_native_paths_deny_student_before_credentials_or_sdk(
     for method in ("_ensure_api_key", "_ensure_auth", "_load_token"):
         if hasattr(cls, method):
             monkeypatch.setattr(provider, method, forbidden)
+    monkeypatch.setattr(
+        claude_code_provider, "_load_sdk", lambda: pytest.fail("Denied path loaded Claude SDK")
+    )
     with billing_scope(identity), pytest.raises(PlanAccessError) as caught:
         await provider.chat(messages=[{"role": "user", "content": "test"}])
     assert caught.value.code == "unmetered_path"

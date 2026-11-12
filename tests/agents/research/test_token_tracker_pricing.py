@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from deeptutor.agents.research.utils.token_tracker import TokenTracker
 
 
@@ -118,4 +120,23 @@ def test_token_counts_still_preserved_without_quote():
         token_counts={"prompt_tokens": 30, "completion_tokens": 20},
     )
     assert tracker.get_summary()["total_tokens"] == 50
+    assert tracker.get_summary()["total_cost_cny"] is None
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["gpt-4o-mini-2024-07-18", "openai/gpt-4o-mini", "gpt-4o-2024-08-06"],
+)
+def test_dated_and_prefixed_models_require_an_exact_cny_quote(model):
+    tracker = TokenTracker(prefer_tiktoken=False)
+    call = _call(model=model)
+    tracker.add_usage(**call)
+    assert tracker.get_summary()["total_cost_cny"] == "0.00046"
+
+    call["price_cny"]["model"] = "gpt-4o"
+    tracker.add_usage(**call)
+    assert tracker.usage_records[-1].cost_cny is None
+
+    call["price_cny"] = None
+    tracker.add_usage(**call)
     assert tracker.get_summary()["total_cost_cny"] is None

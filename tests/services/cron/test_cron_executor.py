@@ -94,8 +94,9 @@ async def test_unknown_prior_dispatch_does_not_resend_and_changed_body_cannot_re
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("partial_source", ["stream", "exception"])
 async def test_failed_cron_keeps_visible_partial_in_original_session(
-    dispatch, tmp_path, monkeypatch
+    dispatch, tmp_path, monkeypatch, partial_source
 ):
     from deeptutor.core.stream import StreamEvent, StreamEventType
     from deeptutor.multi_user import model_access
@@ -118,10 +119,16 @@ async def test_failed_cron_keeps_visible_partial_in_original_session(
     class Engine:
         async def execute(self, context):
             calls.append(context.session_id)
-            yield StreamEvent(
-                type=StreamEventType.CONTENT, content="Visible unfinished answer", source="chat"
-            )
-            raise PlanAccessError("ledger_unavailable", "controlled settlement failure")
+            if partial_source == "stream":
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT,
+                    content="Visible unfinished answer",
+                    source="chat",
+                )
+            error = PlanAccessError("ledger_unavailable", "controlled settlement failure")
+            if partial_source == "exception":
+                error.partial_text = "Visible unfinished answer"
+            raise error
 
     monkeypatch.setattr(turn_engine, "get_turn_engine", lambda: Engine())
     assert await executor.execute_job(job) == ("skipped", "billing: ledger_unavailable")
