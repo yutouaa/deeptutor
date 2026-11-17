@@ -56,9 +56,7 @@ def is_owner_bound(profile: dict[str, Any]) -> bool:
     return bool(profile.get("owner_bound"))
 
 
-def redacted_model_access(
-    user_id: str | None = None, *, all_group_members: bool = False
-) -> dict[str, list[dict[str, Any]]]:
+def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str, Any]]]:
     from deeptutor.services.llm.metrics import validate_plan_meter
     from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
     from deeptutor.services.plans.store import get_plan_store
@@ -71,17 +69,9 @@ def redacted_model_access(
     result: dict[str, list[dict[str, Any]]] = {"llm": []}
     if snapshot["status"] != "active":
         return result
-    from deeptutor.services.llm.routing import route_key
-
     catalog = admin_catalog()
-    shown_groups: set[str] = set()
     for item in snapshot["plan"]["models"]:
         profile_id, model_id = item["profile_id"], item["model_id"]
-        # 同一路由组只给学生看第一家可用的；其余成员由自动路由在它出错时顶上。
-        # 校验已保存的选择时要看全部成员：被合并掉的那几家仍然在套餐里。
-        group = route_key(catalog, profile_id, model_id)
-        if group in shown_groups and not all_group_members:
-            continue
         profile = _profile_by_id(catalog, "llm", profile_id)
         model = _model_by_id(profile, model_id) if profile else None
         try:
@@ -92,8 +82,6 @@ def redacted_model_access(
             continue
         if not profile or not model or is_owner_bound(effective):
             continue
-        if group:
-            shown_groups.add(group)
         result["llm"].append(
             {
                 "profile_id": profile_id,
@@ -109,6 +97,28 @@ def redacted_model_access(
             }
         )
     return result
+
+
+def _first_per_route_group(
+    catalog: dict[str, Any], items: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """同一路由组只给学生看第一家可用的；其余成员由自动路由在它出错时顶上。
+
+    只在展示时合并：校验已保存的选择仍然看套餐里的全部成员。
+    """
+    from deeptutor.services.llm.routing import route_key
+
+    shown: set[str] = set()
+    kept = []
+    for item in items:
+        if not item.get("available"):
+            continue
+        group = route_key(catalog, item.get("profile_id") or "", item.get("model_id") or "")
+        if group and group in shown:
+            continue
+        shown.add(group)
+        kept.append(item)
+    return kept
 
 
 def allowed_llm_options() -> dict[str, Any]:
@@ -140,8 +150,7 @@ def allowed_llm_options() -> dict[str, Any]:
                 and item.get("model_id") == active_model_id
             ),
         }
-        for item in redacted_model_access(user.id).get("llm", [])
-        if item.get("available")
+        for item in _first_per_route_group(catalog, redacted_model_access(user.id).get("llm", []))
     ]
     # The administrator's active model is often not one of the models an
     # account was granted, which used to leave every option unflagged and the
@@ -200,8 +209,7 @@ def apply_allowed_llm_selection(selection: dict[str, Any] | None) -> dict[str, A
         )
     profile_id = str(selection.get("profile_id") or "")
     model_id = str(selection.get("model_id") or "")
-    account_id = billing.account_id if billing else user.id
-    for item in redacted_model_access(account_id, all_group_members=True).get("llm", []):
+    for item in redacted_model_access(billing.account_id if billing else user.id).get("llm", []):
         if (
             item.get("available")
             and item.get("profile_id") == profile_id

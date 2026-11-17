@@ -305,10 +305,10 @@ def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
     monkeypatch.setattr(model_access, "get_current_user", lambda: NS(id="student", is_admin=False))
     monkeypatch.setattr(model_access, "is_owner_bound", lambda effective: False)
     monkeypatch.setattr(model_access, "resolve_profile_provider", lambda *args: {})
-    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    listed = [item["profile_id"] for item in model_access.allowed_llm_options()["options"]]
     assert listed == ["a", "d"]
     routed.store.disable_meter("relay_chat_v1:a:m", "raw_token_contract_exceeded")
-    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    listed = [item["profile_id"] for item in model_access.allowed_llm_options()["options"]]
     assert listed == ["b", "d"]  # 第一家被停用后，组内下一家顶上来
 
 
@@ -533,7 +533,7 @@ def test_a_saved_choice_of_a_merged_group_member_is_still_allowed(routed, monkey
     monkeypatch.setattr(model_access, "get_current_user", lambda: NS(id="student", is_admin=False))
     monkeypatch.setattr(model_access, "is_owner_bound", lambda effective: False)
     monkeypatch.setattr(model_access, "resolve_profile_provider", lambda *args: {})
-    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    listed = [item["profile_id"] for item in model_access.allowed_llm_options()["options"]]
     assert "b" not in listed  # 列表里只显示组里第一家
     saved = {"profile_id": "b", "model_id": "m"}
     with billing_scope(BillingIdentity("student", uuid4().hex, uuid4().hex, "fixture")):
