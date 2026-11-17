@@ -72,8 +72,9 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 - 付费主体是一个 `BillingIdentity` `ContextVar`（`plans/access.py`：`billing_scope`、`capture_billing_identity`），刻意独立于凭据 owner 和工作区 owner。新增的任何后台、辅助、cron、记忆、伙伴或 MCP 路径只要会调用 LLM，就必须运行在 billing scope 内：否则 `begin_plan_attempt` 会在发送前抛出 `PlanAccessError("billing_identity_missing")`。根 conftest 会给遗留的 LLM 测试目录套上维护用身份。
 - `services/llm/metrics.py` 决定哪些 provider/模型组合有可信计量器（meter）。没有 meter 的模型不能计费给学生；只有管理员可以走不计量路径。
+- 中转站（new-api、sub2api 等任意 https 的 OpenAI 兼容对话接口）走 `relay_chat_v1` 计量器：上下文上限取模型目录里声明的 `context_window`，只计量关闭思考的请求，存进套餐的 id 带绑定后缀。套餐里同名（或同 `route_group`）的绑定自动成组，`services/llm/routing.py` 在 `plan_physical_call` 里逐家尝试；换家时不得把上一家的请求头带过去。策略（`route_mode`）和会话固定（`route_sticky`）读组里排在套餐最前的模型条目，权重（`route_weight`）读各成员自己的。`routing.py` 移植自 AGPL-3.0 的 CodexPlusPlus，而本仓库是 Apache-2.0：改动时保留文件头的出处说明，正式商用前要开放源码或重写它。对方返回 HTTP 4xx/5xx 时预占释放（408、499、504、524 这类超时除外），其余失败仍挂起；上游无视关闭思考时该绑定会被停用。接新中转站先跑 `scripts/relay_smoke.py`。方案见 `openspec/changes/relay-metering-and-routing/`。
 - 货币只用人民币（CNY）。未知成本就是未知，不能当成 `0`，也不能用未换算的美元数字。
-- 规格与设计依据：`openspec/changes/plan-based-model-access-and-quotas/`（`design.md`、`tasks.md`，以及各 capability 的 `specs/`）。
+- 规格与设计依据：`openspec/changes/plan-based-model-access-and-quotas/`（`design.md`、`tasks.md`，以及各 capability 的 `specs/`）。上线顺序和取舍见 `openspec/launch-plan.md`。
 
 ### 前端
 
@@ -88,8 +89,9 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 - 远端：`upstream` = HKUDS/DeepTutor，只用来拉取官方更新；`origin` = yutouaa/deeptutor（私有），保存二开代码与发布历史。不要把产品改动推到 upstream。
 - 长期分支：`main` 是官方同步基线，不写产品业务，只用 `git fetch upstream main:main`（只允许快进）更新；`develop` 是产品集成分支；`production` 是验收后的稳定发布分支。
 - 做功能：从最新 `develop` 建 `feature/*`、`fix/*` 任务分支，验收后合入 `develop`。不自行合入 `production`，不自行部署。
+- 官方约 4–5 天发一版，不要每版都跟：上线前冻结在 v1.7.2，之后按月同步，或只在有安全修复时同步。
 - 吸收官方更新：先更新 `main`；再从 `develop` 建 `sync/upstream-vX.Y.Z`，**放在独立 worktree 里**（主工作区可能有大量未提交改动）；在其中合并 `main`，解决冲突，重新生成契约并回归；验收后才合入 `develop`。官方更新靠合并进入，绝不用 `reset --hard` 覆盖二开分支。
 - 安全：默认保留本地修改；未经明确授权不执行强制重置、强制推送或清理未跟踪文件，不推送任何分支。
 - 解冲突要点：保留 `localized_prompt` 的中英双语文案，官方新增的英文串要补 zh；`web/locales/*/app.json` 常见冲突是双方都在文件末尾追加键，取并集并校验 JSON 与重复键；合并后必须重新执行 `npm run contracts:generate`，随后跑 `export_frontend_contracts.py --check`、`contracts:check`、`i18n:parity`、`typecheck`、`lint`、vitest 与 node 测试。官方依赖有变化时（如 v1.6.15 新增 `tzdata`、`bm25s>=0.3.14`、`pywin32`），要同步更新本机 venv。
 - Ruff 的 isort 启用了 `force-sort-within-sections`，所以 `import x` 与 `from x import y` 会按模块名混排。函数签名要有类型注解，路径用 `pathlib.Path`，子进程用 `shell=False`。
-- 较大的改动先在 `openspec/changes/<name>/` 里做规划（proposal、design、tasks、specs，内容以中文为主），由 `/opsx:*` 技能驱动。任务清单的复选框只有在记录了证据之后才能勾选。
+- 较大的改动先在 `openspec/changes/<name>/` 里做规划，只写一页 proposal 加 tasks（中文）；只有计费这类规则复杂的才写 design 和 specs。完成的证据是测试和提交，不写交接、验收、执行管理记录。
