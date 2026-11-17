@@ -404,7 +404,7 @@ async def test_catalog_becoming_private_blocks_existing_student_scope_before_sen
 
 
 @pytest.mark.asyncio
-async def test_key_rotation_reserves_each_actual_send_and_preserves_unknown_hold(
+async def test_key_rotation_reserves_each_actual_send_and_releases_the_rejected_hold(
     wired, monkeypatch
 ):
     store, configs, identity = wired
@@ -441,7 +441,7 @@ async def test_key_rotation_reserves_each_actual_send_and_preserves_unknown_hold
         await provider.chat(messages=[{"role": "user", "content": "test"}], max_tokens=50)
     attempts = store.settlement(identity.operation_id, identity.account_id)["attempts"]
     assert len(calls) == len(attempts) == 2
-    assert [a["status"] for a in attempts] == ["pending_reconciliation", "settled"]
+    assert [a["status"] for a in attempts] == ["released", "settled"]
     assert calls[0]["extra_headers"]["Authorization"] != calls[1]["extra_headers"]["Authorization"]
 
 
@@ -491,7 +491,7 @@ async def test_account_change_during_key_retry_blocks_next_physical_send(
     assert caught.value.code == code
     assert len(calls) == 1
     attempts = store.settlement(identity.operation_id, identity.account_id)["attempts"]
-    assert len(attempts) == 1 and attempts[0]["status"] == "pending_reconciliation"
+    assert len(attempts) == 1 and attempts[0]["status"] == "released"
 
 
 @pytest.mark.parametrize("disabled,role", [(True, "admin"), (False, "user")])
@@ -1000,7 +1000,7 @@ async def test_agentic_sdk_clients_meter_each_key_rotation_and_disable_sdk_retri
     assert len(set(sent)) == 2
     assert [
         a["status"] for a in store.settlement(identity.operation_id, "student")["attempts"]
-    ] == ["pending_reconciliation", "settled"]
+    ] == ["released", "settled"]
 
 
 @pytest.mark.asyncio
@@ -1157,27 +1157,33 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
         assert attempts[-1]["status"] == "dispatching"
         sent.append(body)
         first = len(sent) == 1
-        usage = None if first and unknown_first else {
-            "prompt_tokens": 100,
-            "completion_tokens": 1024 if first else 10,
-            "total_tokens": 1124 if first else 110,
-            "prompt_tokens_details": {"cached_tokens": 0},
-            "completion_tokens_details": {"reasoning_tokens": 0},
-        }
+        usage = (
+            None
+            if first and unknown_first
+            else {
+                "prompt_tokens": 100,
+                "completion_tokens": 1024 if first else 10,
+                "total_tokens": 1124 if first else 110,
+                "prompt_tokens_details": {"cached_tokens": 0},
+                "completion_tokens_details": {"reasoning_tokens": 0},
+            }
+        )
 
         async def chunks():
             # Only the reasoning-only stream shape is simulated; physical admission,
             # strict raw usage normalization and SQLite reserve/settlement are real.
             yield NS(
                 model=config.model,
-                choices=[NS(
-                    delta=NS(
-                        content=None if first else "Recovered answer",
-                        reasoning_content="private" if first else None,
-                        tool_calls=None,
-                    ),
-                    finish_reason="length" if first else "stop",
-                )],
+                choices=[
+                    NS(
+                        delta=NS(
+                            content=None if first else "Recovered answer",
+                            reasoning_content="private" if first else None,
+                            tool_calls=None,
+                        ),
+                        finish_reason="length" if first else "stop",
+                    )
+                ],
                 usage=usage,
             )
 
@@ -1192,7 +1198,8 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
         lambda: {
             "responding": {"max_tokens": 1024},
             "reasoning_budget_recovery": {
-                "strategy": "increase_output_budget", "max_tokens": next_budget,
+                "strategy": "increase_output_budget",
+                "max_tokens": next_budget,
             },
         },
     )
@@ -1204,12 +1211,14 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
         )
         context = UnifiedContext(session_id="recovery", user_message="Solve")
         loop = AgentLoop(
-            pipeline=pipeline, context=context, stream=StreamBus(), client=client,
-            enabled_tools=[], tool_schemas=None,
+            pipeline=pipeline,
+            context=context,
+            stream=StreamBus(),
+            client=client,
+            enabled_tools=[],
+            tool_schemas=None,
         )
-        host = AgentLoopHost(
-            loop, [{"role": "user", "content": "Solve"}], AgentLoopState(), 0
-        )
+        host = AgentLoopHost(loop, [{"role": "user", "content": "Solve"}], AgentLoopState(), 0)
         with billing_scope(identity):
             result = await host.call_round(settling=False, first=True)
             assert result["reasoningBudgetExhausted"]
@@ -1236,8 +1245,7 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
     assert [attempt["status"] for attempt in after["attempts"]] == expected_statuses
     rates = store.model_rate("student", "openai", "model")["rates"]
     expected_bounds = [
-        metrics.plan_request_bound(config, "openai_text_v1", "chat", body, rates)
-        for body in sent
+        metrics.plan_request_bound(config, "openai_text_v1", "chat", body, rates) for body in sent
     ]
     assert [int(attempt["upper_bound_units"]) for attempt in after["attempts"]] == expected_bounds
     assert int(after["held_units"]) == (expected_bounds[0] if unknown_first else 0)
@@ -1249,13 +1257,14 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "provider_name", ["openai_codex", "codebuddy", "codebuddy_http", "github_copilot", "claude_code"]
+    "provider_name",
+    ["openai_codex", "codebuddy", "codebuddy_http", "github_copilot", "claude_code"],
 )
 async def test_unmetered_native_paths_deny_student_before_credentials_or_sdk(
     wired, monkeypatch, provider_name
 ):
-    from deeptutor.services.llm.provider_core.codebuddy_http_provider import CodeBuddyHTTPProvider
     from deeptutor.services.llm.provider_core import claude_code_provider
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import CodeBuddyHTTPProvider
     from deeptutor.services.llm.provider_core.codebuddy_provider import CodeBuddyProvider
     from deeptutor.services.llm.provider_core.github_copilot_provider import GitHubCopilotProvider
     from deeptutor.services.llm.provider_core.openai_codex_provider import OpenAICodexProvider

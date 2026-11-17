@@ -292,6 +292,33 @@ it("keeps a flat model list, shows the selected identity, and never exposes cred
     "two",
   );
 });
+it("stores automatic routing settings on the model without touching its identity", () => {
+  render(<Harness page="llm" />);
+  fireEvent.click(screen.getByRole("button", { name: /My account.*Two/ }));
+  const editor = screen.getByRole("region", { name: "Model settings" });
+  const set = (label: string, value: string) =>
+    fireEvent.change(within(editor).getByLabelText(label), { target: { value } });
+  set("Route group", "deepseek-flash");
+  set("Route weight", "3");
+  expect(within(editor).getByText("In plan order · Sticky for 10 minutes")).toBeTruthy();
+  set("Routing strategy", "weighted");
+  set("Conversation stickiness", "off");
+  // 摘要和下拉框下面的一句话都跟着当前选择走
+  expect(within(editor).getByText("By weight · Not sticky")).toBeTruthy();
+  expect(within(editor).getByText("Members go first in proportion to their weight.")).toBeTruthy();
+  expect(within(editor).getByLabelText("Routing strategy")).toHaveAccessibleDescription(
+    "Members go first in proportion to their weight.",
+  );
+  expect(within(editor).getByText("Every request is ordered by the strategy again.")).toBeTruthy();
+  expect(mocks.settings.draft.services.llm.profiles[0].models[1]).toMatchObject({
+    id: "two",
+    model: "model-two",
+    route_group: "deepseek-flash",
+    route_weight: "3",
+    route_mode: "weighted",
+    route_sticky: "off",
+  });
+});
 it("requires a model ID before creating the row and names it after that ID", async () => {
   render(<Harness page="llm" />);
   fireEvent.click(screen.getByRole("button", { name: "Add model" }));

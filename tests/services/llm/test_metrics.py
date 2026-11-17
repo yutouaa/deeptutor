@@ -884,3 +884,336 @@ async def test_cancelled_anthropic_stream_without_a_final_message_stays_pending(
     assert wrapper.attempt.settled == 0
     assert wrapper.attempt.pending_reasons == ["stream_drain_failed"]
     assert manager.exits == 1
+
+
+# ── 中转站计量器（new-api / sub2api / 官方直连的 OpenAI 兼容对话）────────────────
+
+_RELAY_ID = "relay_chat_v1:relay-a:flash"
+_RELAY_RATES = {"input": 2, "output": 8, "cache_read": 1, "cache_write": 0, "reasoning": 0}
+
+
+def _relay_config(**overrides):
+    values = {
+        "provider_name": "deepseek",
+        "binding": "deepseek",
+        "profile_id": "relay-a",
+        "model_id": "flash",
+        "model": "deepseek-v4-flash",
+        "base_url": "https://relay.example.com/v1",
+        "effective_url": None,
+        "api_format": "auto",
+        "wire_api": "auto",
+        "reasoning_effort": "none",
+        "context_window": 128000,
+        "extra_headers": None,
+        "api_version": None,
+    }
+    values.update(overrides)
+    return NS(**values)
+
+
+def _relay_body(**overrides):
+    body = {
+        "model": "deepseek-v4-flash",
+        "messages": [{"role": "user", "content": "你好"}],
+        "max_tokens": 1000,
+        "extra_body": {"thinking": {"type": "disabled"}},
+    }
+    body.update(overrides)
+    return body
+
+
+def _plain_body(**overrides):
+    body = _relay_body(model="gpt-4o-mini", **overrides)
+    del body["extra_body"]
+    return body
+
+
+def _native_usage(**overrides):
+    # DeepSeek 官方响应的形状：顶层命中/未命中，加 OpenAI 风格的明细。
+    usage = {
+        "prompt_tokens": 7,
+        "completion_tokens": 11,
+        "total_tokens": 18,
+        "prompt_tokens_details": {"cached_tokens": 2},
+        "prompt_cache_hit_tokens": 2,
+        "prompt_cache_miss_tokens": 5,
+    }
+    usage.update(overrides)
+    return usage
+
+
+@pytest.mark.parametrize(
+    "usage,expected",
+    [
+        # 2026-11-15 公司网关实测返回的形状（标准 OpenAI 明细，无 DeepSeek 顶层字段）。
+        (
+            {
+                "prompt_tokens": 2821,
+                "completion_tokens": 1,
+                "total_tokens": 2822,
+                "prompt_tokens_details": {"cached_tokens": 2816},
+                "completion_tokens_details": {"reasoning_tokens": 0},
+            },
+            (5, 2816, 1),
+        ),
+        ({"prompt_tokens": 7, "completion_tokens": 11}, (7, 0, 11)),
+        (
+            {
+                "prompt_tokens": 7,
+                "completion_tokens": 11,
+                "total_tokens": 18,
+                "prompt_tokens_details": None,
+                "completion_tokens_details": None,
+            },
+            (7, 0, 11),
+        ),
+        (_native_usage(), (5, 2, 11)),
+        ({k: v for k, v in _native_usage().items() if k != "prompt_tokens_details"}, (5, 2, 11)),
+    ],
+)
+def test_relay_usage_accepts_the_shapes_relays_send(usage, expected):
+    counts = metrics.normalize_plan_usage(usage, "chat", relay=True)
+    assert (counts["input"], counts["cache_read"], counts["output"]) == expected
+    assert counts["cache_write"] == counts["reasoning"] == 0
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"prompt_cache_miss_tokens": 4},  # 命中 + 未命中 != prompt_tokens
+        {"prompt_tokens_details": {"cached_tokens": 3}},  # 两套缓存字段不一致
+        {"prompt_tokens_details": {"cached_tokens": 8}, "prompt_cache_hit_tokens": 8},  # 超过输入
+        {"server_tool_use": {"tool_search": 1}},
+        {"cache_creation_input_tokens": 3},  # 没有缓存写入费率
+        {"claude_cache_creation_5_m_tokens": 3},  # new-api 的缓存写入字段
+        {"prompt_tokens_details": {"cached_tokens": 2, "cache_write_tokens": 3}},
+        {"total_tokens": 19},
+        {"prompt_tokens": "7"},
+        {"completion_tokens": None},
+    ],
+)
+def test_inconsistent_relay_usage_never_settles(overrides):
+    with pytest.raises(ValueError):
+        metrics.normalize_plan_usage(_native_usage(**overrides), "chat", relay=True)
+    assert not metrics._has_complete_plan_usage(
+        NS(usage=_native_usage(**overrides)), "chat", relay=True
+    )
+
+
+def test_relay_usage_fields_stay_rejected_for_the_fixed_meters():
+    with pytest.raises(ValueError, match="Non-canonical"):
+        metrics.normalize_plan_usage(_native_usage(), "chat")
+
+
+def test_relay_bound_reserves_the_declared_window_and_output_cap():
+    bound = metrics.plan_request_bound(
+        _relay_config(), _RELAY_ID, "chat", _relay_body(), _RELAY_RATES
+    )
+    assert bound == (128000 * 2 + 1000 * 8 + 999999) // 1000000
+
+
+@pytest.mark.parametrize(
+    "config,body",
+    [
+        (_relay_config(base_url="https://relay.example.com:8443/api/v1"), _relay_body()),
+        (_relay_config(provider_name="custom", binding="custom"), _relay_body()),
+        # custom/openai 绑定用顶层 reasoning_effort=none 关闭思考。
+        (
+            _relay_config(provider_name="custom", binding="custom"),
+            {**_plain_body(reasoning_effort="none"), "model": "deepseek-v4-flash"},
+        ),
+        # 千问风格的关闭思考参数。
+        (
+            _relay_config(provider_name="custom", binding="custom", model="qwen3.8-flash"),
+            _relay_body(model="qwen3.8-flash", extra_body={"enable_thinking": False}),
+        ),
+        # 不思考的模型不需要关闭思考的参数。
+        (
+            _relay_config(
+                provider_name="openai", binding="openai", model="gpt-4o-mini", reasoning_effort=None
+            ),
+            _plain_body(),
+        ),
+    ],
+)
+def test_relay_meter_accepts_any_https_openai_compatible_chat(config, body):
+    assert metrics.plan_request_bound(config, _RELAY_ID, "chat", body, _RELAY_RATES)
+
+
+@pytest.mark.parametrize(
+    "config,body,kind,meter_id",
+    [
+        (_relay_config(), _relay_body(extra_body={"thinking": {"type": "enabled"}}), "chat", None),
+        (_relay_config(), _relay_body(extra_body={"enable_search": True}), "chat", None),
+        # DeepSeek 默认思考：线上请求里必须真的带着关闭参数。
+        (
+            _relay_config(),
+            {k: v for k, v in _relay_body().items() if k != "extra_body"},
+            "chat",
+            None,
+        ),
+        (_relay_config(), _relay_body(reasoning_effort="high"), "chat", None),
+        (_relay_config(), _relay_body(max_tokens=128001), "chat", None),
+        (_relay_config(), _relay_body(), "responses", None),
+        (_relay_config(wire_api="responses"), _relay_body(), "chat", None),
+        (_relay_config(reasoning_effort=None), _relay_body(), "chat", None),
+        (_relay_config(reasoning_effort="high"), _relay_body(), "chat", None),
+        (_relay_config(context_window=None), _relay_body(), "chat", None),  # 上限必须有人声明
+        (_relay_config(context_window="128000"), _relay_body(), "chat", None),
+        (_relay_config(base_url="http://relay.example.com/v1"), _relay_body(), "chat", None),
+        (_relay_config(base_url="https://key@relay.example.com/v1"), _relay_body(), "chat", None),
+        (
+            _relay_config(provider_name="anthropic", binding="anthropic"),
+            _relay_body(),
+            "chat",
+            None,
+        ),
+        (
+            _relay_config(provider_name="azure_openai", binding="azure_openai"),
+            _relay_body(),
+            "chat",
+            None,
+        ),
+        # 带绑定后缀的 id 只对那一个绑定有效。
+        (_relay_config(), _relay_body(), "chat", "relay_chat_v1:relay-b:flash"),
+    ],
+)
+def test_relay_meter_refuses_anything_outside_its_contract(config, body, kind, meter_id):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(config, meter_id or _RELAY_ID, kind, body, _RELAY_RATES)
+
+
+def test_relay_meter_accepts_real_tool_schemas():
+    from deeptutor.tools.builtin import RAGTool
+
+    body = _relay_body(tools=[RAGTool().get_definition().to_openai_schema()], tool_choice="auto")
+    assert metrics.plan_request_bound(_relay_config(), _RELAY_ID, "chat", body, _RELAY_RATES)
+
+
+@pytest.mark.parametrize("binding", ["deepseek", "custom", "openai"])
+def test_wire_body_built_by_the_provider_disables_deepseek_thinking(binding):
+    """reasoning_effort 设为 none 时，现有请求构造必须发出计量要求的关闭思考参数。"""
+    from deeptutor.services.llm.reasoning_params import build_openai_compatible_reasoning_kwargs
+    from deeptutor.services.provider_registry import find_by_name
+
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=find_by_name(binding),
+        binding=binding,
+        model="deepseek-v4-flash",
+        reasoning_effort="none",
+    )
+    expected = (
+        {"extra_body": metrics._THINKING_OFF}
+        if binding == "deepseek"
+        else {"reasoning_effort": "none"}
+    )
+    assert kwargs == expected
+    body = {k: v for k, v in _relay_body().items() if k != "extra_body"} | kwargs
+    config = _relay_config(provider_name=binding, binding=binding)
+    assert metrics.plan_request_bound(config, _RELAY_ID, "chat", body, _RELAY_RATES)
+
+
+def test_saving_a_relay_model_scopes_the_meter_to_its_binding(monkeypatch):
+    monkeypatch.setattr(
+        metrics, "_catalog_binding", lambda p, m: _relay_config(profile_id=p, model_id=m)
+    )
+    assert metrics.validate_plan_meter("relay-a", "flash", "relay_chat_v1") == _RELAY_ID
+    assert metrics.validate_plan_meter("relay-a", "flash", _RELAY_ID) == _RELAY_ID
+    assert "relay_chat_v1" in {m["meter_id"] for m in metrics.public_plan_meters()}
+
+
+class _RelayStore:
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self.calls.append((name, args))
+
+
+def _relay_attempt(store):
+    return metrics.PlanAttempt(
+        identity=NS(is_admin=False),
+        store=store,
+        attempt_id="a1",
+        fence="f1",
+        config=_relay_config(),
+        kind="chat",
+        meter_id=_RELAY_ID,
+        output_cap=1000,
+        rates=_RELAY_RATES,
+        upper_bound_units=10**9,
+    )
+
+
+def test_relay_attempt_settles_even_when_the_relay_renames_the_model():
+    store = _RelayStore()
+    _relay_attempt(store).complete(NS(model="deepseek-v4.1-flash-1017", usage=_native_usage()))
+    assert [name for name, _ in store.calls] == ["save_server_receipt", "settle"]
+    assert store.calls[1][1][2] == {
+        "input": 5,
+        "output": 11,
+        "cache_read": 2,
+        "cache_write": 0,
+        "reasoning": 0,
+    }
+
+
+def test_usage_beyond_the_declared_window_disables_only_that_binding():
+    store = _RelayStore()
+    usage = {"prompt_tokens": 128001, "completion_tokens": 1, "total_tokens": 128002}
+    _relay_attempt(store).complete(NS(model="deepseek-v4-flash", usage=usage))
+    assert ("disable_meter", (_RELAY_ID, "raw_token_contract_exceeded")) in store.calls
+    assert "settle" not in [name for name, _ in store.calls]
+    assert store.calls[-1][0] == "pending"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"completion_tokens_details": {"reasoning_tokens": 1}}, {"reasoning_tokens": 1}],
+)
+def test_binding_that_ignores_thinking_off_is_disabled_after_one_held_call(overrides):
+    """请求已要求关闭思考，上游仍返回思维链：不结算，并停用这个绑定，免得每次调用都冻结一份预占。"""
+    usage = _native_usage(**overrides)
+    with pytest.raises(ValueError):
+        metrics.normalize_plan_usage(usage, "chat", relay=True)
+    # 流式的收尾块要算“用量已到”，这样才会走进 complete() 里的停用分支。
+    assert metrics._has_complete_plan_usage(NS(usage=usage), "chat", relay=True)
+    store = _RelayStore()
+    _relay_attempt(store).complete(NS(model="glm-5.3", usage=usage))
+    assert ("disable_meter", (_RELAY_ID, "thinking_not_disabled")) in store.calls
+    assert "settle" not in [name for name, _ in store.calls]
+    assert store.calls[-1] == ("pending", ("a1", "f1", "thinking_not_disabled"))
+
+
+class _RelayStreamAttempt(_PlanStreamAttempt):
+    meter_id = _RELAY_ID
+
+    def complete(self, response):
+        self.usage = metrics.normalize_plan_usage(response.usage, self.kind, relay=True)
+        self.settled += 1
+        self.finished = True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trailing_usage_chunk", [False, True])
+async def test_relay_stream_settles_only_on_the_closing_usage(trailing_usage_chunk):
+    """有的中转站每块都带累计 usage，有的在收尾后单发一块：都只按最终值结算一次。"""
+    partial = {"prompt_tokens": 7, "completion_tokens": 1, "total_tokens": 8}
+    final = _native_usage()
+
+    async def chunks():
+        yield NS(choices=[NS(delta=NS(content="你"), finish_reason=None)], usage=partial)
+        if trailing_usage_chunk:
+            yield NS(choices=[NS(delta=NS(content=""), finish_reason="stop")], usage=None)
+            yield NS(choices=[], usage=final)
+        else:
+            yield NS(choices=[NS(delta=NS(content=""), finish_reason="stop")], usage=final)
+
+    attempt = _RelayStreamAttempt()
+    async for _ in metrics.PlanMeteredStream(chunks(), attempt):
+        pass
+    assert attempt.settled == 1 and attempt.pending_reasons == []
+    assert attempt.usage["output"] == 11

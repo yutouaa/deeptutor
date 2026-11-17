@@ -3,7 +3,7 @@
 import { scrollToSettingsElement } from "@/features/settings/navigation/settings-scroll";
 import Tooltip from "@/shared/ui/Tooltip";
 import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import Link from "next/link";
 import { Check, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -1033,6 +1033,128 @@ function ModelEditor({
   );
 }
 
+// value → [选项名, 选中后显示在下拉框下面的一句话]；顺序就是下拉框里的顺序。
+const ROUTE_MODES: [string, string, string][] = [
+  ["in_order", "In plan order", "The selected model goes first; on errors the next one in plan order answers."],
+  ["rotate", "Rotate", "Each request starts at the next member."],
+  ["weighted", "By weight", "Members go first in proportion to their weight."],
+  ["usage", "Most balance left first", "Members with the most balance left go first; balances refresh every 5 minutes."],
+  ["fast", "Fastest first", "Untested members are tried once, then the fastest goes first."],
+  ["manual", "Manual (never switch)", "Only the selected model answers; errors are not retried elsewhere."],
+];
+// value → [选项名, 标题行摘要里的短名, 一句话说明]
+const ROUTE_STICKY: [string, string, string, string][] = [
+  ["cache", "While the prompt cache lasts (10 minutes)", "Sticky for 10 minutes", "For 10 minutes, the provider that last answered is tried first, keeping its prompt cache."],
+  ["session", "Whole conversation (24 hours)", "Sticky for 24 hours", "For 24 hours, the same student keeps going to the provider that last answered."],
+  ["off", "Not sticky", "Not sticky", "Every request is ordered by the strategy again."],
+];
+
+/** 同模型多供应商自动路由的设置（deeptutor/services/llm/routing.py）。 */
+function RoutingSettings({
+  model,
+  update,
+}: {
+  model: CatalogModel;
+  update: (field: keyof CatalogModel, value: unknown) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const mode = ROUTE_MODES.find(([v]) => v === model.route_mode) ?? ROUTE_MODES[0];
+  const sticky = ROUTE_STICKY.find(([v]) => v === model.route_sticky) ?? ROUTE_STICKY[0];
+  const caption = "text-[12px] font-medium text-[var(--muted-foreground)]";
+  // 说明放在 label 外面并用 aria-describedby 关联：放进 label 会被并进字段的可访问名称。
+  const field = (key: string, label: string, hint: string, control: ReactElement) => (
+    <div className="space-y-1.5 text-[13px]">
+      <label htmlFor={`${id}${key}`} className="block">
+        {t(label)}
+      </label>
+      {control}
+      <p id={`${id}${key}-hint`} className="leading-relaxed text-[var(--muted-foreground)]">
+        {t(hint)}
+      </p>
+    </div>
+  );
+  const described = (key: string) => ({ id: `${id}${key}`, "aria-describedby": `${id}${key}-hint` });
+  return (
+    <details className={`p-3.5 ${subPanelClass}`}>
+      <summary className="cursor-pointer select-none rounded text-[13px] font-medium marker:text-[var(--muted-foreground)]">
+        {t("Automatic routing")}
+        <span className="float-right font-normal text-[var(--muted-foreground)]">
+          {t(mode[1])} · {t(sticky[2])}
+        </span>
+      </summary>
+      <p className={`mt-3 ${caption}`}>{t("Grouping · set on each model")}</p>
+      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        {field(
+          "group",
+          "Route group",
+          "Leave empty to group by model name",
+          <input
+            {...described("group")}
+            className={inputClass}
+            value={model.route_group ?? ""}
+            onChange={(e) => update("route_group", e.target.value)}
+            placeholder={model.model}
+          />,
+        )}
+        {field(
+          "weight",
+          "Route weight",
+          "Only used when the group strategy is By weight",
+          <input
+            {...described("weight")}
+            type="number"
+            min={1}
+            className={inputClass}
+            value={String(model.route_weight ?? "")}
+            onChange={(e) => update("route_weight", e.target.value)}
+            placeholder="1"
+          />,
+        )}
+      </div>
+      <div className="mt-3 border-t border-[color-mix(in_srgb,var(--border)_60%,transparent)] pt-3">
+        <p className={caption}>{t("Group policy · taken from the group's first model in the plan")}</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          {field(
+            "mode",
+            "Routing strategy",
+            mode[2],
+            <select
+              {...described("mode")}
+              className={selectClass}
+              value={mode[0]}
+              onChange={(e) => update("route_mode", e.target.value)}
+            >
+              {ROUTE_MODES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {t(label)}
+                </option>
+              ))}
+            </select>,
+          )}
+          {field(
+            "sticky",
+            "Conversation stickiness",
+            sticky[3],
+            <select
+              {...described("sticky")}
+              className={selectClass}
+              value={sticky[0]}
+              onChange={(e) => update("route_sticky", e.target.value)}
+            >
+              {ROUTE_STICKY.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {t(label)}
+                </option>
+              ))}
+            </select>,
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 function ModelParameters({
   service,
   model,
@@ -1196,6 +1318,9 @@ function ModelParameters({
               )}
             </div>
           </details>
+          {service === "llm" && !managed && (
+            <RoutingSettings model={model} update={update} />
+          )}
         </div>
       )}
       {!!fields.length && (

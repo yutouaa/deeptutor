@@ -32,6 +32,42 @@ _PLAN_METERS = {
     "openai_text_v1": ("openai", {"gpt-4o-2024-08-06", "gpt-4o-mini-2024-07-18"}, 128000, 16384),
     "anthropic_text_v1": ("anthropic", {"claude-sonnet-4-5-20250929"}, 200000, 64000),
 }
+# 中转站计量器（new-api、sub2api、官方直连等任意 https 的 OpenAI 兼容对话接口）：
+# 域名和模型名不固定，输入上界取管理员在模型目录里声明的 context_window，价格由管理员逐绑定录入。
+# 证据标准是“运营者声明 + 运行时兜底”：实际用量超出声明值就停用该绑定并挂起待核对，
+# 所以保存进套餐的 meter_id 带绑定后缀（relay_chat_v1:<profile_id>:<model_id>），一家出错不牵连别家。
+# 只计量关闭思考的请求：思维链是否受 max_tokens 约束，各家说法不一。
+_RELAY_METER = "relay_chat_v1"
+# 这几个状态码是“等超时了”，不是“明确拒绝”：上游可能已经生成并计费，预占不能释放。
+_OUTCOME_UNKNOWN_STATUSES = frozenset({408, 499, 504, 524})
+_THINKING_OFF = {"thinking": {"type": "disabled"}}
+# 现有请求构造在 reasoning_effort=none 时会发出的 extra_body：DeepSeek/豆包风格与千问风格。
+_THINKING_OFF_BODIES = (_THINKING_OFF, {"enable_thinking": False})
+
+
+def _is_relay_meter(meter_id: str) -> bool:
+    return (meter_id or "").partition(":")[0] == _RELAY_METER
+
+
+def _relay_row(config: Any, binding: str, meter_id: str) -> tuple:
+    from .config import _is_openai_compatible
+
+    scope = meter_id.partition(":")[2]
+    profile_id, model_id = getattr(config, "profile_id", ""), getattr(config, "model_id", "")
+    if scope and scope != f"{profile_id}:{model_id}":
+        raise _plan_error("unmetered_path", "This relay meter belongs to another model binding")
+    if (
+        binding == "azure_openai"
+        or not _is_openai_compatible(binding, getattr(config, "api_format", "auto") or "auto")
+        or getattr(config, "wire_api", None) == "responses"
+    ):
+        raise _plan_error("unmetered_path", "The relay meter needs an OpenAI-compatible chat API")
+    window = getattr(config, "context_window", None)
+    if type(window) is not int or window <= 0:
+        raise _plan_error("unmetered_path", "Declare this model's context window to sell it")
+    return ("relay", {getattr(config, "model", "")}, window, window)
+
+
 _CATEGORIES = ("input", "output", "cache_read", "cache_write", "reasoning")
 _SAFE_HEADERS = {
     "authorization",
@@ -55,6 +91,14 @@ def public_plan_meters() -> list[dict[str, Any]]:
             "output_limit": row[3],
         }
         for name, row in _PLAN_METERS.items()
+    ] + [
+        {
+            "meter_id": _RELAY_METER,
+            "provider": "openai_compatible",
+            "models": [],
+            "input_limit": None,
+            "output_limit": None,
+        }
     ]
 
 
@@ -124,9 +168,11 @@ def _validate_endpoint(endpoint: str, backend: str) -> None:
         or parsed.password
         or parsed.query
         or parsed.fragment
-        or parsed.port not in (None, 443)
+        or (backend != "relay" and parsed.port not in (None, 443))
     ):
         raise _plan_error("unmetered_path", "The endpoint is outside the fixed meter contract")
+    if backend == "relay" and host:
+        return
     path = parsed.path.rstrip("/")
     valid = (
         (backend == "openai" and host == "api.openai.com" and path == "/v1")
@@ -143,29 +189,43 @@ def _validate_endpoint(endpoint: str, backend: str) -> None:
 
 
 def _validate_meter_binding(config: Any, meter_id: str) -> tuple:
-    row = _PLAN_METERS.get(meter_id)
-    if row is None:
-        raise _plan_error("unmetered_path", "Unknown meter version")
-    backend, models, _, _ = row
     binding = getattr(config, "provider_name", None) or getattr(config, "binding", "")
-    if binding != backend or getattr(config, "model", "") not in models:
-        raise _plan_error("unmetered_path", "The model is outside the fixed meter contract")
+    if _is_relay_meter(meter_id):
+        row = _relay_row(config, binding, meter_id)
+    else:
+        row = _PLAN_METERS.get(meter_id)
+        if row is None:
+            raise _plan_error("unmetered_path", "Unknown meter version")
+        if binding != row[0] or getattr(config, "model", "") not in row[1]:
+            raise _plan_error("unmetered_path", "The model is outside the fixed meter contract")
+    backend = row[0]
     _validate_endpoint(getattr(config, "effective_url", None) or config.base_url or "", backend)
     if getattr(config, "reasoning_effort", None) not in (None, "", "none", "off", "disabled"):
         raise _plan_error("unmetered_path", "Thinking requires a separate reliable meter")
+    if _thinks_by_default(config) and getattr(config, "reasoning_effort", None) != "none":
+        # DeepSeek 默认开启思考；只有显式 none 才会发出 thinking=disabled。
+        raise _plan_error(
+            "unmetered_path", "Set this DeepSeek model's reasoning effort to none to sell it"
+        )
     if backend == "azure_openai" and getattr(config, "api_version", None) == "preview":
         raise _plan_error("unmetered_path", "Preview Azure parameters have no fixed meter")
     _validate_headers(getattr(config, "extra_headers", None) or {})
     return row
 
 
+def _thinks_by_default(config: Any) -> bool:
+    binding = getattr(config, "provider_name", None) or getattr(config, "binding", "")
+    return "deepseek" in f"{binding} {getattr(config, 'model', '')}".lower()
+
+
 def validate_plan_meter(
     profile_id: str, model_id: str, meter_id: str, *, rates: dict[str, int] | None = None
-) -> None:
-    """API 保存边界核实当前管理员目录的实际 vendor、endpoint 和固定模型。"""
+) -> str:
+    """API 保存边界核实当前管理员目录的实际 vendor、endpoint 和模型；返回要存进套餐的 meter_id。"""
     backend = _validate_meter_binding(_catalog_binding(profile_id, model_id), meter_id)[0]
     if rates is not None:
         _validate_rates(rates, "anthropic" if backend == "anthropic" else "chat")
+    return f"{_RELAY_METER}:{profile_id}:{model_id}" if meter_id == _RELAY_METER else meter_id
 
 
 def _validate_rates(rates: dict[str, int], kind: str) -> None:
@@ -270,7 +330,9 @@ def plan_request_bound(
     """最终 wire 请求硬上界，整数 units；整次请求只向上取整一次。"""
     backend, _, input_limit, output_limit = _validate_meter_binding(config, meter_id)
     if kind not in (
-        {"chat", "responses"}
+        {"chat"}
+        if backend == "relay"
+        else {"chat", "responses"}
         if backend == "openai"
         else {"responses"}
         if backend == "azure_openai"
@@ -327,8 +389,18 @@ def plan_request_bound(
             "extra_body",
         }
     )
-    if set(body) - allowed or body.get("model") != config.model:
+    # 关闭思考在线上有两种写法：DeepSeek 绑定发 extra_body.thinking，custom/openai 绑定发
+    # reasoning_effort=none（两种都经公司网关实测有效）。除此之外不接受任何思考参数。
+    thinking_off = {"extra_body", "reasoning_effort"} if backend == "relay" else set()
+    if set(body) - allowed - thinking_off or body.get("model") != config.model:
         raise _plan_error("unmetered_path", "Unknown or overridden final wire parameters")
+    if thinking_off and (
+        body.get("extra_body", _THINKING_OFF) not in _THINKING_OFF_BODIES
+        or body.get("reasoning_effort", "none") != "none"
+    ):
+        raise _plan_error("unmetered_path", "Unknown relay body overrides")
+    if thinking_off and _thinks_by_default(config) and not thinking_off & set(body):
+        raise _plan_error("unmetered_path", "DeepSeek thinking must be disabled on the wire")
     _validate_headers(body.get("extra_headers") or {})
     if kind == "chat" and body.get("n", 1) != 1:
         raise _plan_error("unmetered_path", "Multiple outputs require a separate meter")
@@ -351,7 +423,11 @@ def plan_request_bound(
             (None,) if kind == "anthropic" else ("function",)
         ):
             raise _plan_error("unmetered_path", "Hosted tools require a separate reliable meter")
-    _text_only(body, anthropic=kind == "anthropic")
+    # extra_body 已在上面做过精确匹配，其中的 type=disabled 不是内容类型。
+    _text_only(
+        {key: value for key, value in body.items() if key not in thinking_off},
+        anthropic=kind == "anthropic",
+    )
     _validate_rates(rates, kind)
     # 输入可能命中或写入缓存，预占所有适用类别中的最高费率。
     input_rate = max(
@@ -439,8 +515,64 @@ def _reject_noncanonical_usage_fields(usage: Any, kind: str) -> None:
             raise ValueError(f"Non-canonical nested raw usage fields: {detail_name}")
 
 
-def normalize_plan_usage(usage: Any, kind: str) -> dict[str, int]:
+class _ThinkingNotDisabled(ValueError):
+    """请求已经要求关闭思考，上游仍然返回了思维链用量。"""
+
+
+def _relay_usage(usage: Any) -> dict[str, int]:
+    """中转站的 OpenAI 兼容用量：明细字段可以缺省，但出现的必须是非负整数且彼此自洽。
+
+    兼容三种常见写法：只有 prompt/completion；带 prompt_tokens_details.cached_tokens；
+    DeepSeek 原生的顶层 prompt_cache_hit_tokens / prompt_cache_miss_tokens。
+    """
+
+    def count(obj: Any, key: str, default: int | None = None) -> int:
+        value = _raw(obj, key)
+        value = default if value is None else value
+        if type(value) is not int or value < 0:
+            raise ValueError(f"Missing or invalid raw usage: {key}")
+        return value
+
+    prompt, output = count(usage, "prompt_tokens"), count(usage, "completion_tokens")
+    details = _raw(usage, "prompt_tokens_details")
+    hit = count(usage, "prompt_cache_hit_tokens", 0)
+    cached = count(details, "cached_tokens", hit)
+    if _raw(usage, "prompt_cache_hit_tokens") is not None and hit != cached:
+        raise ValueError("Inconsistent cached token usage")
+    if count(usage, "prompt_cache_miss_tokens", prompt - cached) != prompt - cached:
+        raise ValueError("Inconsistent cache hit/miss usage")
+    if count(usage, "total_tokens", prompt + output) != prompt + output:
+        raise ValueError("Inconsistent total raw usage")
+    output_details = _raw(usage, "completion_tokens_details")
+    if count(output_details, "reasoning_tokens", 0) or count(usage, "reasoning_tokens", 0):
+        raise _ThinkingNotDisabled("Unexpected hidden reasoning usage")
+    # 没有缓存写入、音频、服务端工具的费率；出现非零值就不能按文本价结算。
+    unpriced = [
+        (usage, "cache_creation_input_tokens"),
+        # new-api 的写法（公司网关实测返回这几个字段）。
+        (usage, "claude_cache_creation_5_m_tokens"),
+        (usage, "claude_cache_creation_1_h_tokens"),
+        (details, "cache_write_tokens"),
+        (details, "cache_creation_tokens"),
+        (details, "audio_tokens"),
+        (output_details, "audio_tokens"),
+    ]
+    tool_use = _raw(usage, "server_tool_use")
+    unpriced += [(tool_use, name) for name in _field_names(tool_use)]
+    if any(_raw(obj, key) for obj, key in unpriced):
+        raise ValueError("Unexpected unpriced usage category")
+    return {
+        **dict.fromkeys(_CATEGORIES, 0),
+        "input": prompt - cached,
+        "output": output,
+        "cache_read": cached,
+    }
+
+
+def normalize_plan_usage(usage: Any, kind: str, *, relay: bool = False) -> dict[str, int]:
     """仅接受 provider 原始整数计量；不调用诊断估算、裁剪或默认补零。"""
+    if relay:
+        return _relay_usage(usage)
     _reject_noncanonical_usage_fields(usage, kind)
 
     def count(obj: Any, key: str, default: Any = None) -> int:
@@ -491,13 +623,20 @@ def normalize_plan_usage(usage: Any, kind: str) -> dict[str, int]:
     return counts
 
 
-def _has_complete_plan_usage(response: Any, kind: str) -> bool:
+def _has_complete_plan_usage(response: Any, kind: str, *, relay: bool = False) -> bool:
     """Only a provider usage frame accepted by the strict normalizer is final."""
     usage = _raw(response, "usage")
     if usage is None:
         return False
+    if relay:
+        # 有的中转站每个流式块都带累计 usage；只有收尾块（无 choices 或带 finish_reason）才是最终值。
+        choices = _raw(response, "choices") or []
+        if choices and not any(_raw(choice, "finish_reason") for choice in choices):
+            return False
     try:
-        normalize_plan_usage(usage, kind)
+        normalize_plan_usage(usage, kind, relay=relay)
+    except _ThinkingNotDisabled:
+        return True  # 收尾用量是完整的，只是带了思维链：交给 complete() 停用这个绑定
     except (ValueError, TypeError, AttributeError):
         return False
     return True
@@ -572,14 +711,36 @@ class PlanAttempt:
             # 发送/结算原错必须继续传播；二次故障不转成功，也不释放可能已发的占用。
             error.reconciliation_error = reconciliation_error
 
+    def rejected(self, error: BaseException, status: int) -> None:
+        """供应商返回了 HTTP 错误状态：释放预占；释放不了就照旧挂起。"""
+        if self.finished:
+            return
+        if self.identity.is_admin:
+            self.pending(f"provider_rejected_http_{status}")
+            return
+        try:
+            self.store.release_rejected(self.attempt_id, self.fence, status)
+            self.finished = True
+        except BaseException:
+            self.pending_on_error(error, "provider_dispatch_failed")
+
     def complete(self, response: Any) -> None:
         if self.finished:
             return
         try:
+            relay = _is_relay_meter(self.meter_id)
             model = _raw(response, "model")
-            if not self.identity.is_admin and model != self.config.model:
+            # 中转站常把别名改写成实际版本名（实测 deepseek-v4-flash → deepseek-v4.1-flash-1017），
+            # 价格绑定的是请求时的目录模型，所以不比对响应里的名字。
+            if not self.identity.is_admin and not relay and model != self.config.model:
                 raise ValueError("Unexpected or missing response model")
-            usage = normalize_plan_usage(_raw(response, "usage"), self.kind)
+            usage = normalize_plan_usage(_raw(response, "usage"), self.kind, relay=relay)
+        except _ThinkingNotDisabled:
+            # 这个绑定关不掉思考，继续卖只会每次调用都冻结一份预占：停用它，只挂起这一次。
+            if not self.identity.is_admin:
+                self.store.disable_meter(self.meter_id, "thinking_not_disabled")
+            self.pending("thinking_not_disabled")
+            return
         except (ValueError, TypeError, AttributeError):
             self.pending("raw_usage_unavailable")
             return
@@ -601,7 +762,7 @@ class PlanAttempt:
                 # 由账本原子保留占用并停用 meter，不能先将已验证 usage 降格为估算。
                 self.store.save_server_receipt(self.attempt_id, self.fence, usage, evidence)
                 self.store.settle(self.attempt_id, self.fence, usage, evidence)
-            input_limit = _PLAN_METERS[self.meter_id][2]
+            input_limit = self.config.context_window if relay else _PLAN_METERS[self.meter_id][2]
             if (
                 sum(usage[k] for k in ("input", "cache_read", "cache_write")) > input_limit
                 or usage["output"] > self.output_cap
@@ -830,7 +991,9 @@ class PlanMeteredStream:
             ):
                 self.attempt.complete(_raw(chunk, "response"))
         elif not self.attempt.finished and _has_complete_plan_usage(
-            raw_response, self.attempt.kind
+            raw_response,
+            self.attempt.kind,
+            relay=_is_relay_meter(getattr(self.attempt, "meter_id", "")),
         ):
             self.attempt.complete(chunk)
 
@@ -963,6 +1126,37 @@ class PlanMeteredStream:
 async def plan_physical_call(
     create: Any, *, config: Any, kind: str, endpoint: str, body: dict
 ) -> Any:
+    """一次逻辑调用：先发给选中的绑定，可换家的失败就换路由组里的下一家。"""
+    from . import routing
+
+    first_error: BaseException | None = None
+    for candidate in routing.candidates(
+        create, config=config, kind=kind, endpoint=endpoint, body=body
+    ):
+        started = time.monotonic()
+        try:
+            result = await _plan_physical_attempt(
+                candidate.create,
+                config=candidate.config,
+                kind=kind,
+                endpoint=candidate.endpoint,
+                body=candidate.body,
+            )
+        except BaseException as exc:
+            failure = routing.classify_failure(exc)
+            if failure is None:
+                raise
+            routing.record_failure(candidate.key, failure, exc)
+            first_error = first_error or exc
+            continue
+        routing.record_success(candidate, time.monotonic() - started)
+        return result
+    raise first_error
+
+
+async def _plan_physical_attempt(
+    create: Any, *, config: Any, kind: str, endpoint: str, body: dict
+) -> Any:
     attempt = begin_plan_attempt(config, kind, body, endpoint)
     meter = active_measurement.get()
     if meter is not None:
@@ -981,9 +1175,19 @@ async def plan_physical_call(
             text = _plan_partial_text(response, kind)
             if text:
                 exc.partial_text = text
-        attempt.pending_on_error(
-            exc, "settlement_failed" if response is not None else "provider_dispatch_failed"
-        )
+        status = getattr(exc, "status_code", None)
+        if (
+            response is None
+            and isinstance(status, int)
+            and 400 <= status < 600
+            and status not in _OUTCOME_UNKNOWN_STATUSES
+        ):
+            # 对方用错误状态码明确拒绝了这次请求，没有生成内容：释放预占，不让学生额度被占住。
+            attempt.rejected(exc, status)
+        else:
+            attempt.pending_on_error(
+                exc, "settlement_failed" if response is not None else "provider_dispatch_failed"
+            )
         raise
 
 

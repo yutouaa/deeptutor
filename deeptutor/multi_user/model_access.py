@@ -56,7 +56,9 @@ def is_owner_bound(profile: dict[str, Any]) -> bool:
     return bool(profile.get("owner_bound"))
 
 
-def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str, Any]]]:
+def redacted_model_access(
+    user_id: str | None = None, *, all_group_members: bool = False
+) -> dict[str, list[dict[str, Any]]]:
     from deeptutor.services.llm.metrics import validate_plan_meter
     from deeptutor.services.plans.access import PlanAccessError, current_billing_identity
     from deeptutor.services.plans.store import get_plan_store
@@ -69,9 +71,17 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
     result: dict[str, list[dict[str, Any]]] = {"llm": []}
     if snapshot["status"] != "active":
         return result
+    from deeptutor.services.llm.routing import route_key
+
     catalog = admin_catalog()
+    shown_groups: set[str] = set()
     for item in snapshot["plan"]["models"]:
         profile_id, model_id = item["profile_id"], item["model_id"]
+        # 同一路由组只给学生看第一家可用的；其余成员由自动路由在它出错时顶上。
+        # 校验已保存的选择时要看全部成员：被合并掉的那几家仍然在套餐里。
+        group = route_key(catalog, profile_id, model_id)
+        if group in shown_groups and not all_group_members:
+            continue
         profile = _profile_by_id(catalog, "llm", profile_id)
         model = _model_by_id(profile, model_id) if profile else None
         try:
@@ -82,6 +92,8 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             continue
         if not profile or not model or is_owner_bound(effective):
             continue
+        if group:
+            shown_groups.add(group)
         result["llm"].append(
             {
                 "profile_id": profile_id,
@@ -188,7 +200,8 @@ def apply_allowed_llm_selection(selection: dict[str, Any] | None) -> dict[str, A
         )
     profile_id = str(selection.get("profile_id") or "")
     model_id = str(selection.get("model_id") or "")
-    for item in redacted_model_access(billing.account_id if billing else user.id).get("llm", []):
+    account_id = billing.account_id if billing else user.id
+    for item in redacted_model_access(account_id, all_group_members=True).get("llm", []):
         if (
             item.get("available")
             and item.get("profile_id") == profile_id

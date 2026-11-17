@@ -57,6 +57,12 @@ export type CatalogModel = {
   context_window_detected_at?: string;
   reasoning_effort?: string;
   codex_supported_reasoning_levels?: string[];
+  // 同模型多供应商自动路由（deeptutor/services/llm/routing.py）。组的策略和会话固定
+  // 读套餐里排在最前的成员，权重读各成员自己的。
+  route_group?: string;
+  route_weight?: string | number;
+  route_mode?: string;
+  route_sticky?: string;
   // Voice (TTS): free-form provider/model-specific voice string, e.g.
   // "alloy", "autumn", "model:voice". `response_format` is the TTS output
   // codec (mp3/wav/...) and is reused by imagegen ("url"/"b64_json").

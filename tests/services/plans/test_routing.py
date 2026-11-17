@@ -1,0 +1,558 @@
+"""同模型多供应商自动路由：切换顺序、冷却与熔断、每次物理调用各自结算。"""
+
+import asyncio
+from types import SimpleNamespace as NS
+from uuid import uuid4
+
+import pytest
+
+from deeptutor.services.llm import metrics, routing
+from deeptutor.services.llm.config import LLMConfig
+from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope
+from deeptutor.services.plans.store import PlanStore
+
+FLASH = "deepseek-v4-flash"
+
+
+class Rejected(Exception):
+    def __init__(self, status, retry_after=None):
+        super().__init__(f"HTTP {status}")
+        self.status_code = status
+        self.response = NS(headers={"retry-after": retry_after} if retry_after else {})
+
+
+def _config(profile, model=FLASH, **extra):
+    return LLMConfig(
+        model=model,
+        api_key=f"key-{profile}",
+        base_url=f"https://{profile}.example.com/v1",
+        binding="custom",
+        provider_name="custom",
+        profile_id=profile,
+        model_id="m",
+        reasoning_effort="none",
+        context_window=128000,
+        **extra,
+    )
+
+
+def _answer(model=FLASH):
+    usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+    message = NS(content="ok", tool_calls=None)
+    return NS(model=model, usage=usage, choices=[NS(message=message, finish_reason="stop")])
+
+
+@pytest.fixture
+def routed(tmp_path, monkeypatch):
+    """a、b 同名自动成组；c 模型名不同，靠 route_group 入组；d 是无关模型。"""
+    from deeptutor.services.plans import store as store_module
+    from tests.services.plans.conftest import install_price_catalog, make_priced_payload
+
+    routing.reset_routing_state()
+    configs = {
+        "a": _config("a"),
+        "b": _config("b"),
+        "c": _config("c", model="deepseek-flash"),
+        "d": _config("d", model="qwen3.8-flash"),
+    }
+    _, catalog = install_price_catalog(monkeypatch, configs)
+    next(p for p in catalog["services"]["llm"]["profiles"] if p["id"] == "c")["models"][0][
+        "route_group"
+    ] = FLASH
+
+    def entry(name):
+        profiles = catalog["services"]["llm"]["profiles"]
+        return next(p for p in profiles if p["id"] == name)["models"][0]
+
+    # 冷却与熔断的用例要看每次都从第一家开始；会话固定另有专门的用例打开它。
+    entry("a")["route_sticky"] = "off"
+    store = PlanStore(tmp_path / "plans.sqlite3", clock=lambda: 2000000)
+    payload = {
+        "operation_id": "template",
+        "kind": "plan",
+        "enabled": True,
+        "name": "路由 fixture",
+        "level": 1,
+        "duration_days": 14,
+        "total_points": "100",
+        "weekly_points": "100",
+        "models": [
+            {
+                "profile_id": name,
+                "model_id": "m",
+                # b 的输出价是别家的两倍，用来确认按实际应答的那一家结算。
+                "rates": {"input": "1", "output": "4" if name == "b" else "2"},
+            }
+            for name in configs
+        ],
+    }
+    template = store.save_template("admin", make_priced_payload(store, "admin", payload))
+    store.apply_action(
+        "admin",
+        {
+            "operation_id": "activate",
+            "action": "activate",
+            "account_id": "student",
+            "template_id": template["template_id"],
+            "version": template["version"],
+            "period_id": None,
+            "expected_revision": None,
+            "source_note": "离线测试 fixture",
+        },
+    )
+    monkeypatch.setattr(store_module, "get_plan_store", lambda: store)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.identity.get_user_by_id",
+        lambda account: (
+            None,
+            {"id": account, "role": "admin" if account == "admin" else "user", "disabled": False},
+        ),
+    )
+    calls: list[tuple[str, dict]] = []
+    behaviour: dict[str, object] = {}
+
+    def create_for(name):
+        async def create(**body):
+            calls.append((name, body))
+            outcome = behaviour.get(name)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome or _answer(body["model"])
+
+        return create
+
+    monkeypatch.setattr(
+        routing,
+        "_client_for",
+        lambda config: NS(chat=NS(completions=NS(create=create_for(config.profile_id)))),
+    )
+
+    async def send(name="a", *, identity=None, **overrides):
+        config = configs[name]
+        body = {
+            "model": config.model,
+            "messages": [{"role": "user", "content": "你好"}],
+            "max_tokens": 50,
+            "reasoning_effort": "none",
+            **overrides,
+        }
+        identity = identity or BillingIdentity("student", uuid4().hex, uuid4().hex, "fixture")
+        with billing_scope(identity):
+            result = await metrics.plan_physical_call(
+                create_for(name), config=config, kind="chat", endpoint=config.base_url, body=body
+            )
+        return result, store.settlement(identity.operation_id, identity.account_id)
+
+    return NS(
+        store=store, configs=configs, calls=calls, behaviour=behaviour, send=send, entry=entry
+    )
+
+
+def _order(routed):
+    return [name for name, _ in routed.calls]
+
+
+@pytest.mark.asyncio
+async def test_healthy_first_choice_never_touches_the_rest_of_the_group(routed, monkeypatch):
+    monkeypatch.setattr(
+        routing, "_candidate_for", lambda *args: pytest.fail("不该解析组内其他成员")
+    )
+    _, settlement = await routed.send()
+    assert _order(routed) == ["a"]
+    assert [a["status"] for a in settlement["attempts"]] == ["settled"]
+
+
+@pytest.mark.asyncio
+async def test_rejected_provider_is_released_and_the_next_one_is_billed_at_its_own_price(routed):
+    routed.behaviour["a"] = Rejected(503)
+    result, settlement = await routed.send()
+    assert result.model == FLASH and _order(routed) == ["a", "b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["released", "settled"]
+    # b 的费率：输入 1、输出 4 点/百万 token → 10 + 5*4 = 30 units。
+    assert int(settlement["consumed_units"]) == 30 and int(settlement["held_units"]) == 0
+    assert routed.calls[1][1]["model"] == FLASH and routed.calls[1][1]["max_tokens"] == 50
+
+
+@pytest.mark.asyncio
+async def test_the_first_providers_credentials_never_reach_the_next_one(routed):
+    routed.behaviour["a"] = Rejected(401)
+    await routed.send(extra_headers={"Authorization": "Bearer key-a"})
+    assert _order(routed) == ["a", "b"]
+    assert "extra_headers" not in routed.calls[1][1]
+
+
+@pytest.mark.asyncio
+async def test_unknown_outcome_keeps_its_hold_but_still_fails_over(routed):
+    routed.behaviour["a"] = ConnectionError("connection reset")
+    _, settlement = await routed.send()
+    assert _order(routed) == ["a", "b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["pending_reconciliation", "settled"]
+
+
+@pytest.mark.asyncio
+async def test_explicit_route_group_joins_a_differently_named_model(routed):
+    routed.behaviour["a"] = routed.behaviour["b"] = Rejected(502)
+    result, _ = await routed.send()
+    assert _order(routed) == ["a", "b", "c"]
+    assert result.model == "deepseek-flash" and routed.calls[2][1]["model"] == "deepseek-flash"
+
+
+@pytest.mark.asyncio
+async def test_when_every_provider_fails_the_first_error_is_raised(routed):
+    first = routed.behaviour["a"] = Rejected(503)
+    routed.behaviour["b"] = routed.behaviour["c"] = Rejected(500)
+    with pytest.raises(Rejected) as caught:
+        await routed.send()
+    assert caught.value is first and _order(routed) == ["a", "b", "c"]
+    assert "d" not in _order(routed)  # 无关模型永远不会被拿来顶替
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [Rejected(422), Rejected(413), asyncio.CancelledError()])
+async def test_errors_that_would_repeat_everywhere_do_not_fail_over(routed, error):
+    routed.behaviour["a"] = error
+    with pytest.raises(type(error)):
+        await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_three_server_errors_open_the_breaker_for_a_minute(routed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    routed.behaviour["a"] = Rejected(500)
+    for _ in range(routing.BREAKER_THRESHOLD):
+        await routed.send()
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["b"]  # 熔断期间直接从下一家开始，不再先撞一次
+    now[0] += routing.BREAKER_SECONDS + 1
+    routed.behaviour.pop("a")
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_cools_the_provider_and_honours_retry_after(routed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    routed.behaviour["a"] = Rejected(429, retry_after="30")
+    await routed.send()
+    routed.behaviour.pop("a")
+    routed.calls.clear()
+    now[0] += 29
+    await routed.send()
+    assert _order(routed) == ["b"]
+    now[0] += 2
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_cooling_first_choice_is_still_tried_when_nobody_else_can_answer(routed):
+    routed.behaviour["a"] = Rejected(429)
+    routed.behaviour["b"] = routed.behaviour["c"] = Rejected(404)
+    with pytest.raises(Rejected):
+        await routed.send()
+    routed.behaviour.pop("a")
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["b", "c", "a"]
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_binding_is_skipped_without_sending(routed):
+    routed.store.disable_meter("relay_chat_v1:a:m", "raw_token_contract_exceeded")
+    _, settlement = await routed.send()
+    assert _order(routed) == ["b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["settled"]
+
+
+@pytest.mark.asyncio
+async def test_requests_that_ask_for_thinking_are_not_rerouted(routed):
+    with pytest.raises(PlanAccessError) as caught:
+        await routed.send(reasoning_effort="high")
+    assert caught.value.code == "unmetered_path" and routed.calls == []
+
+
+@pytest.mark.asyncio
+async def test_admin_calls_are_not_rerouted(routed):
+    routed.behaviour["a"] = Rejected(503)
+    admin = BillingIdentity("admin", uuid4().hex, uuid4().hex, "fixture", is_admin=True)
+    with pytest.raises(Rejected):
+        await routed.send(identity=admin)
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_stream_that_fails_to_open_is_served_by_the_next_provider(routed):
+    async def chunks():
+        yield NS(choices=[NS(delta=NS(content="好"), finish_reason=None)], usage=None)
+        yield NS(choices=[], usage=_answer().usage, model=FLASH)
+
+    routed.behaviour["a"] = Rejected(503)
+    routed.behaviour["b"] = chunks()
+    stream, _ = await routed.send(stream=True)
+    assert [chunk async for chunk in stream] and _order(routed) == ["a", "b"]
+    assert stream.attempt.finished and stream.attempt.config.profile_id == "b"
+
+
+def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
+    from deeptutor.multi_user import model_access
+
+    monkeypatch.setattr(model_access, "get_current_user", lambda: NS(id="student", is_admin=False))
+    monkeypatch.setattr(model_access, "is_owner_bound", lambda effective: False)
+    monkeypatch.setattr(model_access, "resolve_profile_provider", lambda *args: {})
+    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    assert listed == ["a", "d"]
+    routed.store.disable_meter("relay_chat_v1:a:m", "raw_token_contract_exceeded")
+    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    assert listed == ["b", "d"]  # 第一家被停用后，组内下一家顶上来
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (Rejected(429), "rate_limited"),
+        (Rejected(402), "quota"),
+        (Rejected(401), "auth"),
+        (Rejected(500), "server"),
+        (Rejected(408), "server"),
+        (Rejected(400), "failover"),
+        (Rejected(404), "failover"),
+        (Rejected(422), None),
+        (TimeoutError(), "server"),
+        (ValueError("bug"), None),
+        (PlanAccessError("meter_disabled", "x"), "skipped"),
+        (PlanAccessError("plan_expired", "x"), None),
+    ],
+)
+def test_failure_classification(error, expected):
+    assert routing.classify_failure(error) == expected
+
+
+def test_only_a_dispatched_attempt_can_be_released_as_rejected(routed):
+    identity = BillingIdentity("student", uuid4().hex, uuid4().hex, "fixture")
+    rate = routed.store.model_rate("student", "a", "m")
+    hold = routed.store.reserve_attempt(
+        identity, "a", "m", 1000, rate["meter_id"], expected_rate=rate, wire_api="chat"
+    )
+    with pytest.raises(PlanAccessError):
+        routed.store.release_rejected(hold["attempt_id"], hold["fence"], 503)
+    routed.store.mark_sent(hold["attempt_id"], hold["fence"])
+    released = routed.store.release_rejected(hold["attempt_id"], hold["fence"], 503)
+    assert released["status"] == "released" and "503" in released["release_evidence"]
+    assert int(routed.store.settlement(identity.operation_id, "student")["held_units"]) == 0
+
+
+async def _first_choices(routed, times):
+    for _ in range(times):
+        routed.calls.clear()
+        await routed.send()
+        yield _order(routed)[0]
+
+
+@pytest.mark.asyncio
+async def test_rotate_starts_each_request_at_the_next_member(routed):
+    routed.entry("a")["route_mode"] = "rotate"
+    assert [name async for name in _first_choices(routed, 4)] == ["a", "b", "c", "a"]
+
+
+@pytest.mark.asyncio
+async def test_weighted_gives_each_member_its_share_of_first_tries(routed):
+    routed.entry("a").update(route_mode="weighted", route_weight=2)
+    assert [name async for name in _first_choices(routed, 5)] == ["a", "a", "b", "c", "a"]
+
+
+@pytest.mark.asyncio
+async def test_fast_tries_unmeasured_members_once_then_prefers_the_quickest(routed):
+    routed.entry("a")["route_mode"] = "fast"
+    assert [name async for name in _first_choices(routed, 3)] == ["a", "b", "c"]
+    for name, seconds in (("a", 0.5), ("b", 0.1), ("c", 0.3)):
+        routing._STATE.speed[(name, "m")] = routing._Speed(seconds, 1)
+    routed.behaviour["b"] = Rejected(404)  # 失败一次：罚时后排到测过、能用的成员后面
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["b", "c"]
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["c"]
+
+
+@pytest.mark.asyncio
+async def test_usage_prefers_the_member_with_the_most_balance_left(routed, monkeypatch):
+    routed.entry("a")["route_mode"] = "usage"
+    monkeypatch.setattr(routing, "fetch_relay_balance", lambda config: pytest.fail("余额还没过期"))
+    now = routing._clock()
+    routing._STATE.balance.update({("a", "m"): (0.0, now), ("c", "m"): (0.9, now)})
+    routing._STATE.balance[("b", "m")] = (None, now)
+    routed.behaviour["c"] = Rejected(404)
+    await routed.send()
+    assert _order(routed) == ["c", "b"]  # 有余量的、没有数据的、用完的
+
+
+@pytest.mark.asyncio
+async def test_usage_refreshes_stale_balances_in_the_background(routed, monkeypatch):
+    routed.entry("a")["route_mode"] = "usage"
+    left = {"a": 0.1, "b": 0.8, "c": None}
+
+    async def fetch(config):
+        return left[config.profile_id]
+
+    monkeypatch.setattr(routing, "fetch_relay_balance", fetch)
+    await routed.send()  # 第一次还没有数据，按原顺序发，同时在后台查余额
+    await asyncio.gather(*routing._STATE.tasks)
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["b"]
+
+
+@pytest.mark.asyncio
+async def test_manual_sends_to_the_selected_member_only(routed):
+    routed.entry("a")["route_mode"] = "manual"
+    routed.behaviour["a"] = Rejected(503)
+    with pytest.raises(Rejected):
+        await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_a_stand_in_keeps_the_conversation_for_ten_minutes_only(routed, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    routed.entry("a")["route_sticky"] = "session"
+    routed.behaviour["a"] = Rejected(503)
+    await routed.send()
+    routed.behaviour.pop("a")
+    now[0] += routing.FALLBACK_STICKY_SECONDS - 100
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["b"]  # 顶替期内接着用它，保住上游的提示词缓存
+    now[0] += 101  # 从第一次顶替算起，不随后续成功续期
+    routed.calls.clear()
+    await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_sticky_conversation_stays_on_the_member_that_answered(routed):
+    routed.entry("a").update(route_mode="rotate", route_sticky="cache")
+    assert [name async for name in _first_choices(routed, 3)] == ["a", "a", "a"]
+    assert routing._recall(FLASH, "another-student", 600.0) is None
+    routed.entry("a")["route_sticky"] = "off"
+    assert [name async for name in _first_choices(routed, 2)] == ["a", "b"]
+
+
+def test_sticky_table_drops_the_oldest_entries_when_full(monkeypatch):
+    routing.reset_routing_state()
+    monkeypatch.setattr(routing, "STICKY_LIMIT", 8)
+    monkeypatch.setattr(routing, "STICKY_TRIM_TO", 6)
+    now = [0.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    for index in range(10):
+        now[0] += 1
+        route = routing._Route("g", f"conv-{index}", 600.0, None, False)
+        routing.record_success(routing.Candidate(("a", "m"), None, None, "", {}, route))
+    assert len(routing._STATE.sticky) <= 8
+    assert routing._recall("g", "conv-0", 600.0) is None
+    assert routing._recall("g", "conv-9", 600.0) == ("a", "m")
+
+
+@pytest.mark.parametrize(
+    "parse,payload,expected",
+    [
+        (routing.sub2api_remaining, {"mode": "unrestricted", "remaining": 12.5}, 1.0),
+        (routing.sub2api_remaining, {"mode": "unrestricted", "balance": 0}, 0.0),
+        (
+            routing.sub2api_remaining,
+            {"mode": "quota_limited", "quota": {"limit": 50, "used": 20, "remaining": 30}},
+            0.6,
+        ),
+        (routing.sub2api_remaining, {"mode": "other", "remaining": 3}, None),
+        (
+            routing.newapi_remaining,
+            {"data": {"object": "token_usage", "total_granted": 400, "total_available": 100}},
+            0.25,
+        ),
+        (
+            routing.newapi_remaining,
+            {"data": {"object": "token_usage", "unlimited_quota": True, "total_available": 0}},
+            None,
+        ),
+        (routing.newapi_remaining, {"data": {"object": "list"}}, None),
+        (routing.newapi_remaining, "not json", None),
+    ],
+)
+def test_relay_balance_shapes(parse, payload, expected):
+    assert parse(payload) == expected
+
+
+@pytest.mark.asyncio
+async def test_balance_lookup_sends_the_key_to_its_own_relay_only(monkeypatch):
+    import httpx
+
+    seen = []
+
+    def handler(request):
+        seen.append((str(request.url), request.headers["authorization"]))
+        if request.url.path == "/v1/usage":
+            return httpx.Response(302, headers={"location": "https://evil.example.com/v1/usage"})
+        body = {"data": {"object": "token_usage", "total_granted": 10, "total_available": 5}}
+        return httpx.Response(200, json=body)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    assert await routing.fetch_relay_balance(_config("a")) == 0.5
+    assert seen == [
+        ("https://a.example.com/v1/usage", "Bearer key-a"),
+        ("https://a.example.com/api/usage/token/", "Bearer key-a"),
+    ]
+    plain = _config("a")
+    plain.base_url = plain.effective_url = "http://a.example.com/v1"
+    assert await routing.fetch_relay_balance(plain) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [408, 499, 504, 524])
+async def test_gateway_timeouts_keep_the_hold_because_the_upstream_may_have_answered(
+    routed, status
+):
+    routed.behaviour["a"] = Rejected(status)
+    _, settlement = await routed.send()
+    assert _order(routed) == ["a", "b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["pending_reconciliation", "settled"]
+
+
+def test_a_saved_choice_of_a_merged_group_member_is_still_allowed(routed, monkeypatch):
+    from deeptutor.multi_user import model_access
+
+    monkeypatch.setattr(model_access, "get_current_user", lambda: NS(id="student", is_admin=False))
+    monkeypatch.setattr(model_access, "is_owner_bound", lambda effective: False)
+    monkeypatch.setattr(model_access, "resolve_profile_provider", lambda *args: {})
+    listed = [item["profile_id"] for item in model_access.redacted_model_access("student")["llm"]]
+    assert "b" not in listed  # 列表里只显示组里第一家
+    saved = {"profile_id": "b", "model_id": "m"}
+    with billing_scope(BillingIdentity("student", uuid4().hex, uuid4().hex, "fixture")):
+        assert model_access.apply_allowed_llm_selection(saved) == saved
+        with pytest.raises(PlanAccessError) as denied:
+            model_access.apply_allowed_llm_selection({"profile_id": "zz", "model_id": "m"})
+    assert denied.value.code == "model_forbidden"
+
+
+def test_failover_clients_are_never_shared_between_event_loops(monkeypatch):
+    routing.reset_routing_state()
+    config = _config("a")
+
+    async def twice():
+        return routing._client_for(config), routing._client_for(config)
+
+    first, second = asyncio.run(twice()), asyncio.run(twice())
+    assert first[0] is first[1] and second[0] is second[1]  # 同一个循环里复用连接池
+    assert first[0] is not second[0]  # 换了循环就新建，哪怕 id 被复用
+    monkeypatch.setattr(routing, "CLIENT_CACHE_SIZE", 1)
+    asyncio.run(twice())
+    assert len(routing._STATE.clients) == 1

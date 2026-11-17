@@ -344,8 +344,14 @@ class PlanStore:
                 {
                     key: item[key]
                     for key in (
-                        "type", "content", "event", "metadata", "source",
-                        "stage", "activity_id", "operation_id",
+                        "type",
+                        "content",
+                        "event",
+                        "metadata",
+                        "source",
+                        "stage",
+                        "activity_id",
+                        "operation_id",
                     )
                     if key in item
                 }
@@ -582,13 +588,16 @@ class PlanStore:
                 meter_id = None
                 for meter in public_plan_meters():
                     try:
-                        validate_plan_meter(
-                            identity["profile_id"],
-                            identity["model_id"],
-                            meter["meter_id"],
-                            rates=derived["rates"],
+                        # 中转站计量器返回带绑定后缀的 id，停用时只影响这一个绑定。
+                        meter_id = (
+                            validate_plan_meter(
+                                identity["profile_id"],
+                                identity["model_id"],
+                                meter["meter_id"],
+                                rates=derived["rates"],
+                            )
+                            or meter["meter_id"]
                         )
-                        meter_id = meter["meter_id"]
                         break
                     except (PlanAccessError, ValueError):
                         continue
@@ -1702,6 +1711,23 @@ class PlanStore:
             self._allocate(db, attempt, 0)
             attempt.update(
                 status="released", release_evidence="reserved fence was never dispatched"
+            )
+            self._write(db, "attempts", attempt_id, attempt)
+            return attempt
+
+    def release_rejected(self, attempt_id: str, fence: str, status: int) -> dict:
+        """供应商以 HTTP 错误状态明确拒绝了已发出的请求：没有生成内容，退回预占。"""
+        with self._transaction() as db:
+            attempt = self._attempt(db, attempt_id, fence)
+            if attempt["status"] == "released":
+                return attempt
+            if attempt["status"] != "dispatching":
+                raise PlanAccessError(
+                    "attempt_conflict", "Only a dispatched attempt can be rejected by the provider"
+                )
+            self._allocate(db, attempt, 0)
+            attempt.update(
+                status="released", release_evidence=f"provider rejected with HTTP {int(status)}"
             )
             self._write(db, "attempts", attempt_id, attempt)
             return attempt
