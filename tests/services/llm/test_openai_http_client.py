@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -13,6 +14,8 @@ from deeptutor.services.llm.exceptions import LLMConfigError
 
 @pytest.fixture(autouse=True)
 def _clean_ssl_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    # These tests deliberately exercise process-env SSL overrides.
+    monkeypatch.setenv("DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES", "0")
     monkeypatch.delenv("DISABLE_SSL_VERIFY", raising=False)
     monkeypatch.delenv("ENVIRONMENT", raising=False)
     monkeypatch.setattr(openai_http_client, "_warning_logged", False)

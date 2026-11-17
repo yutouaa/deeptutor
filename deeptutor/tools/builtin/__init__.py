@@ -110,14 +110,10 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.brainstorm import brainstorm
 
+        # Let the service resolve trusted LLM settings.
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
-            max_tokens=kwargs.get("max_tokens"),
-            temperature=kwargs.get("temperature"),
             language=str(kwargs.get("_language") or "en"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
@@ -188,6 +184,108 @@ def _rag_selector_error(message: str) -> ToolResult:
     )
 
 
+def _semantic_tool_result(
+    result: dict[str, Any],
+    *,
+    query: str,
+    kb_name: str,
+    vision_supported: bool,
+    language: str = "en",
+) -> ToolResult:
+    """Shape semantic retrieval while retaining localized visual evidence."""
+    chinese = language.lower().startswith(("zh", "cn"))
+    content = result.get("answer") or result.get("content", "")
+    failed = bool(result.get("error_type") or result.get("needs_reindex"))
+    if not content and result.get("error_type"):
+        content = f"Knowledge base '{kb_name}' search failed ({result['error_type']})."
+    elif not content and result.get("needs_reindex"):
+        content = f"Knowledge base '{kb_name}' needs reindexing before it can be searched."
+    elif not content and not result.get("sources"):
+        content = (
+            f"No matching content was found in knowledge base '{kb_name}'. "
+            "The search completed successfully."
+        )
+    visual_sources = []
+    for source in result.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        nested = source.get("visual_assets")
+        if isinstance(nested, list):
+            visual_sources.extend(item for item in nested if isinstance(item, dict))
+        elif source.get("visual_asset_id") or source.get("visual_status"):
+            visual_sources.append(source)
+    model_message = None
+    if visual_sources and vision_supported:
+        model_message = _rag_visual_model_message(kb_name, visual_sources, language=language)
+        if model_message is None:
+            content += (
+                "\n检索到的来源图片当前不可用于像素检查。"
+                if chinese
+                else "\nRetrieved source visuals were unavailable for pixel inspection."
+            )
+    elif visual_sources:
+        if chinese:
+            content += (
+                "\n当前文本模型无法读取来源图片像素；只能依据标题、页码和文字上下文，"
+                "不得声称看到了图片。"
+            )
+        else:
+            content += (
+                "\nThe selected model cannot inspect source image pixels. "
+                "Use the retrieved caption and text context; do not claim to have seen the image."
+            )
+    return ToolResult(
+        content=content,
+        sources=_rag_sources(result, query=query, kb_name=kb_name),
+        metadata=result,
+        success=not failed,
+        model_message=model_message,
+    )
+
+def _document_keys_of(value: Any) -> set[str]:
+    """Normalised relative path (under raw/) a document is recognised by, case-exact."""
+    normalized = str(value or "").replace("\\", "/").strip("/")
+    return {normalized} if normalized else set()
+
+
+def _scoped_source_identity(entry: dict[str, Any]) -> set[str] | None:
+    """Document keys one retrieved source entry claims, or ``None`` if it names none.
+
+    Pipelines disagree on how a provenance row names its document —
+    ``document_key`` (LlamaIndex source pages), ``file_name``/``source``
+    (chunk provenance). Full-path namings (``document_key`` and
+    ``source``, the row's location under the KB's ``raw`` directory) are
+    authoritative: when either is present it alone defines the row's
+    identity, and basename-only metadata (``file_name``) cannot widen
+    it (#2374). A row whose full path is under another folder therefore
+    never matches a bare basename request — or a different folder path.
+    Rows that name no document at all (query metadata) stay neutral.
+    """
+    keys: set[str] = set()
+    for field in ("document_key", "source"):
+        keys |= _document_keys_of(entry.get(field))
+    if not keys:
+        keys = _document_keys_of(entry.get("file_name"))
+    return keys or None
+
+
+def _split_scoped_sources(
+    entries: list[Any] | None, source_path: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition retrieved rows into (matching, foreign) for one source scope."""
+    wanted = _document_keys_of(source_path)
+    matching: list[dict[str, Any]] = []
+    foreign: list[dict[str, Any]] = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        identity = _scoped_source_identity(entry)
+        if identity is None:
+            continue
+        (matching if identity & wanted else foreign).append(entry)
+    return matching, foreign
+
+
 def _normalize_rag_selectors(kwargs: dict[str, Any]) -> dict[str, Any] | str:
     """Validate the optional exact-source selectors at the LLM boundary.
 
@@ -256,7 +354,12 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                     type="string",
                     required=False,
                     nullable=True,
-                    description="Exact document path from kb_files for visual/page inspection with a page, figure, region or asset_id. Source-only scoped text retrieval is unsupported; it never falls back to a whole-KB search.",
+                    description=(
+                        "Exact document path from kb_files. Alone, it scopes an ordinary "
+                        "text query to that one document — never the whole knowledge base. "
+                        "Together with a page, figure, region or asset_id it instead selects "
+                        "exact visual/page inspection."
+                    ),
                 ),
                 ToolParameter(
                     name="asset_id",
@@ -411,17 +514,14 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 and not visual_requested
                 and page_reference(query) is None
             ):
-                return ToolResult(
-                    content=(
-                        "RAG 暂不支持按 source_path 限定范围的文本检索，未执行搜索。"
-                        "如需精确检查来源图片，请同时指定页码、图号、区域或 asset_id。"
-                        if chinese
-                        else "RAG does not support scoped text retrieval by source_path. "
-                        "No search was run. For exact visual inspection, also select "
-                        "a page, figure, region or asset_id."
-                    ),
-                    success=False,
-                    metadata={"error_type": "source_scope_unsupported"},
+                return await self._scoped_text_search(
+                    query=query,
+                    kb_name=kb_name,
+                    kb_dir=resolve_kb_dir(resource.base_dir, resource.name),
+                    selectors=selectors,
+                    event_sink=event_sink,
+                    vision_supported=vision_supported,
+                    language=language,
                 )
             try:
                 evidence = await asyncio.to_thread(
@@ -511,52 +611,118 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        content = result.get("answer") or result.get("content", "")
-        failed = bool(result.get("error_type") or result.get("needs_reindex"))
-        if not content and result.get("error_type"):
-            content = f"Knowledge base '{kb_name}' search failed ({result['error_type']})."
-        elif not content and result.get("needs_reindex"):
-            content = f"Knowledge base '{kb_name}' needs reindexing before it can be searched."
-        elif not content and not result.get("sources"):
-            content = (
-                f"No matching content was found in knowledge base '{kb_name}'. "
-                "The search completed successfully."
-            )
-        visual_sources = []
-        for source in result.get("sources") or []:
-            if not isinstance(source, dict):
-                continue
-            nested = source.get("visual_assets")
-            if isinstance(nested, list):
-                visual_sources.extend(item for item in nested if isinstance(item, dict))
-            elif source.get("visual_asset_id") or source.get("visual_status"):
-                visual_sources.append(source)
-        model_message = None
-        if visual_sources and vision_supported:
-            model_message = _rag_visual_model_message(kb_name, visual_sources, language=language)
-            if model_message is None:
-                content += (
-                    "\n检索到的来源图片当前不可用于像素检查。"
+        return _semantic_tool_result(
+            result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
+        )
+
+    async def _scoped_text_search(
+        self,
+        *,
+        query: str,
+        kb_name: str,
+        kb_dir: Any,
+        selectors: dict[str, Any],
+        event_sink: Any,
+        vision_supported: bool,
+        language: str = "en",
+    ) -> ToolResult:
+        """Semantic retrieval restricted to one source document (#2374).
+
+        Source scope and evidence modality are separate axes: an ordinary text
+        query with only ``source_path`` runs on the text path, restricted to
+        that document. It never falls back to a whole-KB search — a backend
+        that cannot enforce the scope, or a document with no matching passage,
+        fails explicitly instead of mixing in other files.
+        """
+        from deeptutor.services.rag.source_visuals import source_file
+        from deeptutor.services.rag.visual_assets import _sha256_file
+        from deeptutor.tools.rag_tool import rag_search
+
+        chinese = language.lower().startswith(("zh", "cn"))
+        source_path = str(selectors["source_path"])
+        try:
+            source = await asyncio.to_thread(source_file, kb_dir, source_path, language=language)
+        except (OSError, ValueError) as exc:
+            return ToolResult(
+                content=str(exc) or (
+                    "来源不可用；请选择现有文档。"
                     if chinese
-                    else "\nRetrieved source visuals were unavailable for pixel inspection."
+                    else "Source is unavailable; select an existing document."
+                ),
+                success=False,
+                metadata={"error_type": "source_unavailable", "source_scope": source_path},
+            )
+        expected_hash = str(selectors.get("source_hash") or "")
+        if expected_hash:
+            digest = await asyncio.to_thread(_sha256_file, source)
+            if digest != expected_hash:
+                return ToolResult(
+                    content=(
+                        "来源自此引用创建后已更改，请显式选择当前 source_path。"
+                        if chinese
+                        else
+                        "The source changed since this reference was created. "
+                        "Select its current source_path explicitly."
+                    ),
+                    success=False,
+                    metadata={"error_type": "source_changed", "source_scope": source_path},
                 )
-        elif visual_sources:
-            if chinese:
-                content += (
-                    "\n当前文本模型无法读取来源图片像素；只能依据标题、页码和文字上下文，"
-                    "不得声称看到了图片。"
-                )
-            else:
-                content += (
-                    "\nThe selected model cannot inspect source image pixels. "
-                    "Use the retrieved caption and text context; do not claim to have seen the image."
-                )
-        return ToolResult(
-            content=content,
-            sources=_rag_sources(result, query=query, kb_name=kb_name),
-            metadata=result,
-            success=not failed,
-            model_message=model_message,
+        result = await rag_search(
+            query=query,
+            kb_name=kb_name,
+            event_sink=event_sink,
+            document_keys=[source_path],
+        )
+        if result.get("error_type") or result.get("needs_reindex"):
+            return _semantic_tool_result(
+                result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
+            )
+        matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
+        if foreign:
+            provider = str(result.get("provider") or "").strip() or "rag"
+            return ToolResult(
+                content=(
+                    (
+                        f"{provider} 后端未能将检索限制在“{source_path}”，因此未返回限定范围的回答；"
+                        "其他文档的段落已被拦截。请根据该文档的已知内容重新提问，"
+                        "或移除 source_path 后显式执行不限文档的语义检索。"
+                    )
+                    if chinese
+                    else
+                    f"The {provider} backend did not restrict retrieval to "
+                    f"'{source_path}', so no scoped answer was returned; passages "
+                    "from other documents were withheld. Scope the query by "
+                    "rephrasing it around content you know is in that document, "
+                    "or run an unscoped semantic search without source_path."
+                ),
+                success=False,
+                metadata={
+                    "error_type": "source_scope_unsupported",
+                    "source_scope": source_path,
+                    "provider": result.get("provider"),
+                },
+            )
+        if not matching:
+            return ToolResult(
+                content=(
+                    (
+                        f"“{source_path}”中没有与本次问题匹配的内容；已限定范围，未检索其他文档。"
+                        "请根据该文档内容重新提问，或使用 kb_files 检查该文档是否已建立索引。"
+                    )
+                    if chinese
+                    else
+                    f"No content from '{source_path}' matched this query; the scope "
+                    "was enforced and no other document was searched. Rephrase the "
+                    "query around that document's content, or check with kb_files "
+                    "that the document is indexed in this knowledge base."
+                ),
+                success=False,
+                metadata={"error_type": "source_scope_no_match", "source_scope": source_path},
+            )
+        result["sources"] = matching
+        result["source_scope"] = source_path
+        return _semantic_tool_result(
+            result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
         )
 
 
@@ -769,15 +935,13 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         if manifest is None:
             raise ValueError(f"Knowledge base '{kb_name}' is not accessible.")
 
+        # Let the service resolve trusted LLM settings.
         result = await discover_frontier(
             kb_name=kb_name,
             manifest=manifest,
             focus=kwargs.get("focus", ""),
             max_papers=kwargs.get("max_papers", 5),
             years_limit=kwargs.get("years_limit", 3),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
         )
         paper_sources = [
             {
@@ -810,15 +974,8 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
         _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.web_search import web_search
 
-        query = kwargs.get("query", "")
-        output_dir = kwargs.get("output_dir")
-        verbose = kwargs.get("verbose", False)
-        result = await asyncio.to_thread(
-            web_search,
-            query=query,
-            output_dir=output_dir,
-            verbose=verbose,
-        )
+        # Model calls search in memory; programmatic callers own result-file paths.
+        result = await asyncio.to_thread(web_search, query=kwargs.get("query", ""))
 
         if isinstance(result, dict):
             answer = result.get("answer", "")
@@ -864,14 +1021,10 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         _require_platform_tool_config(kwargs, self.get_definition())
         from deeptutor.tools.reason import reason
 
+        # Let the service resolve trusted LLM settings.
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
-            api_key=kwargs.get("api_key"),
-            base_url=kwargs.get("base_url"),
-            model=kwargs.get("model"),
-            max_tokens=kwargs.get("max_tokens"),
-            temperature=kwargs.get("temperature"),
             language=str(kwargs.get("_language") or "en"),
         )
         return ToolResult(content=result.get("answer", ""), metadata=result)
@@ -2429,6 +2582,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "kb_files",
     "knowledge_frontier",
     "read_source",
+    "propose_book_edit",
     "read_memory",
     "write_memory",
     "learning_status",

@@ -28,6 +28,30 @@ class _FixedStoreProvider:
         return self.store
 
 
+@pytest.mark.asyncio
+async def test_history_budget_failure_is_terminal_before_answer_execution(
+    submission_service, monkeypatch
+):
+    from deeptutor.services.session import context_builder
+    from deeptutor.services.session.context_builder import HistoryBudgetExceeded
+
+    async def reject_history(self, **kwargs):
+        raise HistoryBudgetExceeded(150002, 131072)
+
+    monkeypatch.setattr(context_builder.ContextBuilder, "build", reject_history)
+    service, store, _, _, calls = submission_service
+    session, turn = await service.start_turn(
+        {"content": "Continue", "client_submission_id": "oversized-history"}
+    )
+    events = [event async for event in service.subscribe_turn(turn["id"])]
+    error = next(event for event in events if event["type"] == "error")
+    done = next(event for event in events if event["type"] == "done")
+    assert error["metadata"]["error_code"] == "history_budget_exceeded"
+    assert done["metadata"]["status"] == "failed"
+    assert done["metadata"]["retryable"] is False
+    assert calls["count"] == 0
+
+
 def _service(
     store: SQLiteSessionStore,
     coordinator: MemoryCoordinator,
@@ -65,6 +89,7 @@ def submission_service(monkeypatch, tmp_path):
     class Orchestrator:
         async def handle(self, context):
             calls["count"] += 1
+            calls["knowledge_bases"] = context.knowledge_bases
             if calls["partial_failure"]:
                 from deeptutor.services.plans.access import PlanAccessError
 
@@ -114,6 +139,43 @@ async def test_settlement_failure_keeps_nonstream_body_and_original_operation(su
     )
     same_session, same_turn = await service.start_turn(payload)
     assert same_turn["id"] == turn["id"] and calls["count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selection", [None, {"profile_id": "expired", "model_id": "old"}])
+@pytest.mark.parametrize("has_access", [False, True])
+async def test_student_admission_requires_explicit_current_plan_selection(
+    submission_service, monkeypatch, selection, has_access
+):
+    from dataclasses import replace
+
+    from deeptutor.multi_user import context, model_access
+    from deeptutor.services.session.protocol import NoLlmAccess
+
+    service, store, _, _, calls = submission_service
+    student = replace(context.get_current_user(), role="user")
+    monkeypatch.setattr(
+        context,
+        "get_current_user",
+        lambda: student,
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.learning_access.apply_learning_policy", lambda payload: payload
+    )
+
+    def reject_stale(_selection):
+        raise PermissionError("Select a current plan model again.")
+
+    monkeypatch.setattr(model_access, "has_capability_access", lambda _: has_access)
+    monkeypatch.setattr(model_access, "apply_allowed_llm_selection", reject_stale)
+    payload = {"content": "Continue", "client_submission_id": "explicit-model-gate"}
+    if selection is not None:
+        payload["llm_selection"] = selection
+    expected = RuntimeError if has_access else NoLlmAccess
+    message = "Select a" if has_access else "No LLM model"
+    with pytest.raises(expected, match=message):
+        await service._start_turn_impl(payload)
+    assert calls["count"] == 0
 
 
 @pytest.mark.asyncio
@@ -366,6 +428,271 @@ async def test_submission_key_cannot_be_reused_for_different_content(submission_
         await service.start_turn({**payload, "content": "Changed input"})
     assert len(await store.list_sessions()) == 1
     assert calls["count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_failed", [False, True])
+@pytest.mark.parametrize("owner_fails", [False, True])
+async def test_concurrent_submission_waits_for_lease_owner_to_record_receipt(
+    submission_service, monkeypatch, retry_failed, owner_fails
+):
+    """Exercise the session receipt race below the public billing idempotency gate."""
+    service, store, coordinator, registry, calls = submission_service
+    other_store = SQLiteSessionStore(store.db_path)
+    other, other_registry = _service(other_store, coordinator, "worker-b")
+    payload = {"content": "Hello", "client_submission_id": "concurrent-first-ack"}
+    previous_turn = None
+    if retry_failed:
+        calls["fail"] = True
+        old_session, previous_turn = await service.start_turn(payload)
+        [event async for event in service.subscribe_turn(previous_turn["id"])]
+        _, replay = await service.start_turn(payload)
+        assert replay["id"] == previous_turn["id"] and calls["count"] == 1
+        payload = {
+            **payload,
+            "session_id": old_session["id"],
+            "client_submission_id": "explicit-new-submission",
+        }
+    calls["fail"] = owner_fails
+
+    owner_admitting = asyncio.Event()
+    contender_blocked = asyncio.Event()
+    release_owner = asyncio.Event()
+    begin_turn = store.begin_turn
+    acquire_turn = coordinator.acquire_turn
+
+    async def delayed_begin(*args, **kwargs):
+        owner_admitting.set()
+        await release_owner.wait()
+        return await begin_turn(*args, **kwargs)
+
+    async def observed_acquire(turn_id, session_id, owner_id):
+        lease = await acquire_turn(turn_id, session_id, owner_id)
+        if owner_id == "worker-b" and lease is None:
+            contender_blocked.set()
+        return lease
+
+    monkeypatch.setattr(store, "begin_turn", delayed_begin)
+    monkeypatch.setattr(coordinator, "acquire_turn", observed_acquire)
+    first = asyncio.create_task(service._start_turn_impl(payload))
+    tasks = [first]
+    try:
+        await asyncio.wait_for(owner_admitting.wait(), 3)
+        second = asyncio.create_task(other._start_turn_impl(payload))
+        tasks.append(second)
+        await asyncio.wait_for(contender_blocked.wait(), 3)
+        release_owner.set()
+        (session, turn), (replay_session, replay_turn) = await asyncio.wait_for(
+            asyncio.gather(*tasks), 3
+        )
+        assert replay_session["id"] == session["id"]
+        assert replay_turn["id"] == turn["id"]
+        if previous_turn is not None:
+            assert turn["id"] != previous_turn["id"]
+        events = [event async for event in other.subscribe_turn(turn["id"])]
+        assert any(event["type"] == "done" for event in events)
+        assert calls["count"] == 1 + int(retry_failed)
+        assert len(await store.list_sessions()) == 1
+        rows = await other_store.get_messages(session["id"])
+        expected_roles = (["user"] if retry_failed else []) + (
+            ["user"] if owner_fails else ["user", "assistant"]
+        )
+        assert [row["role"] for row in rows] == expected_roles
+        assert rows[int(retry_failed)]["metadata"]["client_submission_id"] == payload[
+            "client_submission_id"
+        ]
+    finally:
+        release_owner.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await registry.get(store).close()
+        await other_registry.get(other_store).close()
+
+
+@pytest.mark.asyncio
+async def test_public_duplicate_during_admission_reports_pending_then_replays(
+    submission_service, monkeypatch
+):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    service, store, coordinator, registry, calls = submission_service
+    other_store = SQLiteSessionStore(store.db_path)
+    other, other_registry = _service(other_store, coordinator, "worker-b")
+    payload = {"content": "Hello", "client_submission_id": "pending-public-admission"}
+    admitting = asyncio.Event()
+    release = asyncio.Event()
+    begin_turn = store.begin_turn
+
+    async def delayed_begin(*args, **kwargs):
+        admitting.set()
+        await release.wait()
+        return await begin_turn(*args, **kwargs)
+
+    monkeypatch.setattr(store, "begin_turn", delayed_begin)
+    first = asyncio.create_task(service.start_turn(payload))
+    try:
+        await asyncio.wait_for(admitting.wait(), 3)
+        with pytest.raises(PlanAccessError) as error:
+            await other.start_turn(payload)
+        assert error.value.code == "operation_result_pending"
+        assert calls["count"] == 0
+        release.set()
+        session, turn = await asyncio.wait_for(first, 3)
+        await _events(service, turn["id"])
+        replay_session, replay_turn = await other.start_turn(payload)
+        assert replay_session["id"] == session["id"]
+        assert replay_turn["id"] == turn["id"]
+        assert calls["count"] == 1
+    finally:
+        release.set()
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        await registry.get(store).close()
+        await other_registry.get(other_store).close()
+
+
+@pytest.mark.asyncio
+async def test_different_submission_during_admission_still_conflicts(
+    submission_service, monkeypatch
+):
+    service, store, coordinator, registry, calls = submission_service
+    other_store = SQLiteSessionStore(store.db_path)
+    other, other_registry = _service(other_store, coordinator, "worker-b")
+    session = await store.create_session()
+    payload = {
+        "content": "Hello",
+        "session_id": session["id"],
+        "client_submission_id": "original-admission",
+    }
+    owner_admitting = asyncio.Event()
+    contender_blocked = asyncio.Event()
+    release_owner = asyncio.Event()
+    finish = asyncio.Event()
+    begin_turn = store.begin_turn
+    acquire_turn = coordinator.acquire_turn
+
+    class ParkedOrchestrator:
+        async def handle(self, context):
+            await finish.wait()
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    async def delayed_begin(*args, **kwargs):
+        owner_admitting.set()
+        await release_owner.wait()
+        return await begin_turn(*args, **kwargs)
+
+    async def observed_acquire(turn_id, session_id, owner_id):
+        lease = await acquire_turn(turn_id, session_id, owner_id)
+        if owner_id == "worker-b" and lease is None:
+            contender_blocked.set()
+        return lease
+
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", ParkedOrchestrator)
+    monkeypatch.setattr(store, "begin_turn", delayed_begin)
+    monkeypatch.setattr(coordinator, "acquire_turn", observed_acquire)
+    first = asyncio.create_task(service.start_turn(payload))
+    tasks = [first]
+    try:
+        await asyncio.wait_for(owner_admitting.wait(), 3)
+        second = asyncio.create_task(
+            other.start_turn({**payload, "client_submission_id": "different-admission"})
+        )
+        tasks.append(second)
+        await asyncio.wait_for(contender_blocked.wait(), 3)
+        release_owner.set()
+        _, turn = await asyncio.wait_for(first, 3)
+        with pytest.raises(RuntimeError, match="active or recovering turn"):
+            await asyncio.wait_for(second, 3)
+        assert await coordinator.get_lease(turn["id"]) is not None
+        assert await store.submission_turn("different-admission") is None
+        assert calls["count"] == 0
+    finally:
+        release_owner.set()
+        finish.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await registry.get(store).close()
+        await other_registry.get(other_store).close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_submission", [False, True])
+async def test_unrecorded_lease_owner_cannot_hold_admission_open_forever(
+    submission_service, monkeypatch, with_submission
+):
+    service, store, coordinator, registry, calls = submission_service
+    session = await store.create_session()
+    runtime = registry.get(store)
+    lease = await coordinator.acquire_turn(
+        "unrecorded-owner", f"{runtime._coordination_scope}:{session['id']}", "worker-b"
+    )
+    assert lease is not None
+    payload = {"content": "Hello", "session_id": session["id"]}
+    if with_submission:
+        payload["client_submission_id"] = "still-admitting"
+    monkeypatch.setattr(service, "_SUBMISSION_ADMISSION_WAIT_SECONDS", 0.01)
+    try:
+        with pytest.raises(RuntimeError, match="active or recovering turn"):
+            await asyncio.wait_for(service.start_turn(payload), 1)
+        assert await coordinator.get_lease(lease.turn_id) == lease
+        assert await store.get_active_turn(session["id"]) is None
+        assert await store.submission_turn("still-admitting") is None
+        assert calls["count"] == 0
+    finally:
+        await coordinator.release_turn(lease)
+        await runtime.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelling_receipt_wait_preserves_owner_and_later_replay(
+    submission_service, monkeypatch
+):
+    service, store, coordinator, registry, calls = submission_service
+    session = await store.create_session()
+    runtime = registry.get(store)
+    lease = await coordinator.acquire_turn(
+        "admitting-owner", f"{runtime._coordination_scope}:{session['id']}", "worker-b"
+    )
+    assert lease is not None
+    payload = {
+        "content": "Hello",
+        "session_id": session["id"],
+        "client_submission_id": "cancelled-waiter",
+    }
+    waiting = asyncio.Event()
+    get_active_turn = store.get_active_turn
+
+    async def observed_active(session_id):
+        row = await get_active_turn(session_id)
+        waiting.set()
+        return row
+
+    monkeypatch.setattr(store, "get_active_turn", observed_active)
+    retry = asyncio.create_task(service._start_turn_impl(payload))
+    try:
+        await asyncio.wait_for(waiting.wait(), 3)
+        retry.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await retry
+        assert await coordinator.get_lease(lease.turn_id) == lease
+        turn = await store.begin_turn(
+            session["id"],
+            submission_id=payload["client_submission_id"],
+            turn_id=lease.turn_id,
+            owner_id=lease.owner_id,
+            fencing_token=lease.fencing_token,
+        )
+        replay_session, replay_turn = await service._start_turn_impl(payload)
+        assert replay_session["id"] == session["id"]
+        assert replay_turn["id"] == turn["id"]
+        assert calls["count"] == 0
+    finally:
+        retry.cancel()
+        await asyncio.gather(retry, return_exceptions=True)
+        await coordinator.release_turn(lease)
+        await runtime.close()
 
 
 @pytest.mark.asyncio
@@ -700,3 +1027,41 @@ async def test_interrupted_worker_loss_recovery_replays_failure(
     if after_seq == 0:
         assert events[0]["content"] == "Partial answer"
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice", [None, [], ["user-picked"]])
+async def test_workspace_default_only_fills_an_absent_conversation_choice(
+    submission_service, monkeypatch, choice
+):
+    from unittest.mock import Mock
+
+    from deeptutor.services.workspace import knowledge
+
+    defaults = Mock(return_value=["account:kb:physics"])
+    monkeypatch.setattr(knowledge, "inherited_chat_knowledge_bases", defaults)
+    service, store, _, _, calls = submission_service
+    payload = {"content": "Explain gravity", "client_submission_id": "default-first"}
+    if choice is not None:
+        payload["knowledge_bases"] = choice
+    session, turn = await service.start_turn(payload)
+    _ = [event async for event in service.subscribe_turn(turn["id"])]
+    expected = ["account:kb:physics"] if choice is None else choice
+    assert (await store.get_session(session["id"]))["preferences"]["knowledge_bases"] == expected
+    assert calls["knowledge_bases"] == expected
+    assert defaults.call_count == (1 if choice is None else 0)
+    # An explicit detach persists even if a later producer omits the field.
+    _, turn = await service.start_turn(
+        {
+            "session_id": session["id"],
+            "content": "Next",
+            "knowledge_bases": [],
+            "client_submission_id": "detach",
+        }
+    )
+    _ = [event async for event in service.subscribe_turn(turn["id"])]
+    _, turn = await service.start_turn(
+        {"session_id": session["id"], "content": "Next again", "client_submission_id": "omitted"}
+    )
+    _ = [event async for event in service.subscribe_turn(turn["id"])]
+    assert (await store.get_session(session["id"]))["preferences"]["knowledge_bases"] == []
+    assert defaults.call_count == (1 if choice is None else 0)

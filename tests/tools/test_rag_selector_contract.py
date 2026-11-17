@@ -1,4 +1,4 @@
-"""RAG tool selector contract regressions (issue #1928).
+"""RAG tool selector contract regressions (issues #1928 and #2374).
 
 Offline, LLM-free checks on a synthetic single-page PDF: the advertised
 schema must match what execution enforces (optional selectors accept null,
@@ -6,12 +6,20 @@ pages are one-based integers, crops are four coordinates in 0..1), legacy
 ``region=[]`` placeholders mean "full page" instead of switching retrieval
 modes, and malformed selectors fail visibly with a correctable message
 instead of being clamped or replaced with other evidence.
+
+``source_path`` alone is a document scope, not a visual request (#2374):
+the query stays on the text path, restricted to that one document, and a
+backend that cannot enforce the scope — or a document with no matching
+passage — fails explicitly instead of mixing in other files. True visual
+selectors (page, figure, region, asset_id, or page/figure references in
+the query) still route to exact-source visual inspection.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pymupdf
 import pytest
@@ -161,21 +169,24 @@ async def test_malformed_selectors_fail_visibly_without_substitution(
 
 @pytest.mark.parametrize(
     "extra",
-    [
-        {},
-        {"region": [], "page": None, "asset_id": None, "figure": None},
-        {"source_hash": "a" * 64, "_vision_supported": True},
-    ],
+    [{}, {"region": [], "page": None, "asset_id": None, "figure": None},
+     {"_vision_supported": True}],
 )
-@pytest.mark.parametrize(
-    ("language", "fragment"),
-    [("en", "scoped text retrieval"), ("zh-CN", "未执行搜索")],
-)
+@pytest.mark.parametrize("language", ["en", "zh-CN"])
 @pytest.mark.asyncio
-async def test_source_only_text_query_reports_unsupported_scope(
-    kb, rag_calls, extra, language, fragment
+async def test_source_only_text_query_runs_document_scoped_text_search(
+    kb, rag_calls, monkeypatch, extra, language
 ):
     (kb / "raw" / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
+
+    async def scoped_rag_search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {
+            "answer": "scoped answer",
+            "sources": [{"file_name": "notes.txt", "source": "notes.txt"}],
+        }
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", scoped_rag_search)
     result = await RAGTool().execute(
         query="What does this document say?",
         kb_name=kb.name,
@@ -183,25 +194,214 @@ async def test_source_only_text_query_reports_unsupported_scope(
         _language=language,
         **extra,
     )
-    assert not result.success
-    assert result.metadata["error_type"] == "source_scope_unsupported"
-    assert fragment in result.content
-    assert result.sources == []
+    assert result.success
+    assert result.content == "scoped answer"
+    assert result.metadata["source_scope"] == "notes.txt"
+    assert result.sources == [
+        {"type": "rag", "kb_name": kb.name, "file_name": "notes.txt", "source": "notes.txt"}
+    ]
     assert result.model_message is None
-    assert rag_calls["rag_search"] == []
+    assert len(rag_calls["rag_search"]) == 1
+    assert rag_calls["rag_search"][0]["document_keys"] == ["notes.txt"]
     assert rag_calls["resolve_for_rag"] == [kb.name]
 
 
+@pytest.mark.parametrize(
+    ("language", "fragment"), [("en", "withheld"), ("zh-CN", "其他文档的段落已被拦截")]
+)
 @pytest.mark.asyncio
-async def test_source_only_scope_keeps_knowledge_base_access_check(kb, rag_calls, monkeypatch):
-    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", lambda _name: None)
+async def test_scoped_text_search_withholds_foreign_sources(
+    kb, rag_calls, monkeypatch, language, fragment
+):
+    (kb / "raw" / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
+
+    async def leaky_rag_search(**kwargs):
+        return {
+            "answer": "mixed answer",
+            "provider": "mock",
+            "sources": [
+                {"file_name": "notes.txt", "source": "notes.txt"},
+                {"file_name": "manual.pdf", "source": "manual.pdf"},
+            ],
+        }
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", leaky_rag_search)
+    result = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="notes.txt",
+        _language=language,
+    )
+    assert not result.success
+    assert result.metadata["error_type"] == "source_scope_unsupported"
+    assert result.metadata["source_scope"] == "notes.txt"
+    assert result.sources == []
+    assert fragment in result.content
+    assert rag_calls["rag_search"] == []
+
+
+@pytest.mark.asyncio
+async def test_scoped_text_search_rejects_same_basename_in_another_folder(
+    kb, rag_calls, monkeypatch
+):
+    """Basename equality must not leak a foreign document into the scope (#2374)."""
+    requested = kb / "raw" / "requested"
+    requested.mkdir()
+    (requested / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
+
+    async def leaky_rag_search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {
+            "answer": "foreign answer",
+            "provider": "mock",
+            "sources": [{"file_name": "notes.txt", "source": "other/notes.txt"}],
+        }
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", leaky_rag_search)
+    result = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="requested/notes.txt",
+    )
+    assert not result.success
+    assert result.metadata["error_type"] == "source_scope_unsupported"
+    assert result.metadata["source_scope"] == "requested/notes.txt"
+    assert result.sources == []
+    assert "withheld" in result.content
+    assert rag_calls["rag_search"][0]["document_keys"] == ["requested/notes.txt"]
+
+
+@pytest.mark.asyncio
+async def test_scoped_text_search_rejects_foreign_row_for_basename_request(
+    kb, rag_calls, monkeypatch
+):
+    """A bare-basename request must not accept a row filed under another folder (#2374)."""
+    (kb / "raw" / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
+
+    async def leaky_rag_search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {
+            "answer": "foreign answer",
+            "provider": "mock",
+            "sources": [{"file_name": "notes.txt", "source": "other/notes.txt"}],
+        }
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", leaky_rag_search)
     result = await RAGTool().execute(
         query="What does this document say?",
         kb_name=kb.name,
         source_path="notes.txt",
     )
     assert not result.success
-    assert "not accessible" in result.content
+    assert result.metadata["error_type"] == "source_scope_unsupported"
+    assert result.metadata["source_scope"] == "notes.txt"
+    assert result.sources == []
+    assert "withheld" in result.content
+    assert rag_calls["rag_search"][0]["document_keys"] == ["notes.txt"]
+
+
+@pytest.mark.parametrize(
+    ("language", "fragment"),
+    [("en", "no other document was searched"), ("zh-CN", "未检索其他文档")],
+)
+@pytest.mark.asyncio
+async def test_scoped_text_search_reports_no_match_without_whole_kb_fallback(
+    kb, rag_calls, language, fragment
+):
+    (kb / "raw" / "notes.txt").write_text("Keep this source private.", encoding="utf-8")
+    result = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="notes.txt",
+        _language=language,
+    )
+    assert not result.success
+    assert result.metadata["error_type"] == "source_scope_no_match"
+    assert result.metadata["source_scope"] == "notes.txt"
+    assert result.sources == []
+    assert fragment in result.content
+    assert len(rag_calls["rag_search"]) == 1
+    assert rag_calls["rag_search"][0]["document_keys"] == ["notes.txt"]
+
+
+@pytest.mark.parametrize(
+    ("language", "fragment"),
+    [("en", "Source"), ("zh-CN", "来源不可用")],
+)
+@pytest.mark.asyncio
+async def test_scoped_text_search_rejects_unavailable_source(kb, rag_calls, language, fragment):
+    result = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="gone.txt",
+        _language=language,
+    )
+    assert not result.success
+    assert result.metadata["error_type"] == "source_unavailable"
+    assert fragment.lower() in result.content.lower()
+    assert result.sources == []
+    assert rag_calls["rag_search"] == []
+
+
+@pytest.mark.parametrize(
+    ("language", "fragment"),
+    [("en", "source changed"), ("zh-CN", "来源自此引用创建后已更改")],
+)
+@pytest.mark.asyncio
+async def test_scoped_text_search_verifies_source_hash(kb, rag_calls, monkeypatch, language, fragment):
+    import hashlib
+
+    notes = kb / "raw" / "notes.txt"
+    notes.write_text("Keep this source private.", encoding="utf-8")
+    digest = hashlib.sha256(notes.read_bytes()).hexdigest()
+
+    async def scoped_rag_search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {"answer": "scoped answer", "sources": [{"source": "notes.txt"}]}
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", scoped_rag_search)
+    current = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="notes.txt",
+        source_hash=digest,
+        _language=language,
+        _vision_supported=True,
+    )
+    assert current.success
+    assert current.content == "scoped answer"
+
+    stale = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="notes.txt",
+        source_hash="b" * 64,
+        _language=language,
+        _vision_supported=True,
+    )
+    assert not stale.success
+    assert stale.metadata["error_type"] == "source_changed"
+    assert fragment in stale.content
+    assert stale.sources == []
+    assert len(rag_calls["rag_search"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "fragment"), [("en", "not accessible"), ("zh-CN", "无法访问知识库")]
+)
+@pytest.mark.asyncio
+async def test_source_only_scope_keeps_knowledge_base_access_check(
+    kb, rag_calls, monkeypatch, language, fragment
+):
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", lambda _name: None)
+    result = await RAGTool().execute(
+        query="What does this document say?",
+        kb_name=kb.name,
+        source_path="notes.txt",
+        _language=language,
+    )
+    assert not result.success
+    assert fragment in result.content
     assert result.sources == []
     assert rag_calls["rag_search"] == []
 
@@ -225,3 +425,50 @@ async def test_source_with_query_page_keeps_visual_inspection(kb, rag_calls, que
     assert unscoped.success
     assert unscoped.content == "semantic answer"
     assert len(rag_calls["rag_search"]) == 1
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+@pytest.mark.parametrize("vision_supported", [False, True])
+@pytest.mark.asyncio
+async def test_semantic_results_keep_nested_visual_provenance_and_language(
+    kb, rag_calls, monkeypatch, scoped, vision_supported
+):
+    (kb / "raw" / "notes.txt").write_text("A source with an illustration.", encoding="utf-8")
+    hydrated = []
+    message = {"role": "tool", "content": [{"type": "text", "text": "来源图片"}]}
+
+    async def search(**kwargs):
+        rag_calls["rag_search"].append(kwargs)
+        return {
+            "answer": "检索结果",
+            "sources": [{"source": "notes.txt", "visual_assets": [{"visual_asset_id": "asset-1"}]}],
+        }
+
+    def hydrate(kb_name, sources, *, language):
+        hydrated.append((kb_name, sources, language))
+        return message
+
+    monkeypatch.setattr("deeptutor.tools.rag_tool.rag_search", search)
+    monkeypatch.setattr("deeptutor.tools.builtin._rag_visual_model_message", hydrate)
+    result = await RAGTool().execute(
+        query="解释文档内容",
+        kb_name=kb.name,
+        _language="zh-CN",
+        _vision_supported=vision_supported,
+        **({"source_path": "notes.txt"} if scoped else {}),
+    )
+    assert result.success
+    assert result.sources[0]["source"] == "notes.txt"
+    assert result.sources[0]["visual_asset_id"] == "asset-1"
+    visual_url = urlsplit(result.sources[0]["visual_assets"][0]["visual_asset_url"])
+    assert visual_url.path == f"/api/knowledge-bases/{kb.name}/visual-assets/asset-1"
+    assert "dt_workspace=" in visual_url.query
+    if vision_supported:
+        assert result.model_message is message
+        assert hydrated == [(kb.name, [{"visual_asset_id": "asset-1"}], "zh-cn")]
+    else:
+        assert result.model_message is None
+        assert "不得声称看到了图片" in result.content
+        assert hydrated == []
+    assert len(rag_calls["rag_search"]) == 1
+    assert rag_calls["rag_search"][0].get("document_keys") == (["notes.txt"] if scoped else None)
