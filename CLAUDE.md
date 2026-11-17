@@ -29,6 +29,7 @@ pre-commit run --all-files
 - 本机（Windows）系统 Python 没装 pytest，可用 `.venv-06\Scripts\python.exe -m pytest`（该环境没有 ruff）。pytest 默认的 `%TEMP%` basetemp 会报 `PermissionError`，需要加 `--basetemp=<目录> -p no:cacheprovider`。**basetemp 必须是短路径**（如 `C:/dt/x`）：路径过深会触发 Windows MAX_PATH，出现 `WinError 206` / `FileNotFoundError`，看起来像大面积测试失败（实测能把 400 多个失败降到 100 多个）。
 - 本机基线不是全绿：缺 Slack/Telegram SDK（partners 测试收集失败）、`pywin32`（MinerU 进程生命周期测试）、部分 Windows 多进程 SQLite 用例本身不稳定，合计约 110 个失败。判断改动是否引入回归时，在同一环境下对比改动前后的失败集合，不要看绝对数；`pytest-xdist` 在这里会内部崩溃，不要用 `-n`，需要并行时按目录手动分片。
 - `tests/services/test_subagent_backends.py::test_native_partner_consult_stop_and_parent_cancellation` 在功能分支上会无限挂起（合并官方 v1.6.15 之前就如此，疑与计费身份有关，尚未排查）。整目录跑 `tests/services` 时用 `--deselect` 排除它，否则整个分片卡死。
+- `tests/services/test_suggestions.py` 在 `865ddd1e3`（合并官方 v1.7.2）上就会挂住：前 10 来个用例失败，之后无限等待。没装 `pytest-timeout`，整片 `tests/services` 会因此一直卡到外层超时，且得不到失败汇总。回归时用 `--ignore=tests/services/test_suggestions.py`，或按子目录拆成多组、每组外面套 `timeout`。
 - 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍，并可能让上面那类挂起用例更难定位。
 - `scripts/check_architecture.py` 目前在 HEAD 上就是失败的：`deeptutor/core/tool_protocol.py` 导入了 `deeptutor.i18n`，而 `core` 不允许这样做。这与未提交的改动无关。
 
