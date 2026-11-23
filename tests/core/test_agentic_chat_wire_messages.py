@@ -53,7 +53,8 @@ async def test_raw_chat_replays_reasoning_without_private_state(monkeypatch, bin
     result = await client.chat.completions.create(
         model="thinking-model", messages=messages, stream=True
     )
-    assert result is marker
+    # 流式结果套着计量包装（PlanMeteredStream），包装内就是 SDK 原样返回的对象。
+    assert getattr(result, "stream", result) is marker
     assert messages == original
     assistant, tool = sent[0]["messages"]
     assert "_provider_response_state" not in assistant

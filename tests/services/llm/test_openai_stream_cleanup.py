@@ -11,16 +11,19 @@ import httpx
 import openai
 import pytest
 
+from deeptutor.services.llm import metrics
 from deeptutor.services.llm.provider_core.azure_openai_provider import AzureOpenAIProvider
 from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 
 
 class WireBody(httpx.AsyncByteStream):
-    def __init__(self, events, *, fail_read=False):
+    def __init__(self, events, *, fail_read=False, after_cancel=()):
         self.events = events
         self.fail_read = fail_read
+        self.after_cancel = after_cancel
         self.closed = False
         self.reading = asyncio.Event()
+        self.release = asyncio.Event()
 
     async def __aiter__(self):
         for event in self.events:
@@ -28,6 +31,10 @@ class WireBody(httpx.AsyncByteStream):
         self.reading.set()
         if self.fail_read:
             raise httpx.ReadError("fixture disconnect")
+        if self.after_cancel:
+            await self.release.wait()
+            for event in self.after_cancel:
+                yield ("data: " + json.dumps(event) + "\n\n").encode()
         await asyncio.Event().wait()
 
     async def aclose(self):
@@ -81,7 +88,10 @@ def content_event(kind):
 @pytest.mark.parametrize(
     "exit_kind", ["callback_error", "cancel_callback", "cancel_read", "read_error"]
 )
-async def test_actual_sdk_response_is_closed_on_early_exit(kind, exit_kind):
+async def test_actual_sdk_response_is_closed_on_early_exit(kind, exit_kind, monkeypatch):
+    # 计量流在读取中被取消时会转入后台排空、继续读最终用量（计费规则），
+    # 响应在排空结束时关闭；这里把排空时限缩短，并等排空结束后再断言。
+    monkeypatch.setattr(metrics, "_STREAM_DRAIN_SECONDS", 0.2)
     body = WireBody([content_event(kind)], fail_read=exit_kind == "read_error")
 
     async def handler(request):
@@ -121,7 +131,90 @@ async def test_actual_sdk_response_is_closed_on_early_exit(kind, exit_kind):
                 result = await asyncio.wait_for(task, timeout=2)
                 assert result.finish_reason == "error"
                 assert arrived.is_set()
+            await asyncio.gather(*list(metrics._DRAIN_TASKS), return_exceptions=True)
             # Assert before closing the shared client or allowing GC to clean up.
+            assert body.closed
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def usage_event(kind):
+    if kind == "chat":
+        return {
+            "id": "chat_fixture",
+            "object": "chat.completion.chunk",
+            "created": 1,
+            "model": "fixture",
+            "choices": [],
+            "usage": {
+                "prompt_tokens": 2,
+                "completion_tokens": 1,
+                "total_tokens": 3,
+                "prompt_tokens_details": {"cached_tokens": 0, "audio_tokens": 0},
+                "completion_tokens_details": {
+                    "reasoning_tokens": 0,
+                    "audio_tokens": 0,
+                    "accepted_prediction_tokens": 0,
+                    "rejected_prediction_tokens": 0,
+                },
+            },
+        }
+    return {
+        "type": "response.completed",
+        "sequence_number": 2,
+        "response": {
+            "id": "resp_fixture",
+            "object": "response",
+            "created_at": 1,
+            "model": "fixture",
+            "status": "completed",
+            "output": [],
+            "parallel_tool_calls": False,
+            "tool_choice": "auto",
+            "tools": [],
+            "usage": {
+                "input_tokens": 2,
+                "input_tokens_details": {"cached_tokens": 0},
+                "output_tokens": 1,
+                "output_tokens_details": {"reasoning_tokens": 0},
+                "total_tokens": 3,
+            },
+        },
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["chat", "responses", "azure"])
+async def test_cancelled_read_drains_final_usage_then_closes_the_response(kind, monkeypatch):
+    """取消后后台排空读到最终用量就结束，并确实关闭 SDK 响应，不等排空时限。"""
+    monkeypatch.setattr(metrics, "_STREAM_DRAIN_SECONDS", 30.0)
+    body = WireBody([content_event(kind)], after_cancel=[usage_event(kind)])
+
+    async def handler(request):
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=body)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = openai.AsyncOpenAI(
+            api_key="fixture",
+            base_url="https://fixture.invalid/v1",
+            http_client=http_client,
+            max_retries=0,
+        )
+        provider = make_provider(kind, client)
+        task = asyncio.create_task(
+            provider.chat_stream(messages=[{"role": "user", "content": "hello"}])
+        )
+        try:
+            await asyncio.wait_for(body.reading.wait(), timeout=2)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert not body.closed  # 仍在后台读最终用量
+            body.release.set()
+            drains = list(metrics._DRAIN_TASKS)
+            assert drains
+            await asyncio.wait_for(asyncio.gather(*drains), timeout=2)
             assert body.closed
         finally:
             task.cancel()
