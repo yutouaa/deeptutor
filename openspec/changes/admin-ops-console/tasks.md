@@ -32,7 +32,7 @@
 - [x] 5.1 阅读测验帮助对学生隐藏入口；后端仍保持 403
 - [x] 5.2 `PlanMeteredStream`：取消后后台读完用量时确实关闭 SDK 响应；对齐 `tests/services/llm/test_openai_stream_cleanup.py`、`test_agentic_chat_wire_messages.py` 的冲突断言
 - [x] 5.3 Anthropic 流式路径收到 HTTP 错误时释放预占，与 OpenAI 路径一致
-- [x] 5.4 HTTP 400 视为请求本身有问题，不再换下一家重试
+- [x] 5.4 HTTP 400 只在错误文本表明这一家没有该模型或线路（已下架、无可用渠道、价格/倍率未配置、model not found 等）时换下一家；其余 400 视为请求本身有问题，不换家
 
 ## 6. 收尾
 

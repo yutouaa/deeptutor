@@ -55,6 +55,22 @@ _QUOTA_HINTS = (
     "余额不足",
     "额度不足",
 )
+# 400 里只有这些说明“这一家没有这个模型或线路”（网关下架、无渠道、new-api 价格/倍率未配置），换一家可能就行；
+# 其余 400 是请求本身有问题，换谁都一样。实测：aiproxy 对已下架模型回
+# “不支持的模型或者已下架模型，请切换模型，当前模型线路: …”。
+_ROUTE_MISSING_HINTS = (
+    "不支持的模型",
+    "已下架",
+    "无可用渠道",
+    "未配置",
+    "model_not_found",
+    "model not found",
+    "does not exist",
+    "not supported",
+    "no available channel",
+    "price",
+    "ratio",
+)
 # 这些准入拒绝只说明“这一家现在不能卖”，换一家可能就行；额度不足、账号停用等换谁都一样。
 _SKIPPABLE_PLAN_CODES = {"meter_disabled", "binding_changed", "unmetered_path"}
 
@@ -184,8 +200,10 @@ def classify_failure(exc: BaseException) -> str | None:
         return "rate_limited"
     if status == 401 or (status == 403 and "api key" in text.replace("_", " ")):
         return "auth"
-    if status in {400, 413, 422}:
-        return None  # 请求本身有问题（格式、太大、参数），换谁都一样，不挨家重试
+    if status == 400:
+        return "failover" if any(hint in text for hint in _ROUTE_MISSING_HINTS) else None
+    if status in {413, 422}:
+        return None  # 请求太大或格式不对，换谁都一样
     if status == 408 or status >= 500:
         return "server"
     # 其余 4xx（404 等）换下一家但不冷却。

@@ -15,8 +15,8 @@ FLASH = "deepseek-v4-flash"
 
 
 class Rejected(Exception):
-    def __init__(self, status, retry_after=None):
-        super().__init__(f"HTTP {status}")
+    def __init__(self, status, retry_after=None, message=None):
+        super().__init__(message or f"HTTP {status}")
         self.status_code = status
         self.response = NS(headers={"retry-after": retry_after} if retry_after else {})
 
@@ -198,6 +198,23 @@ async def test_explicit_route_group_joins_a_differently_named_model(routed):
 
 
 @pytest.mark.asyncio
+async def test_gateway_400_for_a_retired_model_fails_over_but_a_bad_request_does_not(routed):
+    """已下架（网关回 400）→ 换下一家并释放这一家的预占；普通 400 只试一家就报错。"""
+    routed.behaviour["a"] = Rejected(
+        400, message="不支持的模型或者已下架模型，请切换模型，当前模型线路: Codex-Sub, model: x"
+    )
+    _, settlement = await routed.send()
+    assert _order(routed) == ["a", "b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["released", "settled"]
+
+    routed.calls.clear()
+    routed.behaviour["a"] = Rejected(400, message="Invalid value for 'messages'")
+    with pytest.raises(Rejected):
+        await routed.send()
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
 async def test_when_every_provider_fails_the_first_error_is_raised(routed):
     first = routed.behaviour["a"] = Rejected(503)
     routed.behaviour["b"] = routed.behaviour["c"] = Rejected(500)
@@ -321,6 +338,27 @@ def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
         (Rejected(500), "server"),
         (Rejected(408), "server"),
         (Rejected(400), None),
+        # 公司网关 aiproxy 对已下架模型的原文：这一家没有，换下一家。
+        (
+            Rejected(
+                400,
+                message="Error code: 400 - {'error': {'message': '不支持的模型或者已下架模型，"
+                "请切换模型，当前模型线路: Codex-Sub, model: gpt-5.4', "
+                "'type': 'bad_response_status_code'}}",
+            ),
+            "failover",
+        ),
+        (Rejected(400, message="Model_Not_Found: gpt-x"), "failover"),
+        (Rejected(400, message="模型 gpt-x 价格未配置"), "failover"),
+        # 请求本身有问题：换谁都一样。
+        (
+            Rejected(
+                400,
+                message="The request is invalid: the request was rejected by an internal MaaS "
+                "component. Please check the request body, required fields, and request format.",
+            ),
+            None,
+        ),
         (Rejected(404), "failover"),
         (Rejected(422), None),
         (TimeoutError(), "server"),
