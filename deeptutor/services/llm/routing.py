@@ -184,11 +184,11 @@ def classify_failure(exc: BaseException) -> str | None:
         return "rate_limited"
     if status == 401 or (status == 403 and "api key" in text.replace("_", " ")):
         return "auth"
-    if status in {413, 422}:
-        return None  # 请求太大或格式不对，换谁都一样
+    if status in {400, 413, 422}:
+        return None  # 请求本身有问题（格式、太大、参数），换谁都一样，不挨家重试
     if status == 408 or status >= 500:
         return "server"
-    # 其余 4xx 换下一家但不冷却。400 也算：中转站常用它表示“这条线路没有这个模型”。
+    # 其余 4xx（404 等）换下一家但不冷却。
     return "failover"
 
 

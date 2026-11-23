@@ -320,7 +320,7 @@ def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
         (Rejected(401), "auth"),
         (Rejected(500), "server"),
         (Rejected(408), "server"),
-        (Rejected(400), "failover"),
+        (Rejected(400), None),
         (Rejected(404), "failover"),
         (Rejected(422), None),
         (TimeoutError(), "server"),
