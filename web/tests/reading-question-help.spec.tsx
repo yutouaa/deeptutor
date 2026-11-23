@@ -34,11 +34,14 @@ function panel(helpContext = context, result = quiz) {
     onClose={vi.fn()} onError={onError} helpContext={helpContext} />;
 }
 beforeEach(() => { vi.clearAllMocks(); });
+// 帮助入口要等认证状态读完才出现（学生账号看不到，见 QuestionHelp）。
+const helpShown = () => screen.findAllByRole("button", { name: "Guide me" });
 
 it("keeps help inside its question and waits for recorded help before allowing an answer", async () => {
   let finish!: (value: ReadingExtensionResult) => void;
   vi.mocked(runReadingExtension).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   render(panel());
+  await helpShown();
   const first = within(screen.getByRole("group", { name: "Question one" }));
   fireEvent.click(first.getByRole("button", { name: "Guide me" }));
   expect(first.getByRole("button", { name: "A. A" })).toBeDisabled();
@@ -55,6 +58,7 @@ it("keeps help inside its question and waits for recorded help before allowing a
 it("reuses the request id after a failed response without claiming success", async () => {
   vi.mocked(runReadingExtension).mockRejectedValueOnce(new Error("Temporary failure"));
   render(panel());
+  await helpShown();
   const first = within(screen.getByRole("group", { name: "Question one" }));
   fireEvent.click(first.getByRole("button", { name: "Guide me" }));
   await waitFor(() => expect(onError).toHaveBeenCalledWith("Temporary failure"));
@@ -66,8 +70,9 @@ it("reuses the request id after a failed response without claiming success", asy
   expect(vi.mocked(runReadingExtension).mock.calls[1][3].help_request_id).toBe(requestId);
 });
 
-it("disables help for a selection in another section and hides unavailable actions", () => {
+it("disables help for a selection in another section and hides unavailable actions", async () => {
   const view = render(panel({ ...context, locator: 9 }));
+  await helpShown();
   expect(screen.getAllByRole("button", { name: "Guide me" }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   fireEvent.click(screen.getAllByRole("button", { name: "Guide me" })[0]);
   expect(runReadingExtension).not.toHaveBeenCalled();
@@ -79,6 +84,7 @@ it("ignores a late response after the quiz is replaced", async () => {
   let finish!: (value: ReadingExtensionResult) => void;
   vi.mocked(runReadingExtension).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   const view = render(panel());
+  await helpShown();
   fireEvent.click(screen.getAllByRole("button", { name: "Guide me" })[0]);
   view.rerender(panel(context, { ...quiz, payload: { questions: [{ id: "new", prompt: "New question", choices: ["A", "B"], can_answer: true }] } }));
   await act(async () => { finish(help); });
@@ -91,6 +97,7 @@ it("ignores a late response after the quiz is replaced", async () => {
 it("rejects a result whose receipt belongs to another question", async () => {
   vi.mocked(runReadingExtension).mockResolvedValueOnce({ ...help, quiz_help: { question_id: "two", hints_used: 1 } });
   render(panel());
+  await helpShown();
   fireEvent.click(screen.getAllByRole("button", { name: "Guide me" })[0]);
   await waitFor(() => expect(onError).toHaveBeenCalledWith("Failed to record help. Please try again."));
   expect(screen.queryByText("Recorded help: 1")).not.toBeInTheDocument();
@@ -113,6 +120,7 @@ it("passes the current workspace selection into help without replacing the quiz 
         <ReadingActionCards selection={{ quote: "new verified selection", locator: 4 }} onFollowUp={vi.fn()} />
       </ReadingActionsContext.Provider>,
     );
+    await helpShown();
     fireEvent.click(screen.getAllByRole("button", { name: "Guide me" })[0]);
     await screen.findByText("Recorded help: 1");
     expect(vi.mocked(runReadingExtension).mock.calls[0][3]).toMatchObject({
@@ -159,6 +167,7 @@ it("prevents help while the answer is being saved", async () => {
   let finish!: (value: Awaited<ReturnType<typeof submitReadingQuizAnswers>>) => void;
   vi.mocked(submitReadingQuizAnswers).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   render(panel());
+  await helpShown();
   const first = within(screen.getByRole("group", { name: "Question one" }));
   fireEvent.click(first.getByRole("button", { name: "A. A" }));
   expect(first.getByRole("button", { name: "Guide me" })).toBeDisabled();
@@ -166,4 +175,19 @@ it("prevents help while the answer is being saved", async () => {
   expect(runReadingExtension).not.toHaveBeenCalled();
   await act(async () => { finish({ answers: [{ question_id: "one", is_correct: false, result: "incorrect" }] }); });
   expect(first.getByRole("button", { name: "Guide me" })).not.toBeDisabled();
+});
+
+
+it("hides help from students because the backend refuses unmetered reading extensions", async () => {
+  const { fetchAuthStatus } = await import("@/lib/auth");
+  vi.mocked(fetchAuthStatus).mockResolvedValue({ enabled: true, authenticated: true, role: "user" } as never);
+  try {
+    render(panel());
+    await waitFor(() => expect(fetchAuthStatus).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByRole("group", { name: "Question one" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guide me" })).not.toBeInTheDocument();
+  } finally {
+    vi.mocked(fetchAuthStatus).mockResolvedValue({} as never);
+  }
 });

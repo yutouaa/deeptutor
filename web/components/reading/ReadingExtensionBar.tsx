@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { fetchAuthStatus } from "@/lib/auth";
 import { randomUuid } from "@/lib/random-uuid";
 import { getOwnLearnerProfile } from "@/lib/profile-api";
@@ -623,11 +624,13 @@ function QuestionHelp({
     active.current = true;
     return () => { active.current = false; };
   }, []);
+  const auth = useAuthStatus();
   const actions = context.actions.filter(({ extension, action }) =>
     (extension.id === "guided_learning" && action.id === "guide") ||
     (extension.id === "vocabulary" && action.id === "explain"),
   );
-  if (!actions.length) return null;
+  // 这两个扩展还没接计费，后端对学生返回 403；入口先只给管理员和未开认证的本机用户。
+  if (auth.loading || (auth.enabled && !auth.isAdmin) || !actions.length) return null;
   const hasSelection = Boolean(context.selection?.trim()) && context.locator === locator;
 
   async function requestHelp(entry: QuizHelpContext["actions"][number]) {
