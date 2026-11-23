@@ -6990,7 +6990,7 @@
   "Released after failure": "Zwolnione po błędzie",
   "Points consumed": "Zużyte punkty",
   "Cost (CNY)": "Koszt (CNY)",
-  "Cost converts consumed points with each attempt's frozen conversion rate. It is Unknown when any attempt lacks a conversion, and pending attempts are not included.": "Koszt przelicza zużyte punkty według zamrożonego kursu każdej próby. Gdy którejś próbie brakuje kursu, jest nieznany; oczekujące próby nie są wliczane.",
+  "Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.": "Koszt jest przeliczany ze zużytych punktów według zamrożonych cen planu i kursu każdej próby. To nie jest faktyczny rachunek przekaźnika, a próby pobrane ręcznie do limitu zawyżają wynik. Gdy którejś próbie brakuje kursu, koszt jest nieznany; oczekujące próby nie są wliczane.",
   "Call details": "Szczegóły wywołań",
   "Time": "Czas",
   "Relay status": "Stan przekaźników",

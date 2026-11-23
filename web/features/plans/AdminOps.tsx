@@ -192,7 +192,7 @@ export function UsagePanel() {
       <Stat label={t("Points consumed")} value={formatPoints(total.consumed_units)} />
       <Stat label={t("Cost (CNY)")} value={formatCny(total.cost_cny, unknown)} />
     </div>}
-    <p className="text-xs text-muted-foreground">{t("Cost converts consumed points with each attempt's frozen conversion rate. It is Unknown when any attempt lacks a conversion, and pending attempts are not included.")}</p>
+    <p className="text-xs text-muted-foreground">{t("Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.")}</p>
     {summary && <Table columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Points consumed"), t("Cost (CNY)")]}>
       {summary.groups.map(group => <tr key={group.key}>
         <td className={`${cell} break-all`}>{group.label ?? group.key}</td>

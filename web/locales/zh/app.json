@@ -6968,7 +6968,7 @@
   "Released after failure": "明确失败（已释放）",
   "Points consumed": "消耗点数",
   "Cost (CNY)": "折合成本（元）",
-  "Cost converts consumed points with each attempt's frozen conversion rate. It is Unknown when any attempt lacks a conversion, and pending attempts are not included.": "成本按每次调用冻结的换算比例由消耗点数折算；任何一次缺少换算时显示“未知”，待核对的调用不计入。",
+  "Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.": "成本是按套餐冻结的价目和换算比例，由消耗点数折算出的金额，不是中转站的实际账单；人工“按预占上限扣”的调用会偏高。任何一次缺少换算时显示“未知”，待核对的调用不计入。",
   "Call details": "逐次调用明细",
   "Time": "时间",
   "Relay status": "中转站状态",
