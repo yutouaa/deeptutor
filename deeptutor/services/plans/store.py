@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
@@ -22,7 +23,7 @@ from deeptutor.utils.secret_files import ensure_private_directory, ensure_privat
 from . import pricing
 from .access import BillingIdentity, PlanAccessError
 from .contracts import PublicModelRate, PublicPlan, TemplateSave, validate_cash_price
-from .points import charge_units, parse_points, public_units
+from .points import POINT_SCALE, charge_units, parse_points, public_units
 
 WEEK_SECONDS = 7 * 24 * 60 * 60
 
@@ -1578,30 +1579,33 @@ class PlanStore:
                 )
             failure = failure or error
         with self._transaction() as db:
-            current = self._body(
-                db.execute(
-                    "SELECT body FROM executions WHERE operation_id=?", (operation_id,)
-                ).fetchone()
-            )
-            latest = [
-                self._body(row)
-                for row in db.execute(
-                    "SELECT body FROM attempts WHERE operation_id=?", (operation_id,)
-                )
-            ]
-            if (
-                latest
-                and current["state"] != "running"
-                and all(a["status"] in {"settled", "released", "maintenance"} for a in latest)
-            ):
-                current["state"] = "settled"
-                db.execute(
-                    "UPDATE executions SET body=? WHERE operation_id=?",
-                    (json.dumps(current), operation_id),
-                )
+            self._close_execution(db, operation_id)
         if failure:
             raise failure
         return self.settlement(operation_id, account_id)
+
+    def _close_execution(self, db, operation_id: str) -> None:
+        """已结束的执行在全部 attempt 都有了结果后标为已结算；进行中的执行不动。"""
+        current = self._body(
+            db.execute(
+                "SELECT body FROM executions WHERE operation_id=?", (operation_id,)
+            ).fetchone()
+        )
+        latest = [
+            self._body(row)
+            for row in db.execute("SELECT body FROM attempts WHERE operation_id=?", (operation_id,))
+        ]
+        if (
+            current
+            and latest
+            and current["state"] != "running"
+            and all(a["status"] in {"settled", "released", "maintenance"} for a in latest)
+        ):
+            current["state"] = "settled"
+            db.execute(
+                "UPDATE executions SET body=? WHERE operation_id=?",
+                (json.dumps(current), operation_id),
+            )
 
     def _allocate(self, db, attempt: dict, consumed: int) -> None:
         period = self._body(
@@ -1814,6 +1818,290 @@ class PlanStore:
     def disable_meter(self, meter_id: str, reason: str) -> None:
         with self._transaction() as db:
             db.execute("INSERT OR IGNORE INTO disabled_meters VALUES (?,?)", (meter_id, reason))
+
+    # ---- 运营后台（openspec/changes/admin-ops-console） ----
+
+    def _audit(self, db, key: str, operation_id: str, actor: str, body: dict) -> None:
+        db.execute(
+            "INSERT INTO reconciliation_audit VALUES (?,?,?,?)",
+            (
+                digest({"key": key}),
+                operation_id,
+                actor,
+                json.dumps({**body, "actor": actor, "recorded_at": iso(self.clock())}),
+            ),
+        )
+
+    @staticmethod
+    def _reason(reason: str) -> str:
+        if not isinstance(reason, str) or not reason.strip():
+            raise PlanAccessError("reason_required", "Enter the reason for this manual action")
+        return reason.strip()
+
+    def pending_attempts(self) -> list[dict]:
+        with self._transaction(write=False) as db:
+            rows = [
+                self._body(row)
+                for row in db.execute(
+                    "SELECT body FROM attempts "
+                    "WHERE json_extract(body, '$.status')='pending_reconciliation'"
+                )
+            ]
+        rows.sort(key=lambda a: a.get("created_at") or "")
+        return public_units(
+            [
+                {
+                    "attempt_id": a["attempt_id"],
+                    "operation_id": a["operation_id"],
+                    "account_id": a["account_id"],
+                    "profile_id": a["rate"]["profile_id"],
+                    "model_id": a["rate"]["model_id"],
+                    "meter_id": a["rate"]["meter_id"],
+                    "reason": a.get("pending_reason"),
+                    "upper_bound_units": a["upper_bound_units"],
+                    "created_at": a.get("created_at"),
+                    "sent_at": a.get("sent_at"),
+                }
+                for a in rows
+            ]
+        )
+
+    def resolve_pending(self, attempt_id: str, actor: str, action: str, reason: str) -> dict:
+        """管理员对单条挂起尝试人工处理：按预占上限扣，或全部退回（2026-11-23 内测期放宽）。"""
+        if action not in {"charge_upper_bound", "release"}:
+            raise PlanAccessError("resolution_invalid", "Choose charge_upper_bound or release")
+        reason = self._reason(reason)
+        with self._transaction() as db:
+            attempt = self._body(
+                db.execute("SELECT body FROM attempts WHERE id=?", (attempt_id,)).fetchone()
+            )
+            if attempt is None or attempt["status"] == "maintenance":
+                raise PlanAccessError("attempt_missing", "There is no such billed attempt")
+            done = attempt.get("manual_resolution")
+            if done:
+                if done["action"] != action:
+                    raise PlanAccessError(
+                        "resolution_conflict", "This attempt was already resolved differently"
+                    )
+                return self._resolution_view(attempt)
+            if attempt["status"] != "pending_reconciliation":
+                raise PlanAccessError(
+                    "attempt_not_pending", "Only a pending attempt can be resolved"
+                )
+            before = {"status": attempt["status"], "held_units": attempt["upper_bound_units"]}
+            consumed = attempt["upper_bound_units"] if action == "charge_upper_bound" else 0
+            # 与自动结算同一套分摊：原周、原包、到期归属都按 attempt 冻结的快照处理。
+            self._allocate(db, attempt, consumed)
+            resolution = {"action": action, "reason": reason, "actor": actor}
+            resolution["resolved_at"] = iso(self.clock())
+            attempt["manual_resolution"] = resolution
+            attempt["consumed_units"] = consumed
+            if consumed:
+                # 有 proof 后，之后迟到的回执若金额不同会报冲突，不会二次扣点。
+                attempt.update(
+                    status="settled", proof=digest(resolution), settled_at=resolution["resolved_at"]
+                )
+            else:
+                attempt.update(status="released", release_evidence=f"manual release: {reason}")
+            self._write(db, "attempts", attempt_id, attempt)
+            self._audit(
+                db,
+                f"resolve:{attempt_id}",
+                attempt["operation_id"],
+                actor,
+                {
+                    "kind": "manual_resolution",
+                    "attempt_id": attempt_id,
+                    "account_id": attempt["account_id"],
+                    "action": action,
+                    "reason": reason,
+                    "before": before,
+                    "after": {"status": attempt["status"], "consumed_units": consumed},
+                },
+            )
+            self._close_execution(db, attempt["operation_id"])
+            return self._resolution_view(attempt)
+
+    @staticmethod
+    def _resolution_view(attempt: dict) -> dict:
+        return public_units(
+            {
+                key: attempt.get(key)
+                for key in (
+                    "attempt_id",
+                    "operation_id",
+                    "status",
+                    "consumed_units",
+                    "manual_resolution",
+                )
+            }
+        )
+
+    def disabled_meter_list(self) -> list[dict]:
+        with self._transaction(write=False) as db:
+            return [
+                {"meter_id": row["meter_id"], "reason": row["reason"]}
+                for row in db.execute("SELECT * FROM disabled_meters ORDER BY meter_id")
+            ]
+
+    def restore_meter(self, meter_id: str, actor: str, reason: str) -> dict:
+        reason = self._reason(reason)
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT reason FROM disabled_meters WHERE meter_id=?", (meter_id,)
+            ).fetchone()
+            if row is None:
+                # 已恢复过：重复提交直接返回，不再写审计。
+                return {"meter_id": meter_id, "restored": False}
+            db.execute("DELETE FROM disabled_meters WHERE meter_id=?", (meter_id,))
+            self._audit(
+                db,
+                f"restore:{meter_id}:{uuid4().hex}",
+                f"meter:{meter_id}",
+                actor,
+                {
+                    "kind": "meter_restored",
+                    "meter_id": meter_id,
+                    "disabled_reason": row["reason"],
+                    "reason": reason,
+                },
+            )
+            return {"meter_id": meter_id, "restored": True}
+
+    def _billed_attempts(self, since: str | None, until: str | None) -> list[dict]:
+        # shortcut: 每次全表读 attempts 再在内存里筛，内测几千条以内足够；量大后改成带索引的列。
+        start = _instant(since) if since else None
+        end = _instant(until) if until else None
+        with self._transaction(write=False) as db:
+            rows = [self._body(row) for row in db.execute("SELECT body FROM attempts")]
+        result = []
+        for a in rows:
+            if a.get("status") == "maintenance" or "rate" not in a:
+                continue
+            at = _instant(a["created_at"])
+            if (start is None or at >= start) and (end is None or at < end):
+                result.append(a)
+        return result
+
+    @staticmethod
+    def _usage_row(a: dict) -> dict:
+        consumed = a.get("consumed_units") or 0
+        ppc = a["rate"].get("provenance", {}).get("points_per_cny")
+        cost = None
+        if a["status"] != "settled" or consumed == 0:
+            cost = Decimal(0) if a["status"] in {"settled", "released"} else None
+        elif ppc and str(ppc).isdigit() and int(ppc) > 0:
+            cost = Decimal(consumed) / (Decimal(int(ppc)) * POINT_SCALE)
+        return {
+            "attempt_id": a["attempt_id"],
+            "operation_id": a["operation_id"],
+            "account_id": a["account_id"],
+            "profile_id": a["rate"]["profile_id"],
+            "model_id": a["rate"]["model_id"],
+            "meter_id": a["rate"]["meter_id"],
+            "status": a["status"],
+            "upper_bound_units": a["upper_bound_units"],
+            "consumed_units": consumed,
+            "cost": cost,
+            "created_at": a.get("created_at"),
+            "settled_at": a.get("settled_at"),
+            "pending_reason": a.get("pending_reason"),
+            "manual_action": (a.get("manual_resolution") or {}).get("action"),
+        }
+
+    def usage_summary(self, since: str | None, until: str | None, group_by: str) -> dict:
+        """按学生/模型/中转站汇总；成本只在每条已结算尝试都有换算时才给出，否则为 None（未知）。"""
+        field = {"account": "account_id", "model": "model_id", "relay": "profile_id"}.get(group_by)
+        if field is None:
+            raise PlanAccessError("usage_query_invalid", "Group by account, model or relay")
+
+        def empty():
+            return {
+                "calls": 0,
+                "settled": 0,
+                "released": 0,
+                "pending": 0,
+                "running": 0,
+                "consumed_units": 0,
+                "cost": Decimal(0),
+            }
+
+        groups: dict[str, dict] = {}
+        total = empty()
+        for row in map(self._usage_row, self._billed_attempts(since, until)):
+            for bucket in (groups.setdefault(row[field], empty()), total):
+                bucket["calls"] += 1
+                status = row["status"]
+                key = {"pending_reconciliation": "pending", "settled": "settled"}.get(status)
+                bucket[key or ("released" if status == "released" else "running")] += 1
+                bucket["consumed_units"] += row["consumed_units"]
+                if status == "settled":
+                    bucket["cost"] = (
+                        None
+                        if bucket["cost"] is None or row["cost"] is None
+                        else bucket["cost"] + row["cost"]
+                    )
+
+        def public(bucket):
+            cost = bucket.pop("cost")
+            return {**public_units(bucket), "cost_cny": _cny(cost)}
+
+        return {
+            "group_by": group_by,
+            "currency": "CNY",
+            "total": public(total),
+            "groups": sorted(
+                ({"key": key, **public(value)} for key, value in groups.items()),
+                key=lambda g: -int(g["consumed_units"]),
+            ),
+        }
+
+    def usage_attempts(
+        self,
+        since: str | None,
+        until: str | None,
+        *,
+        account_id: str | None = None,
+        model_id: str | None = None,
+        status: str | None = None,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> dict:
+        rows = [
+            self._usage_row(a)
+            for a in self._billed_attempts(since, until)
+            if (account_id is None or a["account_id"] == account_id)
+            and (model_id is None or a["rate"]["model_id"] == model_id)
+            and (status is None or a["status"] == status)
+        ]
+        rows.sort(key=lambda r: r["created_at"] or "", reverse=True)
+        page = rows[offset : offset + limit]
+        return {
+            "total": len(rows),
+            "currency": "CNY",
+            "items": [
+                {
+                    **public_units({k: v for k, v in r.items() if k != "cost"}),
+                    "cost_cny": _cny(r["cost"]),
+                }
+                for r in page
+            ],
+        }
+
+
+def _instant(value: str) -> float:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, ValueError) as exc:
+        raise PlanAccessError("usage_query_invalid", "Use ISO 8601 times") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.timestamp()
+
+
+def _cny(value: Decimal | None) -> str | None:
+    """元，保留 6 位小数的字符串；None 表示未知，绝不当成 0。"""
+    return None if value is None else str(value.quantize(Decimal("0.000001")))
 
 
 _STORES: dict[str, PlanStore] = {}

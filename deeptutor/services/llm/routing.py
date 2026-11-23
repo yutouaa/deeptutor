@@ -64,6 +64,7 @@ Key = tuple[str, str]
 @dataclass
 class _Health:
     unavailable_until: float = 0.0
+    reason: str = ""  # 最近一次让它暂停的失败类别，只给运营后台看
     server_errors: int = 0
     rate_limits: int = 0
 
@@ -128,6 +129,35 @@ def reset_routing_state() -> None:
             table.clear()
 
 
+def status_snapshot() -> list[dict]:
+    """运营后台只读：各成员的余额比例、暂停剩余秒数与原因、平均耗时。重启后清空，仅单进程准确。"""
+    now = _clock()
+    with _STATE.lock:
+        keys = set(_STATE.health) | set(_STATE.speed) | set(_STATE.balance)
+        rows = []
+        for key in sorted(keys):
+            health = _STATE.health.get(key) or _Health()
+            speed = _STATE.speed.get(key) or _Speed()
+            left, checked = _STATE.balance.get(key, (None, None))
+            paused = max(health.unavailable_until - now, 0.0)
+            rows.append(
+                {
+                    "profile_id": key[0],
+                    "model_id": key[1],
+                    "balance_ratio": left,
+                    "balance_age_seconds": None if checked is None else max(now - checked, 0.0),
+                    "unavailable_seconds": paused,
+                    "unavailable_reason": health.reason if paused else None,
+                    "server_errors": health.server_errors,
+                    "rate_limits": health.rate_limits,
+                    "average_seconds": speed.seconds if speed.samples else None,
+                    "samples": speed.samples,
+                    "consecutive_failures": speed.failures,
+                }
+            )
+    return rows
+
+
 def is_available(key: Key) -> bool:
     with _STATE.lock:
         entry = _STATE.health.get(key)
@@ -182,16 +212,20 @@ def record_failure(key: Key, kind: str, exc: BaseException | None = None) -> Non
             backoff = RATE_LIMIT_BASE_SECONDS * 2 ** min(entry.rate_limits - 1, 10)
             wait = (_retry_after(exc) if exc else None) or min(backoff, RATE_LIMIT_MAX_SECONDS)
             entry.unavailable_until = now + wait
+            entry.reason = kind
         elif kind == "quota":
             entry.unavailable_until = now + QUOTA_SECONDS
+            entry.reason = kind
             _STATE.balance[key] = (0.0, now)
         elif kind == "auth":
             entry.unavailable_until = now + AUTH_SECONDS
+            entry.reason = kind
         elif kind == "server":
             entry.server_errors += 1
             if entry.server_errors >= BREAKER_THRESHOLD:
                 entry.server_errors = 0
                 entry.unavailable_until = now + BREAKER_SECONDS
+                entry.reason = "breaker"
 
 
 def record_success(candidate: Candidate, elapsed: float | None = None) -> None:

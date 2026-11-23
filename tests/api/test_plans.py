@@ -898,3 +898,53 @@ def test_student_api_deep_projection_excludes_private_source_and_cash(api):
                 "meter_id",
             )
         )
+
+
+def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(receipt_case):
+    case = receipt_case
+    case.response.usage = None
+    case.send()
+    case.store.finish_execution(case.identity, "failed")
+    case.store.disable_meter("broken_meter", "thinking_not_disabled")
+    reads = [
+        "/plans/admin/pending",
+        "/plans/admin/meters",
+        "/plans/admin/usage",
+        "/plans/admin/usage/attempts",
+        "/plans/admin/relays",
+    ]
+    case.actor[0] = "student"
+    for path in reads:
+        assert case.client.get(path).status_code == 403, path
+    body = {"action": "release", "reason": "上游未计费"}
+    assert case.client.post("/plans/admin/pending/x/resolve", json=body).status_code == 403
+    restore = {"meter_id": "broken_meter", "reason": "已核对"}
+    assert case.client.post("/plans/admin/meters/restore", json=restore).status_code == 403
+
+    case.actor[0] = "admin"
+    (row,) = case.client.get("/plans/admin/pending").json()
+    assert row["username"] == "student" and row["operation_id"] == case.identity.operation_id
+    path = f"/plans/admin/pending/{row['attempt_id']}/resolve"
+    assert case.client.post(path, json={"action": "release", "reason": ""}).status_code == 422
+    assert case.client.post(path, json={"action": "refund", "reason": "x"}).status_code == 422
+    assert case.client.post("/plans/admin/pending/none/resolve", json=body).status_code == 404
+    resolved = case.client.post(path, json=body)
+    assert resolved.status_code == 200 and resolved.json()["status"] == "released"
+    assert case.client.post(path, json=body).json() == resolved.json()
+    other = {"action": "charge_upper_bound", "reason": "改主意"}
+    assert case.client.post(path, json=other).status_code == 409
+    assert case.client.get("/plans/admin/pending").json() == []
+    settlement = case.client.get(f"/plans/operations/{case.identity.operation_id}/settlement")
+    assert settlement.json()["state"] == "settled" and settlement.json()["held_units"] == "0"
+
+    assert case.client.get("/plans/admin/meters").json()[0]["meter_id"] == "broken_meter"
+    assert case.client.post("/plans/admin/meters/restore", json=restore).json()["restored"]
+    assert case.client.get("/plans/admin/meters").json() == []
+
+    usage = case.client.get("/plans/admin/usage", params={"group_by": "account"}).json()
+    assert usage["total"]["calls"] == 1 and usage["groups"][0]["label"] == "student"
+    assert case.client.get("/plans/admin/usage", params={"group_by": "x"}).status_code == 422
+    assert case.client.get("/plans/admin/usage", params={"since": "bad"}).status_code == 422
+    detail = case.client.get("/plans/admin/usage/attempts", params={"limit": 1}).json()
+    assert detail["total"] == 1 and detail["items"][0]["username"] == "student"
+    assert isinstance(case.client.get("/plans/admin/relays").json(), list)

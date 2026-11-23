@@ -164,3 +164,15 @@ class OperationResult(PlanContract):
     status: Literal["complete", "unknown"]
     result: dict[str, Any] | None
     partial_result: dict[str, Any] | None = None
+
+
+class PendingResolve(PlanContract):
+    """管理员人工处理单条挂起尝试：只有两种动作，必须填原因。"""
+
+    action: Literal["charge_upper_bound", "release"]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class MeterRestore(PlanContract):
+    meter_id: str = Field(min_length=1, max_length=512)
+    reason: str = Field(min_length=1, max_length=2000)

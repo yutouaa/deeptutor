@@ -100,3 +100,35 @@ export interface RatesPreviewRequest {
 export interface RatesPreview extends Omit<RatesPreviewRequest, "models"> {
   models: PlanModel[]; blockers: PricingBlocker[]; rate_preview_digest: string;
 }
+
+// 运营后台（openspec/changes/admin-ops-console）
+export interface PendingAttempt {
+  attempt_id: string; operation_id: string; account_id: string; username: string | null;
+  profile_id: string; model_id: string; meter_id: string; reason: string | null;
+  upper_bound_units: Units; created_at: string | null; sent_at: string | null;
+}
+export type PendingAction = "charge_upper_bound" | "release";
+export interface DisabledMeter { meter_id: string; reason: string }
+export type UsageGroupBy = "account" | "model" | "relay";
+export interface UsageBucket {
+  calls: number; settled: number; released: number; pending: number; running: number;
+  consumed_units: Units; cost_cny: string | null;
+}
+export interface UsageSummary {
+  group_by: UsageGroupBy; currency: "CNY"; total: UsageBucket;
+  groups: Array<UsageBucket & { key: string; label?: string | null }>;
+}
+export type AttemptStatus = "reserved" | "dispatching" | "pending_reconciliation" | "settled" | "released";
+export interface UsageAttempt {
+  attempt_id: string; operation_id: string; account_id: string; username: string | null;
+  profile_id: string; model_id: string; meter_id: string; status: AttemptStatus;
+  upper_bound_units: Units; consumed_units: Units; cost_cny: string | null;
+  created_at: string | null; settled_at: string | null; pending_reason: string | null;
+  manual_action: PendingAction | null;
+}
+export interface UsageAttempts { total: number; currency: "CNY"; items: UsageAttempt[] }
+export interface RelayStatus {
+  profile_id: string; model_id: string; balance_ratio: number | null; balance_age_seconds: number | null;
+  unavailable_seconds: number; unavailable_reason: string | null; server_errors: number;
+  rate_limits: number; average_seconds: number | null; samples: number; consecutive_failures: number;
+}

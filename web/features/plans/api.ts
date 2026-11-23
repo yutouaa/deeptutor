@@ -1,6 +1,7 @@
 import { apiUrl, requestJson } from "@/shared/api/client";
 import { ApiError } from "@/shared/api/errors";
 import type { ActionPreview, AdminPlans, PlanAction, PlanOperation, PlanSnapshot, Settlement, TemplateVersion } from "./types";
+import type { DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary } from "./types";
 import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, RatesPreview, RatesPreviewRequest } from "./types";
 
 export const fetchMyPlan = (signal?: AbortSignal) =>
@@ -42,6 +43,38 @@ export const previewPricing = (body: PricePreviewRequest) => pricingPost<PricePr
 export const savePriceVersion = (body: PriceSaveRequest) => pricingPost<PriceVersion>("versions", body);
 export const saveConversionVersion = (body: ConversionSaveRequest) => pricingPost<ConversionVersion>("conversions", body);
 export const previewModelRates = (body: RatesPreviewRequest) => pricingPost<RatesPreview>("rates-preview", body);
+
+function adminPost<Result>(path: string, body: object) {
+  return requestJson<Result>(apiUrl(`/api/plans/${path}`), {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+const query = (params: Record<string, string | number | null | undefined>) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value != null && value !== "") search.set(key, String(value));
+  return search.toString() ? `?${search}` : "";
+};
+export const fetchPendingAttempts = () =>
+  requestJson<PendingAttempt[]>(apiUrl("/api/plans/admin/pending"), { cache: "no-store" });
+export const resolvePendingAttempt = (attemptId: string, action: PendingAction, reason: string) =>
+  adminPost<Record<string, unknown>>(`admin/pending/${encodeURIComponent(attemptId)}/resolve`, { action, reason });
+export const reconcileOperation = (operationId: string) =>
+  adminPost<Settlement>(`operations/${encodeURIComponent(operationId)}/reconcile`, {});
+export const fetchDisabledMeters = () =>
+  requestJson<DisabledMeter[]>(apiUrl("/api/plans/admin/meters"), { cache: "no-store" });
+export const restoreMeter = (meterId: string, reason: string) =>
+  adminPost<{ meter_id: string; restored: boolean }>("admin/meters/restore", { meter_id: meterId, reason });
+export const fetchUsageSummary = (params: { since?: string; until?: string; group_by: UsageGroupBy }) =>
+  requestJson<UsageSummary>(apiUrl(`/api/plans/admin/usage${query(params)}`), { cache: "no-store" });
+export const fetchUsageAttempts = (params: { since?: string; until?: string; account_id?: string; model_id?: string; status?: string; offset: number; limit: number }) =>
+  requestJson<UsageAttempts>(apiUrl(`/api/plans/admin/usage/attempts${query(params)}`), { cache: "no-store" });
+export const fetchRelayStatus = () =>
+  requestJson<RelayStatus[]>(apiUrl("/api/plans/admin/relays"), { cache: "no-store" });
+
+/** CNY yuan text from the server; null is unknown and never shown as zero. */
+export const formatCny = (value: string | null | undefined, unknown: string) =>
+  value == null ? unknown : `¥${value.replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1")}`;
 
 /** Keep the fractional digits as text; integer units never pass through float. */
 export function formatPoints(units: string | null | undefined, locale = "zh-CN") {
@@ -85,6 +118,12 @@ const planErrorKeys: Record<string, string> = {
   http_403: "Only an administrator can manage plans.",
   http_422: "Check the template fields, CNY price and point rates.",
   http_429: "Too many requests. Confirm the original result before trying again.",
+  reason_required: "Enter the reason for this manual action.",
+  resolution_conflict: "This attempt was already resolved with a different action.",
+  attempt_not_pending: "This attempt is no longer pending. Refresh the list.",
+  attempt_missing: "This attempt no longer exists. Refresh the list.",
+  receipt_conflict: "The saved server receipt conflicts and needs manual handling.",
+  usage_query_invalid: "Check the time range.",
 };
 
 /** Product feedback uses known codes; server messages may contain private diagnostics. */

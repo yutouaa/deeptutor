@@ -1,0 +1,34 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { cn } from "@/shared/ui";
+import { MetersPanel, PendingPanel, UsagePanel } from "./AdminOps";
+import PlansWorkspace from "./PlansWorkspace";
+
+const TABS = [
+  ["plans", "Plans and add-ons"],
+  ["pending", "Pending reconciliation"],
+  ["meters", "Disabled meters"],
+  ["usage", "Usage and cost"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+/** Panels stay mounted once opened, so an unsaved plan draft survives switching tabs. */
+export default function AdminPlansTabs() {
+  const { t } = useTranslation();
+  const [tab, setTab] = useState<Tab>("plans");
+  const [opened, setOpened] = useState<Set<Tab>>(() => new Set(["plans"]));
+  const open = (next: Tab) => { setTab(next); setOpened(current => new Set(current).add(next)); };
+  const panels: Record<Tab, () => ReactNode> = {
+    plans: () => <PlansWorkspace />, pending: () => <PendingPanel />, meters: () => <MetersPanel />, usage: () => <UsagePanel />,
+  };
+  return <div className="space-y-6">
+    <div role="tablist" aria-label={t("Plan administration")} className="flex flex-wrap gap-1 border-b border-border">
+      {TABS.map(([id, label]) => <button key={id} id={`plans-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`plans-panel-${id}`}
+        className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors", tab === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+        onClick={() => open(id)}>{t(label)}</button>)}
+    </div>
+    {TABS.map(([id]) => opened.has(id) && <div key={id} id={`plans-panel-${id}`} role="tabpanel" aria-labelledby={`plans-tab-${id}`} hidden={tab !== id}>{panels[id]()}</div>)}
+  </div>;
+}

@@ -1,0 +1,190 @@
+"""运营后台：挂起尝试的人工处理、停用计量器恢复、用量汇总。真实 SQLite，不出网。"""
+
+import json
+import sqlite3
+
+import pytest
+
+from deeptutor.services.llm import routing
+from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
+from deeptutor.services.plans.store import iso
+from tests.services.plans.conftest import meter_usage
+
+
+def payer(operation="turn"):
+    return BillingIdentity("student", operation, operation, "fixture")
+
+
+def pending_attempt(store, units=12, operation="turn"):
+    attempt = store.reserve_attempt(payer(operation), "p", "m", units, "openai_text_v1")
+    store.mark_sent(attempt["attempt_id"], attempt["fence"])
+    store.pending(attempt["attempt_id"], attempt["fence"], "stream_interrupted")
+    return attempt
+
+
+def audits(store):
+    with sqlite3.connect(store.path) as db:
+        return [json.loads(row[0]) for row in db.execute("SELECT body FROM reconciliation_audit")]
+
+
+def test_pending_list_contains_only_pending_attempts(plan_store, opened):
+    held = pending_attempt(plan_store, 2, "held")
+    plain = plan_store.reserve_attempt(payer("plain"), "p", "m", 2, "openai_text_v1")
+    rows = plan_store.pending_attempts()
+    assert [row["attempt_id"] for row in rows] == [held["attempt_id"]]
+    assert rows[0]["reason"] == "stream_interrupted" and rows[0]["upper_bound_units"] == "2"
+    assert rows[0]["model_id"] == "m" and plain["attempt_id"] not in {r["attempt_id"] for r in rows}
+
+
+def test_charge_upper_bound_consumes_base_week_and_addon_holds(plan_store, addon):
+    attempt = pending_attempt(plan_store)  # 周额度 8 + 加油包 4
+    plan_store.begin_execution(payer(), {"fixture": 1})
+    plan_store.finish_execution(payer(), "failed")
+    result = plan_store.resolve_pending(
+        attempt["attempt_id"], "admin", "charge_upper_bound", "超时"
+    )
+    assert result["status"] == "settled" and result["consumed_units"] == "12"
+    snapshot = plan_store.snapshot("student")
+    assert snapshot["base"]["consumed_units"] == "8" and snapshot["base"]["reserved_units"] == "0"
+    assert snapshot["week"]["consumed_units"] == "8" and snapshot["week"]["pending_units"] == "0"
+    assert snapshot["addons"][0]["consumed_units"] == "4"
+    assert snapshot["addons"][0]["reserved_units"] == "0"
+    assert plan_store.settlement("turn", "student")["state"] == "settled"
+    assert plan_store.pending_attempts() == []
+    (audit,) = audits(plan_store)
+    assert audit["kind"] == "manual_resolution" and audit["actor"] == "admin"
+    assert audit["reason"] == "超时" and audit["before"]["status"] == "pending_reconciliation"
+    assert audit["after"] == {"status": "settled", "consumed_units": 12}
+
+
+def test_release_returns_every_hold_and_is_idempotent(plan_store, addon):
+    before = plan_store.snapshot("student")
+    attempt = pending_attempt(plan_store)
+    first = plan_store.resolve_pending(attempt["attempt_id"], "admin", "release", "上游确认未计费")
+    again = plan_store.resolve_pending(attempt["attempt_id"], "admin", "release", "重复提交")
+    assert first == again and first["status"] == "released" and first["consumed_units"] == "0"
+    after = plan_store.snapshot("student")
+    for pool in ("base", "week"):
+        for key in ("consumed_units", "reserved_units", "pending_units"):
+            assert after[pool][key] == before[pool][key]
+    assert after["addons"][0]["available_units"] == before["addons"][0]["available_units"]
+    assert len(audits(plan_store)) == 1
+    with pytest.raises(PlanAccessError) as conflict:
+        plan_store.resolve_pending(attempt["attempt_id"], "admin", "charge_upper_bound", "改主意")
+    assert conflict.value.code == "resolution_conflict"
+
+
+def test_resolution_requires_reason_pending_status_and_known_action(plan_store, opened):
+    attempt = plan_store.reserve_attempt(payer(), "p", "m", 2, "openai_text_v1")
+    for action, reason, code in (
+        ("release", "  ", "reason_required"),
+        ("refund_some", "原因", "resolution_invalid"),
+        ("release", "原因", "attempt_not_pending"),
+    ):
+        with pytest.raises(PlanAccessError) as error:
+            plan_store.resolve_pending(attempt["attempt_id"], "admin", action, reason)
+        assert error.value.code == code
+    with pytest.raises(PlanAccessError) as missing:
+        plan_store.resolve_pending("nope", "admin", "release", "原因")
+    assert missing.value.code == "attempt_missing"
+    assert audits(plan_store) == []
+
+
+def test_late_receipt_cannot_double_charge_a_manual_settlement(plan_store, opened):
+    attempt = pending_attempt(plan_store, 4)
+    plan_store.resolve_pending(attempt["attempt_id"], "admin", "charge_upper_bound", "超时")
+    with pytest.raises(PlanAccessError) as error:
+        plan_store.settle(
+            attempt["attempt_id"],
+            attempt["fence"],
+            meter_usage(input=2),
+            {"reliable": True, "provider_request_id": "late"},
+        )
+    assert error.value.code == "settlement_conflict"
+    assert plan_store.snapshot("student")["base"]["consumed_units"] == "4"
+
+
+def test_restore_disabled_meter_makes_model_available_again(plan_store, opened):
+    plan_store.disable_meter("openai_text_v1", "upper_bound_exceeded")
+    with pytest.raises(PlanAccessError):
+        plan_store.model_rate("student", "p", "m")
+    assert plan_store.disabled_meter_list() == [
+        {"meter_id": "openai_text_v1", "reason": "upper_bound_exceeded"}
+    ]
+    with pytest.raises(PlanAccessError):
+        plan_store.restore_meter("openai_text_v1", "admin", "")
+    assert plan_store.restore_meter("openai_text_v1", "admin", "已核对上游")["restored"] is True
+    assert plan_store.model_rate("student", "p", "m")["meter_id"] == "openai_text_v1"
+    assert plan_store.restore_meter("openai_text_v1", "admin", "重复")["restored"] is False
+    (audit,) = audits(plan_store)
+    assert audit["kind"] == "meter_restored" and audit["disabled_reason"] == "upper_bound_exceeded"
+
+
+def test_usage_summary_matches_ledger_and_unknown_cost_is_not_zero(plan_store, opened, clock):
+    started = iso(clock[0])
+    done = plan_store.reserve_attempt(payer("done"), "p", "m", 6, "openai_text_v1")
+    plan_store.mark_sent(done["attempt_id"], done["fence"])
+    plan_store.settle(
+        done["attempt_id"], done["fence"], meter_usage(input=5), {"reliable": True, "x": 1}
+    )
+    pending_attempt(plan_store, 1, "held")
+    gone = plan_store.reserve_attempt(payer("gone"), "p", "m", 1, "openai_text_v1")
+    plan_store.release_unsent(gone["attempt_id"], gone["fence"])
+    clock[0] += 60
+    later = iso(clock[0])
+    plan_store.reserve_attempt(payer("later"), "p", "m", 1, "openai_text_v1")
+
+    summary = plan_store.usage_summary(None, None, "account")
+    total = summary["total"]
+    assert (total["calls"], total["settled"], total["pending"], total["released"]) == (4, 1, 1, 1)
+    assert total["running"] == 1
+    assert total["consumed_units"] == plan_store.snapshot("student")["base"]["consumed_units"]
+    # 5 个单位 = 0.000005 点；1 元 = 1 点。
+    assert total["cost_cny"] == "0.000005" and summary["groups"][0]["key"] == "student"
+
+    # 时间边界：起点包含、终点不含。
+    assert plan_store.usage_summary(started, later, "model")["total"]["calls"] == 3
+    assert plan_store.usage_summary(later, None, "relay")["groups"][0]["key"] == "p"
+    with pytest.raises(PlanAccessError):
+        plan_store.usage_summary("yesterday", None, "account")
+
+    detail = plan_store.usage_attempts(None, None, status="settled")
+    assert detail["total"] == 1 and detail["items"][0]["cost_cny"] == "0.000005"
+    page = plan_store.usage_attempts(None, None, limit=2)
+    assert page["total"] == 4 and len(page["items"]) == 2
+    assert page["items"][0]["operation_id"] == "later"
+    assert (
+        plan_store.usage_attempts(None, None, status="pending_reconciliation")["items"][0][
+            "cost_cny"
+        ]
+        is None
+    )
+
+    with sqlite3.connect(plan_store.path) as db:
+        body = json.loads(
+            db.execute("SELECT body FROM attempts WHERE id=?", (done["attempt_id"],)).fetchone()[0]
+        )
+        body["rate"]["provenance"].pop("points_per_cny")
+        db.execute("UPDATE attempts SET body=? WHERE id=?", (json.dumps(body), done["attempt_id"]))
+    unknown = plan_store.usage_summary(None, None, "account")
+    assert unknown["total"]["cost_cny"] is None and unknown["total"]["consumed_units"] == "5"
+
+
+def test_relay_status_snapshot_reports_pause_reason_and_speed(monkeypatch):
+    routing.reset_routing_state()
+    now = [1000.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    for _ in range(routing.BREAKER_THRESHOLD):
+        routing.record_failure(("relay-a", "m"), "server")
+    routing.record_failure(("relay-b", "m"), "quota")
+    now[0] += 10
+    rows = {row["profile_id"]: row for row in routing.status_snapshot()}
+    assert rows["relay-a"]["unavailable_reason"] == "breaker"
+    assert rows["relay-a"]["unavailable_seconds"] == routing.BREAKER_SECONDS - 10
+    assert rows["relay-b"]["balance_ratio"] == 0.0 and rows["relay-b"]["balance_age_seconds"] == 10
+    assert (
+        rows["relay-a"]["average_seconds"] is None and rows["relay-a"]["consecutive_failures"] == 3
+    )
+    now[0] += 4000
+    assert all(row["unavailable_reason"] is None for row in routing.status_snapshot())
+    routing.reset_routing_state()

@@ -1,6 +1,8 @@
 """Template-based offline administration and a student's own exact snapshot."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from deeptutor.api.routers.auth import require_admin, require_auth
@@ -12,7 +14,9 @@ from deeptutor.services.plans.access import PlanAccessError
 from deeptutor.services.plans.contracts import (
     ActionPreview,
     ConversionSave,
+    MeterRestore,
     OperationResult,
+    PendingResolve,
     PlanAction,
     PlanSnapshot,
     PricePreview,
@@ -44,10 +48,18 @@ def _call(function, *args, **kwargs):
         )
         if exc.code in {"ledger_unavailable", "ledger_inconsistent"}:
             status = 503
-        elif exc.code in {"template_invalid", "pricing_invalid"}:
+        elif exc.code in {
+            "template_invalid",
+            "pricing_invalid",
+            "reason_required",
+            "resolution_invalid",
+            "usage_query_invalid",
+        }:
             status = 422
-        elif exc.code == "operation_missing":
+        elif exc.code in {"operation_missing", "attempt_missing"}:
             status = 404
+        elif exc.code == "attempt_not_pending":
+            status = 409
         raise HTTPException(
             status_code=status, detail={**exc.detail, "error_code": exc.code}
         ) from exc
@@ -168,3 +180,88 @@ def execution_settlement(operation_id: str):
 @router.post("/operations/{operation_id}/reconcile", dependencies=[Depends(require_admin)])
 def reconcile_execution(operation_id: str, payload: ReconcileRequest | None = None):
     return _call(_store().reconcile_operation, operation_id, get_current_user().id)
+
+
+# ---- 运营后台：待核对、停用计量器、用量与费用、中转站状态 ----
+
+
+def _usernames() -> dict[str, str]:
+    return {user["id"]: user["username"] for user in list_user_info()}
+
+
+@router.get("/admin/pending", dependencies=[Depends(require_admin)])
+def pending_attempts():
+    names = _usernames()
+    return [
+        {**item, "username": names.get(item["account_id"])}
+        for item in _call(_store().pending_attempts)
+    ]
+
+
+@router.post("/admin/pending/{attempt_id}/resolve", dependencies=[Depends(require_admin)])
+def resolve_pending(attempt_id: str, payload: PendingResolve):
+    return _call(
+        _store().resolve_pending,
+        attempt_id,
+        get_current_user().id,
+        payload.action,
+        payload.reason,
+    )
+
+
+@router.get("/admin/meters", dependencies=[Depends(require_admin)])
+def disabled_meters():
+    return _call(_store().disabled_meter_list)
+
+
+@router.post("/admin/meters/restore", dependencies=[Depends(require_admin)])
+def restore_meter(payload: MeterRestore):
+    return _call(_store().restore_meter, payload.meter_id, get_current_user().id, payload.reason)
+
+
+@router.get("/admin/usage", dependencies=[Depends(require_admin)])
+def usage_summary(
+    since: str | None = None,
+    until: str | None = None,
+    group_by: Literal["account", "model", "relay"] = "account",
+):
+    result = _call(_store().usage_summary, since, until, group_by)
+    if group_by == "account":
+        names = _usernames()
+        for group in result["groups"]:
+            group["label"] = names.get(group["key"])
+    return result
+
+
+@router.get("/admin/usage/attempts", dependencies=[Depends(require_admin)])
+def usage_attempts(
+    since: str | None = None,
+    until: str | None = None,
+    account_id: str | None = None,
+    model_id: str | None = None,
+    status: Literal["reserved", "dispatching", "pending_reconciliation", "settled", "released"]
+    | None = None,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
+    result = _call(
+        _store().usage_attempts,
+        since,
+        until,
+        account_id=account_id,
+        model_id=model_id,
+        status=status,
+        offset=offset,
+        limit=limit,
+    )
+    names = _usernames()
+    for item in result["items"]:
+        item["username"] = names.get(item["account_id"])
+    return result
+
+
+@router.get("/admin/relays", dependencies=[Depends(require_admin)])
+def relay_status():
+    from deeptutor.services.llm.routing import status_snapshot
+
+    return status_snapshot()
