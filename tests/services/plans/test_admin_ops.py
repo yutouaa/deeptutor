@@ -7,7 +7,7 @@ import pytest
 
 from deeptutor.services.llm import routing
 from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
-from deeptutor.services.plans.store import iso
+from deeptutor.services.plans.store import WEEK_SECONDS, iso
 from tests.services.plans.conftest import meter_usage
 
 
@@ -55,6 +55,11 @@ def test_charge_upper_bound_consumes_base_week_and_addon_holds(plan_store, addon
     assert audit["kind"] == "manual_resolution" and audit["actor"] == "admin"
     assert audit["reason"] == "超时" and audit["before"]["status"] == "pending_reconciliation"
     assert audit["after"] == {"status": "settled", "consumed_units": 12}
+    assert audit["before"]["holds"]["base_units"] == 8
+    assert audit["before"]["holds"]["addons"][0]["units"] == 4
+    assert audit["before"]["snapshot"]["week_index"] == 0
+    assert audit["before"]["pending_reason"] == "stream_interrupted"
+    assert audit["operation_id"] == "turn" and audit["recorded_at"]
 
 
 def test_release_returns_every_hold_and_is_idempotent(plan_store, addon):
@@ -188,3 +193,46 @@ def test_relay_status_snapshot_reports_pause_reason_and_speed(monkeypatch):
     now[0] += 4000
     assert all(row["unavailable_reason"] is None for row in routing.status_snapshot())
     routing.reset_routing_state()
+
+
+def raw_week(store, index):
+    with sqlite3.connect(store.path) as db:
+        period = json.loads(db.execute("SELECT body FROM periods").fetchone()[0])
+    return period["weeks"][str(index)]
+
+
+@pytest.mark.parametrize("action", ["charge_upper_bound", "release"])
+def test_resolution_after_the_week_ended_stays_in_the_original_week(
+    plan_store, addon, clock, action
+):
+    attempt = pending_attempt(plan_store)  # 周额度 8 + 加油包 4
+    clock[0] += WEEK_SECONDS
+    plan_store.resolve_pending(attempt["attempt_id"], "admin", action, "跨周处理")
+    charged = action == "charge_upper_bound"
+    old = raw_week(plan_store, 0)
+    assert old["consumed_units"] == (8 if charged else 0)
+    assert old["reserved_units"] == old["pending_units"] == 0
+    snapshot = plan_store.snapshot("student")
+    # 退回的点数不进入新的一周：新周额度仍是 8，未被占用也未被扣。
+    assert snapshot["week"]["index"] == 1 and snapshot["week"]["consumed_units"] == "0"
+    assert snapshot["week"]["remaining_units"] == "8"
+    assert snapshot["base"]["consumed_units"] == ("8" if charged else "0")
+    assert snapshot["addons"][0]["consumed_units"] == ("4" if charged else "0")
+    assert snapshot["totals"]["held_units"] == "0"
+
+
+@pytest.mark.parametrize("action", ["charge_upper_bound", "release"])
+def test_resolution_after_the_plan_expired_never_returns_points_to_use(
+    plan_store, addon, clock, action
+):
+    attempt = pending_attempt(plan_store)
+    clock[0] += 15 * 86400  # 套餐 15 天，已到期
+    plan_store.resolve_pending(attempt["attempt_id"], "admin", action, "到期后处理")
+    charged = action == "charge_upper_bound"
+    snapshot = plan_store.snapshot("student")
+    assert snapshot["base"]["consumed_units"] == ("8" if charged else "0")
+    assert snapshot["base"]["expired_units"] == ("92" if charged else "100")
+    assert snapshot["addons"][0]["consumed_units"] == ("4" if charged else "0")
+    assert snapshot["addons"][0]["expired_units"] == ("0" if charged else "4")
+    assert snapshot["totals"]["admission_available_units"] == "0"
+    assert snapshot["totals"]["held_units"] == "0"

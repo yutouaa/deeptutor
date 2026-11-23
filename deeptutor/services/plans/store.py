@@ -1828,7 +1828,14 @@ class PlanStore:
                 digest({"key": key}),
                 operation_id,
                 actor,
-                json.dumps({**body, "actor": actor, "recorded_at": iso(self.clock())}),
+                json.dumps(
+                    {
+                        **body,
+                        "operation_id": operation_id,
+                        "actor": actor,
+                        "recorded_at": iso(self.clock()),
+                    }
+                ),
             ),
         )
 
@@ -1888,7 +1895,13 @@ class PlanStore:
                 raise PlanAccessError(
                     "attempt_not_pending", "Only a pending attempt can be resolved"
                 )
-            before = {"status": attempt["status"], "held_units": attempt["upper_bound_units"]}
+            before = {
+                "status": attempt["status"],
+                "pending_reason": attempt.get("pending_reason"),
+                "held_units": attempt["upper_bound_units"],
+                "holds": deepcopy(attempt["holds"]),
+                "snapshot": deepcopy(attempt["snapshot"]),
+            }
             consumed = attempt["upper_bound_units"] if action == "charge_upper_bound" else 0
             # 与自动结算同一套分摊：原周、原包、到期归属都按 attempt 冻结的快照处理。
             self._allocate(db, attempt, consumed)
