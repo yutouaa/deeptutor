@@ -1175,20 +1175,21 @@ async def _plan_physical_attempt(
             text = _plan_partial_text(response, kind)
             if text:
                 exc.partial_text = text
-        status = getattr(exc, "status_code", None)
-        if (
-            response is None
-            and isinstance(status, int)
-            and 400 <= status < 600
-            and status not in _OUTCOME_UNKNOWN_STATUSES
-        ):
-            # 对方用错误状态码明确拒绝了这次请求，没有生成内容：释放预占，不让学生额度被占住。
-            attempt.rejected(exc, status)
+        if response is None:
+            _dispatch_failed(attempt, exc)
         else:
-            attempt.pending_on_error(
-                exc, "settlement_failed" if response is not None else "provider_dispatch_failed"
-            )
+            attempt.pending_on_error(exc, "settlement_failed")
         raise
+
+
+def _dispatch_failed(attempt: "PlanAttempt", exc: BaseException) -> None:
+    """请求没拿到响应就失败了：对方用错误状态码明确拒绝时释放预占，其余（超时、断连）挂起。"""
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and 400 <= status < 600 and status not in _OUTCOME_UNKNOWN_STATUSES:
+        # 没有生成内容：释放预占，不让学生额度被占住。
+        attempt.rejected(exc, status)
+    else:
+        attempt.pending_on_error(exc, "provider_dispatch_failed")
 
 
 def instrument_plan_client(
@@ -1253,7 +1254,7 @@ class PlanAnthropicStream:
             self.stream = await self.manager.__aenter__()
             return self
         except BaseException as exc:
-            self.attempt.pending_on_error(exc, "provider_dispatch_failed")
+            _dispatch_failed(self.attempt, exc)
             raise
 
     def __getattr__(self, name: str) -> Any:

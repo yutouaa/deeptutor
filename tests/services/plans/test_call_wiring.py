@@ -1382,3 +1382,38 @@ def test_a_non_ledger_failure_after_reservation_releases_the_unsent_hold(wired, 
     assert [attempt["status"] for attempt in settlement["attempts"]] == ["released"]
     assert settlement["held_units"] == "0"
     assert store.snapshot(identity.account_id)["totals"]["held_units"] == "0"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,expected", [(400, "released"), (529, "released"), (504, "pending")]
+)
+async def test_anthropic_stream_http_error_releases_like_openai(wired, status, expected):
+    """Anthropic 流式在 manager enter 时被明确拒绝：与 OpenAI 一样释放预占；超时类状态仍挂起。"""
+    store, configs, identity = wired
+    config = configs["anthropic"]
+
+    class Rejected(Exception):
+        status_code = status
+
+    class Manager:
+        async def __aenter__(self):
+            raise Rejected(str(status))
+
+        async def __aexit__(self, *args):
+            return None
+
+    with billing_scope(identity), pytest.raises(Rejected):
+        async with metrics.PlanAnthropicStream(
+            Manager(),
+            config=config,
+            body={"model": config.model, "max_tokens": 50},
+            endpoint=config.base_url,
+        ):
+            pass
+    (attempt,) = store.settlement(identity.operation_id, "student")["attempts"]
+    held = store.snapshot("student")["totals"]["held_units"]
+    if expected == "released":
+        assert attempt["status"] == "released" and held == "0"
+    else:
+        assert attempt["status"] == "pending_reconciliation" and int(held) > 0
