@@ -6936,7 +6936,7 @@
   "Disabled meters": "Deaktivierte Zähler",
   "Usage and cost": "Nutzung und Kosten",
   "Reason (required)": "Grund (Pflichtfeld)",
-  "Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.": "Versuche mit unbekannter Endnutzung halten ihre Punkte zurück. Gleichen Sie zuerst mit dem gespeicherten Serverbeleg ab; lösen Sie erst nach Prüfung der Anbieterdaten manuell auf.",
+  "Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.": "Versuche mit unbekannter Endnutzung halten ihre Punkte zurück. Gleiche zuerst mit dem gespeicherten Serverbeleg ab; löse erst nach Prüfung der Anbieterdaten manuell auf.",
   "No pending attempts": "Keine ausstehenden Versuche",
   "Pending reason": "Grund für Ausstand",
   "Disabled reason": "Deaktivierungsgrund",
@@ -6982,10 +6982,10 @@
   "Relay paused: quota": "Pausiert: Kontingent",
   "Relay paused: auth": "Pausiert: Authentifizierung",
   "Relay paused: unknown": "Pausiert",
-  "Enter the reason for this manual action.": "Geben Sie den Grund für diese manuelle Aktion an.",
+  "Enter the reason for this manual action.": "Gib den Grund für diese manuelle Aktion an.",
   "This attempt was already resolved with a different action.": "Dieser Versuch wurde bereits anders aufgelöst.",
-  "This attempt is no longer pending. Refresh the list.": "Dieser Versuch ist nicht mehr ausstehend. Aktualisieren Sie die Liste.",
-  "This attempt no longer exists. Refresh the list.": "Dieser Versuch existiert nicht mehr. Aktualisieren Sie die Liste.",
+  "This attempt is no longer pending. Refresh the list.": "Dieser Versuch ist nicht mehr ausstehend. Aktualisiere die Liste.",
+  "This attempt no longer exists. Refresh the list.": "Dieser Versuch existiert nicht mehr. Aktualisiere die Liste.",
   "The saved server receipt conflicts and needs manual handling.": "Der gespeicherte Serverbeleg ist widersprüchlich und muss manuell bearbeitet werden.",
-  "Check the time range.": "Prüfen Sie den Zeitraum."
+  "Check the time range.": "Prüfe den Zeitraum."
 }
