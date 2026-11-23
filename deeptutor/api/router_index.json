@@ -1,5 +1,5 @@
 {
-  "fingerprint": "4b94db78ff19cc301779b1e3e1de9730b36188a3730e5c242f78e431891c7f94",
+  "fingerprint": "79ce392435cd1938c49dfb0e1a80db7ffdc93b1857a9edd5abfb1edf805e3a62",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -104,6 +104,62 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/admin/pending",
+        "name": "pending_attempts",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/pending/{attempt_id}/resolve",
+        "name": "resolve_pending",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/admin/meters",
+        "name": "disabled_meters",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/meters/restore",
+        "name": "restore_meter",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/admin/usage",
+        "name": "usage_summary",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/usage/attempts",
+        "name": "usage_attempts",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/relays",
+        "name": "relay_status",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],
