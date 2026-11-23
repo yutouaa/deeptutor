@@ -36,6 +36,6 @@
 
 ## 6. 收尾
 
-- [ ] 6.1 文案补 zh、en、de、pl（hu、it 缺键是另一件事，不在本批）
+- [x] 6.1 文案补 zh、en、de、pl（hu、it 缺键是另一件事，不在本批）
 - [ ] 6.2 回归：按 CLAUDE.md 的方式对比改动前后失败集合，前端 `npm run check:fast`
-- [ ] 6.3 更新 `openspec/launch-plan.md` 的已知代价一节
+- [x] 6.3 更新 `openspec/launch-plan.md` 的已知代价一节
