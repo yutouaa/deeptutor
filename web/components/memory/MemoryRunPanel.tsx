@@ -33,6 +33,7 @@ import type { LLMSelection } from "@/features/chat/model/protocol";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import {
   useMemoryRun,
   type RunEvent,
@@ -151,19 +152,20 @@ export default function MemoryRunPanel({
           model_id: effectiveSelection.model_id,
         }
       : null;
+    const outputLanguage = effectiveResponseLanguage(i18n.language);
     if (mode === "dedup") {
       void start({
         mode,
         iterations: typeof iterations === "number" ? iterations : undefined,
         llmSelection,
-        language: i18n.language || "en",
+        language: outputLanguage,
       });
     } else {
       void start({
         mode,
         budget: typeof budget === "number" ? budget : undefined,
         llmSelection,
-        language: i18n.language || "en",
+        language: outputLanguage,
       });
     }
   }, [

@@ -63,7 +63,8 @@ async def reason(
     model: str | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
-    language: str = "en",
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Perform deep reasoning via a single stateless LLM call.
 
@@ -76,14 +77,19 @@ async def reason(
         model:       Model name (falls back to global config).
         max_tokens:  Max output tokens (falls back to global config / agents.yaml).
         temperature: Sampling temperature (falls back to global config / agents.yaml).
+        language:    Reply language (falls back to the current account preference).
 
     Returns:
         dict with keys ``query``, ``answer``, ``model``.
     """
     from deeptutor.services.config import get_agent_params
-    from deeptutor.services.llm import get_token_limit_kwargs
+    from deeptutor.services.llm import StreamOutcome, get_token_limit_kwargs
     from deeptutor.services.llm import stream as llm_stream
     from deeptutor.services.llm.config import get_llm_config
+    from deeptutor.services.prompt.language import append_language_directive
+    from deeptutor.services.settings.interface_settings import get_response_language
+
+    language = language or get_response_language(default="en")
 
     # ---- resolve LLM config ------------------------------------------------
     try:
@@ -127,24 +133,28 @@ async def reason(
 
     logger.debug("reason tool: model=%s, query=%s...", model, query[:80])
 
+    outcome = StreamOutcome()
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
-        system_prompt=localized_prompt(
+        system_prompt=append_language_directive(
+            localized_prompt(language, en=_SYSTEM_PROMPT_EN, zh=_SYSTEM_PROMPT_ZH),
             language,
-            en=_SYSTEM_PROMPT_EN,
-            zh=_SYSTEM_PROMPT_ZH,
         ),
         model=model,
         api_key=api_key,
         base_url=base_url,
+        outcome=outcome,
         **kwargs,
     ):
         _chunks.append(_c)
     answer = "".join(_chunks)
 
-    return {
+    result: dict[str, Any] = {
         "query": query,
         "answer": answer.strip(),
         "model": model,
     }
+    if outcome.truncated:
+        result["truncated"] = True
+    return result

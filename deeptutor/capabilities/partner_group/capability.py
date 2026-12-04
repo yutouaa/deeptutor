@@ -50,6 +50,24 @@ class PartnerGroupCapability:
             return None
         lang = "zh" if str(language or "").lower().startswith("zh") else "en"
         prompt_root = resources.files(__package__).joinpath("prompts", lang)
+        content = prompt_root.joinpath("system.md").read_text(encoding="utf-8").strip()
+        if group.get("allow_invoke_other"):
+            proposal = prompt_root.joinpath("invoke_other.md").read_text(encoding="utf-8").strip()
+            content = f"{content}\n\n{proposal}"
+        return PromptBlock(self.name, content)
+
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        """The eligible peers: group membership can change between turns."""
+        _ = prompts
+        group = context.metadata.get("partner_group")
+        if not isinstance(group, dict) or not group.get("allow_invoke_other"):
+            return None
         members = group.get("members") or []
         roster = "\n".join(
             f"- {str(item.get('name') or item.get('partner_id') or '')} "
@@ -57,19 +75,10 @@ class PartnerGroupCapability:
             for item in members
             if isinstance(item, dict) and item.get("partner_id")
         )
-        content = prompt_root.joinpath("system.md").read_text(encoding="utf-8").strip()
-        if group.get("allow_invoke_other"):
-            proposal = prompt_root.joinpath("invoke_other.md").read_text(encoding="utf-8").strip()
-            content = (
-                f"{content}\n\n{proposal}\n\n"
-                + localized_prompt(
-                    language,
-                    en="Eligible peers:",
-                    zh="可邀请的伙伴：",
-                )
-                + f"\n{roster}"
-            )
-        return PromptBlock(self.name, content)
+        return PromptBlock(
+            "partner_group_peers",
+            localized_prompt(language, en="Eligible peers:", zh="可邀请的伙伴：") + f"\n{roster}",
+        )
 
     def augment_kwargs(
         self,

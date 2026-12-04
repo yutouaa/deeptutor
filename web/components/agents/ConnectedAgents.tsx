@@ -35,9 +35,8 @@ export default function ConnectedAgents() {
 }
 
 function ConnectedAgentsManager() {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : t(l.en)), [zh, t]);
+  const { t } = useTranslation();
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [backends, setBackends] = useState<SubagentBackendInfo[]>([]);
   const [connections, setConnections] = useState<SubagentConnection[]>([]);

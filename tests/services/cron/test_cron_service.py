@@ -304,7 +304,7 @@ class TestBillingSkipPolicy:
         )
         job.state.next_run_at_ms = _now_ms() - 1
         await service._run_job(job)
-        return job
+        return service.get_job(job.id)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -338,3 +338,35 @@ class TestBillingSkipPolicy:
     async def test_deterministic_billing_skips_disable_the_job(self, tmp_path, error):
         job = await self._run_once(tmp_path, error)
         assert job.enabled is False
+
+
+@pytest.mark.asyncio
+async def test_edit_during_partner_run_survives_completion(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    editor = CronService(store_path=store)
+
+    async def edit_while_running(job):
+        editor.edit_job(
+            job.id,
+            owner_key=owner.key,
+            session_key=owner.session_key,
+            name="Updated",
+            message="New prompt",
+            schedule=CronSchedule(kind="every", every_seconds=90),
+        )
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=edit_while_running)
+    job = leader.add_job(
+        name="Original",
+        message="Old prompt",
+        schedule=CronSchedule(kind="at", at_ms=_now_ms() + 60_000),
+        owner=owner,
+    )
+    await leader._run_job(job)
+    saved = editor.get_job(job.id)
+    assert saved.message == "New prompt"
+    assert saved.state.last_status == "ok"
+    assert saved.schedule.every_seconds == 90
+    assert not saved.delete_after_run

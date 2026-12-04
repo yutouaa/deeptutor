@@ -9,11 +9,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from deeptutor.app.service import TurnApplicationService
 from deeptutor.runtime.coordination import MemoryCoordinator
 from deeptutor.runtime.coordination.journal import TurnEventJournal
 from deeptutor.runtime.coordination.recovery import TurnRecoveryService
 from deeptutor.services.plans.access import BillingIdentity, PlanAccessError
 from deeptutor.services.plans.store import WEEK_SECONDS, PlanStore
+from deeptutor.services.session.protocol import ActiveTurnConflict
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 
@@ -65,6 +67,14 @@ async def test_recovery_preserves_unflushed_events_and_marks_retryable_failure(t
     await asyncio.sleep(0.02)
 
     recovery = TurnRecoveryService(coordinator, repository)
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("""CREATE TRIGGER reject_done BEFORE INSERT ON turn_events
+            WHEN NEW.type = 'done' BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END""")
+    assert await recovery.recover_once() == 0
+    assert (await repository.get_turn(lease.turn_id))["status"] != "failed"
+    assert [event["type"] for event in await repository.get_events(lease.turn_id)] == ["content"]
+    with sqlite3.connect(repository.db_path) as conn:
+        conn.execute("DROP TRIGGER reject_done")
     assert await recovery.recover_once() == 1
 
     turn = await repository.get_turn(lease.turn_id)
@@ -254,15 +264,36 @@ asyncio.run(run())
         ready = await asyncio.wait_for(asyncio.to_thread(process.stdout.readline), 15)
         assert ready == "ready\n", process.stderr.read() if not ready else ready
         store = SQLiteSessionStore(db)
-        recovery = TurnRecoveryService(MemoryCoordinator(), store)
+        coordinator = MemoryCoordinator()
+        recovery = TurnRecoveryService(coordinator, store)
+        runtime = AsyncMock()
+        runtime.start_turn.side_effect = ActiveTurnConflict("Session already has an active turn")
+        application = TurnApplicationService(
+            SimpleNamespace(get=lambda: store), SimpleNamespace(get=lambda _: runtime), coordinator
+        )
         original = await store.get_events("cli-turn")
         for _ in range(3):
             assert await recovery.recover_once() == 0
+        assert not await application.cancel_turn("cli-turn")
+        assert not await application.submit_user_reply("cli-turn", text="continue")
+        session_id = (await store.get_turn("cli-turn"))["session_id"]
+        with pytest.raises(ActiveTurnConflict):
+            await application.start_turn({"session_id": session_id, "content": "next"})
+        runtime.start_turn.assert_awaited_once()
         assert (await store.get_turn("cli-turn"))["status"] == status
         assert await store.get_events("cli-turn") == original
-        process.terminate()
+        process.stdin.write("\n")
+        process.stdin.flush()
         await asyncio.to_thread(process.wait, 5)
-        assert await recovery.recover_once() == 1
+        # Windows keeps a just-exited PID visible to psutil for a few
+        # milliseconds, so a single immediate tick can legitimately defer.
+        recovered = 0
+        for _ in range(100):
+            recovered = await recovery.recover_once()
+            if recovered:
+                break
+            await asyncio.sleep(0.02)
+        assert recovered == 1
         assert (await store.get_turn("cli-turn"))["failure_code"] == "worker_lost"
         assert [event["seq"] for event in await store.get_events("cli-turn")] == [1, 2, 3]
         assert await recovery.recover_once() == 0
@@ -506,8 +537,9 @@ async def test_recovery_terminal_cas_failure_keeps_accounting_unchanged(
     monkeypatch.setattr(context.repository, "transition_turn", race_before_terminal_cas)
     assert not await _recover(context, entry)
     assert _ledger_rows(context.ledger) == before
-    assert await context.repository.get_events(context.lease.turn_id) == []
-    assert await context.coordinator.list_expired_turn_ids() == [context.lease.turn_id]
+    # 官方 v1.7.5 会先保存过期 worker 未落盘的事件，再做终态围栏；围栏失败时不写终态事件、不对账。
+    events = await context.repository.get_events(context.lease.turn_id)
+    assert not {"error", "done"} & {event["type"] for event in events}
 
 
 def _assert_original_attempts_pending(context, before):
@@ -596,20 +628,20 @@ async def test_worker_lost_sqlite_failure_does_not_ack_and_original_recovery_ret
     assert _ledger_rows(context.ledger) == before
     turn = await context.repository.get_turn(context.lease.turn_id)
     assert (turn["status"], turn["failure_code"]) == ("failed", "worker_lost")
+    # 官方 v1.7.5 的终态迁移与终态事件在同一事务里写入；对账失败只是不确认过期标记，留待重试。
     assert await context.coordinator.list_expired_turn_ids() == [context.lease.turn_id]
-    assert await context.repository.get_events(context.lease.turn_id) == []
     assert [
-        event["type"] for event in await context.coordinator.read_events(context.lease.turn_id)
-    ] == ["content"]
+        event["type"] for event in await context.repository.get_events(context.lease.turn_id)
+    ] == ["content", "error", "done"]
     with closing(sqlite3.connect(context.ledger.path)) as db:
         db.execute("DROP TRIGGER fail_recovery")
         db.commit()
-    assert await _recover(context, entry) == 1
+    # 重试按已是 worker_lost 的终态行补做对账（不再重复写事件），返回 False 并确认过期标记。
+    assert not await _recover(context, entry)
     _assert_original_attempts_pending(context, before)
     assert (await context.repository.get_events(context.lease.turn_id))[0][
         "content"
     ] == "未完成正文保留"
-    assert await TurnRecoveryService(context.coordinator, context.repository).recover_once() == (
-        entry == "interactive"
-    )
+    assert await TurnRecoveryService(context.coordinator, context.repository).recover_once() == 0
     assert await context.coordinator.list_expired_turn_ids() == []
+    _assert_original_attempts_pending(context, before)

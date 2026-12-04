@@ -114,10 +114,10 @@ def test_detect_reports_backends(client):
     assert backends["codex"]["available"] is False
 
 
-def test_connect_list_and_disconnect_roundtrip(client):
+def test_connect_list_and_disconnect_roundtrip(client, tmp_path):
     created = client.post(
         "/api/subagents/connections",
-        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": "/tmp"},
+        json={"name": "MyClaude", "agent_kind": "claude_code", "cwd": str(tmp_path)},
     )
     assert created.status_code == 200
     assert created.json()["agent_kind"] == "claude_code"
@@ -126,7 +126,7 @@ def test_connect_list_and_disconnect_roundtrip(client):
     assert len(listed) == 1
     assert listed[0]["name"] == "MyClaude"
     assert listed[0]["agent_kind"] == "claude_code"
-    assert Path(listed[0]["cwd"]).as_posix() == "/tmp"
+    assert listed[0]["cwd"] == str(tmp_path)
 
     gone = client.delete("/api/subagents/connections/MyClaude")
     assert gone.status_code == 200
@@ -314,6 +314,46 @@ def test_backend_sync_endpoint(client, monkeypatch):
 
     # Unknown backend is rejected.
     assert client.post("/api/subagents/backends/bogus/sync").status_code == 400
+
+
+def test_non_admin_options_skip_account_catalogs(client, monkeypatch, tmp_path):
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+    from deeptutor.multi_user.paths import user_context
+    from deeptutor.services.subagent import models as models_mod
+    from deeptutor.services.subagent.models import BackendOptions
+
+    seen_flags: list[bool] = []
+
+    async def fake_options(*, include_account_catalogs: bool = True):
+        seen_flags.append(include_account_catalogs)
+        return [
+            BackendOptions(
+                kind="antigravity",
+                display_name="Antigravity CLI",
+                available=True,
+                version="1.5.15",
+                models=[],
+                efforts=["low", "medium", "high", "xhigh", "max"],
+                allow_custom_model=True,
+                catalog_source="none",
+            )
+        ]
+
+    monkeypatch.setattr(models_mod, "list_backend_options", fake_options)
+    reader = CurrentUser(
+        id="u_reader",
+        username="reader",
+        role="user",
+        scope=UserScope(kind="user", user_id="u_reader", root=tmp_path / "reader"),
+    )
+    # 本 fork 的路由整体只对管理员开放（夹具已替换该依赖），这里直接调用处理函数，
+    # 守住处理函数自身的二道防线：非管理员即使到达也不读取账号级目录。
+    import asyncio
+
+    with user_context(reader):
+        payload = asyncio.run(subagents_module.backend_options())
+    assert payload["backends"][0]["kind"] == "antigravity"
+    assert seen_flags == [False]
 
 
 def test_settings_put_merges_per_field_and_backend(client):

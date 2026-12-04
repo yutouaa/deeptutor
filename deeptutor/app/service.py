@@ -10,7 +10,8 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from deeptutor.runtime.coordination import RuntimeCoordinator
+from deeptutor.core.turn_status import ACTIVE_TURN_STATUSES, TERMINAL_TURN_STATUSES
+from deeptutor.runtime.coordination import RuntimeCoordinator, TurnRecoveryService
 from deeptutor.services.session.protocol import ActiveTurnConflict, SessionStoreProtocol
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
 from deeptutor.services.workspace.activity import workspace_writer
@@ -35,6 +36,17 @@ def _maintenance_user_token():
     if load_auth_settings()["enabled"]:
         raise PlanAccessError("billing_identity_missing", "The authenticated payer is missing")
     return set_current_user(local_admin_user())
+
+
+async def _run_to_completion(coro: Any) -> None:
+    """跑完账本清理，期间再次被取消也不中断（浏览器断开时请求可能被连续取消）。"""
+    task = asyncio.ensure_future(coro)
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+    task.result()
 
 
 class TurnApplicationService:
@@ -78,10 +90,7 @@ class TurnApplicationService:
             self._submission_digest(wire),
             request.session_id,
         )
-        if (
-            receipt["status"] == "admitted"
-            and receipt["turn"]["status"] in self._ACTIVE_TURN_STATUSES
-        ):
+        if receipt["status"] == "admitted" and receipt["turn"]["status"] in ACTIVE_TURN_STATUSES:
             if not await self.cancel_turn_and_wait(receipt["turn"]["id"]):
                 raise RuntimeError("The original turn has not stopped yet. Please retry the edit.")
             # Re-read only after the owner finishes: user persistence and
@@ -184,8 +193,12 @@ class TurnApplicationService:
                         ledger.bind_execution, identity, result[0]["id"], result[1]["id"]
                     )
                     return result
-                except Exception:
-                    await self._release_failed_admission(ledger, identity, look_for_turn=True)
+                except (Exception, asyncio.CancelledError):
+                    # 准入被取消（CancelledError 不是 Exception）也要释放占位，
+                    # 否则同一提交重发会一直卡在 operation_result_pending。
+                    await _run_to_completion(
+                        self._release_failed_admission(ledger, identity, look_for_turn=True)
+                    )
                     raise
         finally:
             if token is not None:
@@ -207,6 +220,12 @@ class TurnApplicationService:
                     else None
                 )
                 if prior is not None:
+                    # 准入阶段就被取消、没有任何 attempt 的回合不绑定：忘掉占位，
+                    # 让同一提交可以重新执行（begin_turn 只放行从未执行过的取消回合）。
+                    if prior.get("status") == "cancelled" and await asyncio.to_thread(
+                        ledger.discard_unstarted_execution, identity
+                    ):
+                        return
                     await asyncio.to_thread(
                         ledger.bind_execution, identity, prior["session_id"], prior["id"]
                     )
@@ -250,7 +269,9 @@ class TurnApplicationService:
                 request.client_submission_id, digest, request.session_id
             )
             prior = await submission_turn(request.client_submission_id)
-            if prior is not None:
+            # 取消的回合交给 begin_turn 判断：只有准入阶段被取消、从未执行的才重新执行，
+            # 其余（含失败）一律回放原结果，传输重发不自动再生成。
+            if prior is not None and prior["status"] != "cancelled":
                 session = await store.get_session(payload["session_id"])
                 if session is None:
                     raise RuntimeError("Conversation not found in this workspace.")
@@ -394,8 +415,10 @@ class TurnApplicationService:
                         ledger.bind_execution, identity, result[0]["id"], result[1]["id"]
                     )
                     return result
-                except Exception:
-                    await self._release_failed_admission(ledger, identity, look_for_turn=False)
+                except (Exception, asyncio.CancelledError):
+                    await _run_to_completion(
+                        self._release_failed_admission(ledger, identity, look_for_turn=False)
+                    )
                     raise
         finally:
             if token is not None:
@@ -426,7 +449,6 @@ class TurnApplicationService:
     # The cap below exists only for a leaked lease; it is not the normal path.
     _POST_DONE_MAX_SECONDS = 30.0
     _CANCEL_WAIT_INTERVAL_SECONDS = 0.05
-    _ACTIVE_TURN_STATUSES = frozenset({"queued", "running", "waiting_input"})
 
     @staticmethod
     def _done_has_tail(event: dict[str, Any]) -> bool:
@@ -501,7 +523,7 @@ class TurnApplicationService:
             if turn is None:
                 return
             status = str(turn.get("status") or "")
-            if status in {"completed", "failed", "cancelled"}:
+            if status in TERMINAL_TURN_STATUSES:
                 # Completion can commit before the owner publishes DONE. Do
                 # not synthesize an id-less envelope in that window (#1971).
                 if await self.coordinator.get_lease(turn_id) is not None:
@@ -510,18 +532,19 @@ class TurnApplicationService:
                 # Ownership/cleanup can change between the reads above.
                 if await store.get_events(turn_id, last_seq):
                     continue
-                # Recovery can commit FAILED before its terminal journal is
-                # written. A client may also have seen volatile events beyond
-                # the durable cursor. In either case preserve the failure
-                # envelope: DONE alone hides errors on partial responses.
+                journal = await store.get_events(turn_id)
+                if journal and int(journal[-1]["seq"]) > last_seq:
+                    continue
+                if any(event["type"] == "done" for event in journal):
+                    return
+                terminal_seq = max((int(event["seq"]) for event in journal), default=0) + 1
                 metadata = {
                     "status": status,
                     "synthesized": True,
                     "error_code": str(turn.get("failure_code") or ""),
                     "retryable": bool(turn.get("retryable")),
                 }
-                if status == "failed":
-                    last_seq += 1
+                if status == "failed" and terminal_seq > last_seq:
                     yield {
                         "type": "error",
                         "source": "turn_application",
@@ -530,9 +553,12 @@ class TurnApplicationService:
                         "metadata": {**metadata, "turn_terminal": True},
                         "session_id": turn.get("session_id", ""),
                         "turn_id": turn_id,
-                        "seq": last_seq,
-                        "timestamp": time.time(),
+                        "seq": terminal_seq,
+                        "timestamp": turn.get("finished_at") or time.time(),
                     }
+                terminal_seq += int(status == "failed")
+                if terminal_seq <= last_seq:
+                    return
                 yield {
                     "type": "done",
                     "source": "turn_application",
@@ -541,8 +567,8 @@ class TurnApplicationService:
                     "metadata": metadata,
                     "session_id": turn.get("session_id", ""),
                     "turn_id": turn_id,
-                    "seq": last_seq + 1,
-                    "timestamp": time.time(),
+                    "seq": terminal_seq,
+                    "timestamp": turn.get("finished_at") or time.time(),
                 }
                 return
             if not emitted:
@@ -587,18 +613,9 @@ class TurnApplicationService:
     async def cancel_turn(self, turn_id: str, *, command_id: str | None = None) -> bool:
         store, _runtime = self._resolve()
         turn = await store.get_turn(turn_id)
-        if turn is None or turn.get("status") not in {
-            "queued",
-            "running",
-            "waiting_input",
-        }:
+        if turn is None or turn.get("status") not in ACTIVE_TURN_STATUSES:
             return False
         if await self.coordinator.get_lease(turn_id) is None:
-            # Nobody owns it, so a queued cancel would never be read. Stopping
-            # a turn nothing is executing is what the learner asked for, and
-            # the row is what blocks the session — reap it here for the same
-            # reason ``submit_user_reply`` does, and report the stop as done
-            # rather than as a refusal the UI cannot act on.
             return await self._reap_unowned_live_turn(turn_id)
         await self.coordinator.submit_command(turn_id, "cancel", {}, command_id=command_id)
         # A duplicate command ID means the mutation was already accepted. The
@@ -619,7 +636,7 @@ class TurnApplicationService:
         store, _runtime = self._resolve()
         if not accepted:
             turn = await store.get_turn(turn_id)
-            if turn is None or turn.get("status") in self._ACTIVE_TURN_STATUSES:
+            if turn is None or turn.get("status") in ACTIVE_TURN_STATUSES:
                 return False
             # A terminal row can precede the owner's finally/lease release.
             # Duplicate Stop commands wait through that same boundary.
@@ -629,7 +646,7 @@ class TurnApplicationService:
             turn = await store.get_turn(turn_id)
             status = str((turn or {}).get("status") or "")
             lease = await self.coordinator.get_lease(turn_id)
-            if turn is not None and status not in self._ACTIVE_TURN_STATUSES and lease is None:
+            if turn is not None and status not in ACTIVE_TURN_STATUSES and lease is None:
                 released = True
                 break
             if turn is None and lease is None:
@@ -658,13 +675,6 @@ class TurnApplicationService:
         if await store.get_turn(turn_id) is None:
             return False
         if await self.coordinator.get_lease(turn_id) is None:
-            # Nobody owns the turn: a queued command would never be read. If
-            # the durable row still says ``waiting_input`` it is a zombie —
-            # the worker that owned the waiter is gone, and without this the
-            # session is blocked forever while the card sits on screen
-            # (#1297). Reap it synchronously (the background recovery pass
-            # would only sweep it on its next tick) so the client's ack
-            # rejection comes with a terminal state to recover from.
             await self._reap_unowned_live_turn(turn_id)
             return False
         await self.coordinator.submit_command(
@@ -685,13 +695,6 @@ class TurnApplicationService:
         out from the UI (#1297, #1359). Users reported exactly that — one
         window, no refresh, and a conversation that never accepts another word.
 
-        Liveness is the lease, never the row's age: a turn parked on an
-        ``ask_user`` card emits no events, so ``updated_at`` stops advancing
-        while it legitimately waits for a person to type. A sweep on age would
-        cancel that reader mid-answer. A live worker renews its lease every few
-        seconds whether or not it is producing output, so "no lease" is the one
-        signal that separates a zombie from a slow human.
-
         This synchronous path avoids waiting for the background recovery
         pass when a new request is already blocked. Admission acquires its
         lease before inserting a turn, so a live new row is protected even
@@ -709,20 +712,23 @@ class TurnApplicationService:
             turn_id = str(row.get("id") or row.get("turn_id") or "")
             if not turn_id:
                 continue
-            if await self.coordinator.get_lease(turn_id) is not None:
-                # Something is genuinely executing it. The conflict is real and
-                # the caller should see it.
-                continue
             if await self._reap_unowned_live_turn(turn_id):
                 reclaimed = True
         return reclaimed
 
     async def _reap_unowned_live_turn(self, turn_id: str) -> bool:
-        """Use the leader's fenced recovery, including persisted partials and accounting retry."""
-        from deeptutor.runtime.coordination.recovery import TurnRecoveryService
-
         store, _runtime = self._resolve()
-        return bool(await TurnRecoveryService(self.coordinator, store)._recover_turn(turn_id))
+        try:
+            outcome = await TurnRecoveryService(self.coordinator, store).recover_turn(
+                turn_id,
+                error="The worker executing this turn was lost; resend your answer as a new message",
+            )
+            return outcome is True
+        except PermissionError:
+            # 套餐账本不可用等计费错误原样上抛，不能当成“没有可回收的回合”。
+            raise
+        except Exception:
+            return False
 
     async def submit_user_input(
         self,

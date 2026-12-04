@@ -38,6 +38,7 @@ def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
             "/tests/services/llm/",
             "/tests/core/",
             "/tests/agents/chat/",
+            "/tests/agents/math_animator/",
             "/tests/services/memory/",
             "/tests/api/routers/test_co_writer_contract.py",
             "/tests/api/test_co_writer.py",

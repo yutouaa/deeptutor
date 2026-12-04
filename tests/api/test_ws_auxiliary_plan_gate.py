@@ -163,7 +163,8 @@ async def test_quiz_admin_success_keeps_existing_stream_path(monkeypatch):
 
     await quiz_judge.websocket_quiz_judge(socket)
 
-    assert [frame["type"] for frame in socket.sent] == ["started", "text", "done"]
+    # 官方 v1.7.5 起在 done 之前补发一条结构化判定帧
+    assert [frame["type"] for frame in socket.sent] == ["started", "text", "verdict", "done"]
     assert socket.closed is True
     reset.assert_called_once_with(token)
 

@@ -81,10 +81,9 @@ it("loads conversation history while navigation remains usable, then preserves s
   expect(scroller).not.toContainElement(
     screen.getByRole("tab", { name: "navigation.home" }),
   );
-  // Settings lives in the header's workspace menu, outside the history scroller.
-  fireEvent.click(screen.getByRole("button", { name: /General workspace/ }));
+  // 官方 v1.7.5 把设置从工作区菜单移到侧栏底部的独立链接（官方测试未同步），它仍在历史滚动区之外
   expect(scroller).not.toContainElement(
-    screen.getByRole("menuitem", { name: "Settings" }),
+    screen.getByRole("link", { name: "Settings" }),
   );
 
   fireEvent.click(await screen.findByText("Retained session"));

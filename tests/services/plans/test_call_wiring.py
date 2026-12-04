@@ -931,6 +931,13 @@ async def test_anthropic_stream_reserves_before_manager_enter_and_settles_final(
         async def __aexit__(self, *args):
             events.append("closed")
 
+        def __aiter__(self):
+            # 官方 v1.7.5 起必须读到 message_stop 才取最终消息
+            async def stream_events():
+                yield NS(type="message_stop")
+
+            return stream_events()
+
         async def get_final_message(self):
             return raw_response(config, "anthropic")
 
@@ -1129,10 +1136,11 @@ async def test_raw_token_cap_overrun_disables_meter_even_when_cost_is_below_hold
     [
         (False, "10", 2048, None),
         (False, "0.387", 2048, "admission_insufficient"),
-        (False, "10", 16385, "unmetered_path"),
+        # 官方 v1.7.5 起先按模型输出上限把 16385 截到 16384，再按截后的上界预占
+        (False, "10", 16385, None),
         (True, "10", 2048, None),
         (True, "0.7", 2048, "admission_insufficient"),
-        (True, "10", 16385, "unmetered_path"),
+        (True, "10", 16385, None),
     ],
 )
 async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send(
@@ -1147,6 +1155,7 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
     from deeptutor.runtime.agentic import client as client_module
     from deeptutor.runtime.stream_bus import StreamBus
     from deeptutor.services.llm.config import reset_scoped_llm_config, set_scoped_llm_config
+    from deeptutor.services.llm.output_limits import cap_output_tokens
 
     store, configs, identity = wired
     config = configs["openai"]
@@ -1235,7 +1244,7 @@ async def test_reasoning_recovery_rechecks_real_ledger_before_each_physical_send
         reset_scoped_llm_config(token)
 
     assert [body.get("max_completion_tokens", body.get("max_tokens")) for body in sent] == (
-        [1024] if error_code else [1024, next_budget]
+        [1024] if error_code else [1024, cap_output_tokens(next_budget, model=config.model)]
     )
     after = store.settlement(identity.operation_id, identity.account_id)
     assert after["attempts"][0] == before["attempts"][0]

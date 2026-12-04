@@ -102,7 +102,7 @@ def test_ordinary_shared_profiles_stay_available_in_active_plan(tmp_path, plan_c
         assert [item["model_id"] for item in granted] == ["m-sol"]
         option = model_access.allowed_llm_options()["options"][0]
         assert option["provider"] == ""
-        assert option["reasoning_effort"] is None
+        assert option.get("reasoning_effort") is None  # 官方 v1.7.5 起未设置的键直接省略
         assert option["source"] == "plan"
         assert option["is_active_default"] is True
         assert model_access.allowed_llm_options()["active"] == {

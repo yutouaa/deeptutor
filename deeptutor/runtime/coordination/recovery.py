@@ -45,7 +45,7 @@ class TurnRecoveryService:
         recovered = 0
         for turn_id in turn_ids:
             try:
-                outcome = await self._recover_turn(turn_id)
+                outcome = await self.recover_turn(turn_id)
                 # An expired id can belong to a different user repository.
                 # Do not globally acknowledge it until the leader finds the
                 # repository that owns the turn.
@@ -59,20 +59,30 @@ class TurnRecoveryService:
         self.backlog = max(0, self.backlog - recovered)
         return recovered
 
-    async def _recover_turn(self, turn_id: str) -> bool | None:
+    async def recover_turn(
+        self,
+        turn_id: str,
+        *,
+        error: str = "The worker executing this turn was lost; regenerate to retry",
+    ) -> bool | None:
+        """Return True for recovery, False for a terminal row, None for a live or missing turn."""
         turn = await self.repository.get_turn(turn_id)
         if turn is None:
             return None
-        if await self.coordinator.get_lease(turn_id) is not None:
-            return None
         from deeptutor.services.plans.store import get_plan_store
 
-        live = turn.get("status") in {
+        if turn.get("status") == "failed" and turn.get("failure_code") == "worker_lost":
+            # 终态已落下，但上一次恢复可能在点数对账前中断：对账可重入，在无租约时补做一次。
+            if await self.coordinator.get_lease(turn_id) is not None:
+                return None
+            await asyncio.to_thread(get_plan_store().reconcile_lost_turn, turn_id)
+            await self.repository.get_events(turn_id)
+            return False
+        if turn.get("status") not in {
             TurnStatus.QUEUED.value,
             TurnStatus.RUNNING.value,
             TurnStatus.WAITING_INPUT.value,
-        }
-        if not live and turn.get("failure_code") != TurnFailureCode.WORKER_LOST.value:
+        }:
             return False
         # Recheck at recovery time, not just when collecting expired IDs.
         # None also prevents acknowledging a candidate whose lease is live.
@@ -85,56 +95,30 @@ class TurnRecoveryService:
         ):
             return None
         token = int(turn.get("fencing_token") or 0)
+        # Preserve any events still available from an expired worker before
+        # allocating terminal sequence numbers from the durable journal.
         pending = await self.coordinator.read_events(turn_id)
+        if pending:
+            await self.repository.append_events(turn_id, pending, fencing_token=token)
         transitioned = await self.repository.transition_turn(
             turn_id,
             TurnStatus.FAILED.value,
             expected_status=str(turn["status"]),
             fencing_token=token,
-            error="The worker executing this turn was lost; regenerate to retry",
+            error=error,
             failure_code=TurnFailureCode.WORKER_LOST.value,
             retryable=True,
-        ) if live else True
-        if not transitioned:
-            return None
-        from deeptutor.services.plans.store import get_plan_store
-        await asyncio.to_thread(get_plan_store().reconcile_lost_turn, turn_id)
-        if pending:
-            await self.repository.append_events(turn_id, pending, fencing_token=token)
-        events = await self.repository.append_events(
-            turn_id,
-            [
-                {
-                    "type": "error",
-                    "source": "turn_recovery",
-                    "stage": "recovery",
-                    "content": "The worker executing this turn was lost; regenerate to retry",
-                    "metadata": {
-                        "turn_terminal": True,
-                        "status": TurnStatus.FAILED.value,
-                        "error_code": TurnFailureCode.WORKER_LOST.value,
-                        "retryable": True,
-                    },
-                    "session_id": turn.get("session_id", ""),
-                },
-                {
-                    "type": "done",
-                    "source": "turn_recovery",
-                    "stage": "recovery",
-                    "content": "",
-                    "metadata": {
-                        "status": TurnStatus.FAILED.value,
-                        "error_code": TurnFailureCode.WORKER_LOST.value,
-                        "retryable": True,
-                    },
-                    "session_id": turn.get("session_id", ""),
-                },
-            ],
-            fencing_token=token,
         )
-        for event in events:
-            await self.coordinator.publish_event(turn_id, event)
-
+        if not transitioned:
+            return False
+        for event in (await self.repository.get_events(turn_id))[-2:]:
+            try:
+                await self.coordinator.publish_event(turn_id, event)
+            except Exception:
+                logger.exception("Failed to notify subscribers of recovery for turn %s", turn_id)
+        # 只在租约缺失且终态围栏成功之后对账：把丢失回合里预占未结的尝试转为待核对。
+        # 账本失败时异常上抛、不确认过期标记，下一轮按 worker_lost 终态行重试对账。
+        await asyncio.to_thread(get_plan_store().reconcile_lost_turn, turn_id)
         return True
 
 

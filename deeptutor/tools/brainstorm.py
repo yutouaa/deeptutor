@@ -75,13 +75,18 @@ async def brainstorm(
     model: str | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
-    language: str = "en",
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
-    """Generate breadth-first ideas for a topic via one LLM call."""
+    """Generate ideas in ``language``, or the current account's reply language."""
     from deeptutor.services.config import get_agent_params
-    from deeptutor.services.llm import get_token_limit_kwargs
+    from deeptutor.services.llm import StreamOutcome, get_token_limit_kwargs
     from deeptutor.services.llm import stream as llm_stream
     from deeptutor.services.llm.config import get_llm_config
+    from deeptutor.services.prompt.language import append_language_directive
+    from deeptutor.services.settings.interface_settings import get_response_language
+
+    language = language or get_response_language(default="en")
 
     try:
         llm_cfg = get_llm_config()
@@ -113,24 +118,28 @@ async def brainstorm(
 
     logger.debug("brainstorm tool: model=%s, topic=%s...", model, topic[:80])
 
+    outcome = StreamOutcome()
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
-        system_prompt=localized_prompt(
+        system_prompt=append_language_directive(
+            localized_prompt(language, en=_SYSTEM_PROMPT_EN, zh=_SYSTEM_PROMPT_ZH),
             language,
-            en=_SYSTEM_PROMPT_EN,
-            zh=_SYSTEM_PROMPT_ZH,
         ),
         model=model,
         api_key=api_key,
         base_url=base_url,
+        outcome=outcome,
         **kwargs,
     ):
         _chunks.append(_c)
     answer = "".join(_chunks)
 
-    return {
+    result: dict[str, Any] = {
         "topic": topic,
         "answer": answer.strip(),
         "model": model,
     }
+    if outcome.truncated:
+        result["truncated"] = True
+    return result

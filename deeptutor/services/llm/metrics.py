@@ -377,6 +377,8 @@ def plan_request_bound(
             "text",
             "metadata",
             "truncation",
+            # 官方 v1.7.5 起按会话发送：只影响缓存路由，命中量仍按 usage 里的 cached_tokens 结算
+            "prompt_cache_key",
         }
         if kind == "responses"
         else {

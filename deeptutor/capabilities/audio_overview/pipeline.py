@@ -384,16 +384,17 @@ class AudioOverviewPipeline:
             )
             or "- No source metadata was returned; rely only on the retrieved answer."
         )
-        language_label = localized_prompt(
-            self.language,
-            en="English",
-            zh="简体中文",
-        )
+        from deeptutor.services.prompt.language import append_language_directive, language_label
+
         labels = localized_prompt(
             self.language,
             en="Language: {language}\nTopic: {topic}\nTarget duration: about {minutes} minutes\nValid citation IDs:\n",
             zh="语言：{language}\n主题：{topic}\n目标时长：约 {minutes} 分钟\n有效引用 ID：\n",
-        ).format(language=language_label, topic=topic, minutes=request_config.target_minutes)
+        ).format(
+            language=language_label(self.language),
+            topic=topic,
+            minutes=request_config.target_minutes,
+        )
         context_label = localized_prompt(
             self.language,
             en="Retrieved context:",
@@ -410,7 +411,7 @@ class AudioOverviewPipeline:
             f"{citation_block}\n\n"
             f"{context_label}\n{context.answer or empty_context}"
         )
-        raw = await complete(prompt, self.system_prompt)
+        raw = await complete(prompt, append_language_directive(self.system_prompt, self.language))
         return parse_script(raw, context.citation_ids)
 
     async def publish(
@@ -440,9 +441,14 @@ class AudioOverviewPipeline:
             choices = voice_model_options(tts.provider_name, "tts", tts.model).get("voices", [])
             host_voice = host_voice or tts.voice
             expert_voice = expert_voice or next(
-                (str(item["id"]) for item in choices if item.get("id") != host_voice), None
+                (str(item["id"]) for item in choices if str(item["id"]) != host_voice),
+                None,
             )
-            if not host_voice or not expert_voice:
+            # Providers without live voice discovery report no choices, so the
+            # catalog's own voices are the only way to pick a second speaker.
+            expert_voice = expert_voice or (tts.expert_voice or None)
+            host_voice = host_voice or (tts.expert_voice or None)
+            if not host_voice or not expert_voice or host_voice == expert_voice:
                 raise AudioOverviewError(
                     "Configure distinct host and expert voices for the active TTS model."
                 )
