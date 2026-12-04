@@ -2,66 +2,97 @@
 
 ## 1. 账号类型与服务端授权（M0，后端）
 
-- [ ] 1.1 `AccountPreset` 新增 `student`；`identity.py` 里 3 处白名单（读取归一、`save_user`、`set_preset`）、
+- [x] 1.1 `AccountPreset` 新增 `student`；`identity.py` 里 3 处白名单（读取归一、`save_user`、`set_preset`）、
   `auth.py` 的 `AdminCreateUserRequest`、`AuthStatusResponse`、CSV 导入、`services/auth.py` 同步放行
-- [ ] 1.2 `grants.student_grant()`：`enabled_tools=[]`、`mcp_tools=[]`、`cli_apps=[]`、`exec_enabled=False`、
+- [x] 1.2 `grants.student_grant()`：`enabled_tools=[]`、`mcp_tools=[]`、`cli_apps=[]`、`exec_enabled=False`、
   不带 `learning_policy`；管理员创建 `student` 账号时随账号落盘，失败回滚（同 `learner` 现有做法）；
-  新账号默认写入中文界面语言和回答语言
-- [ ] 1.3 新模块 `multi_user/student_access.py`：`is_student()`（读当前用户的 preset）、
+  新账号默认写入中文界面语言和回答语言（写入失败只记日志，不撤销账号）
+- [x] 1.3 新模块 `multi_user/student_access.py`：`is_student_user_id()` / `current_user_is_student()`（读 preset）、
   `STUDENT_CAPABILITIES`（`chat` / `deep_solve` / `deep_question`）、`apply_student_policy(payload)`
   （挡掉其他能力；强制清空 `tools`、知识库、联网、伙伴、工作区模式；附件只留图片）、
   `student_builtin_tools()`（常驻工具白名单，只留 `ask_user`）
-- [ ] 1.4 `request_preparer` 在 `apply_learning_policy` 之后调用 `apply_student_policy`；
+- [x] 1.4 `request_preparer` 在 `apply_learning_policy` 之后调用 `apply_student_policy`；
   `executor` 构造 `UnifiedContext` 时用 `student_builtin_tools()` 填 `allowed_builtin_tools`
   （堵住 `web_fetch` / `github` / `cron` / `write_memory` / `learning_*` 这类常驻工具）
-- [ ] 1.5 学生访问非聊天服务端面（知识库、笔记本、学习中心、阅读、协同写作、设置里的工具与模型配置等）仍由
-  现有授权返回 403；补测试证明这些面对学生确实 403，缺哪个补哪个
-- [ ] 1.6 契约重新生成：`python scripts/export_frontend_contracts.py` 与 `npm run contracts:generate`
-- [ ] 1.7 测试：`tests/multi_user/test_account_presets.py`、`test_grants_and_settings.py` 增加学生类型、授权落盘与回滚、
-  默认中文；新增 `tests/multi_user/test_student_access.py`（能力白名单、payload 被强制收紧、常驻工具被拿掉、
-  管理员和普通账号不受影响）
+- [x] 1.5 学生访问非聊天服务端面（知识库、笔记本、学习中心、阅读、协同写作、设置里的工具与模型配置等）由
+  `require_learning_surface` 的学生分支返回 403：只有 `chat` 面开放，再用 `STUDENT_DENIED_ROUTES` 挖掉
+  聊天面里每轮会调用模型的接口（下一句猜测、ask-hint、起始提示），用 `STUDENT_EXTRA_ROUTES` 补开聊天页必需的
+  三个只读接口（能力列表、附件设置、账号自己发过的照片预览）；WebSocket 只放行聊天
+- [x] 1.6 契约：`AccountPreset` 的 `student` 枚举同步进 `web/contracts/schema/openapi.json` 与 `generated/api.ts`
+  （和后端导出结果逐项一致；本地沙箱的 FastAPI 版本会多导出 `format: binary`，与本变更无关）
+- [x] 1.7 测试：全部在 `tests/multi_user/test_student_access.py`——账号类型与授权落盘、回滚、默认中文、
+  `auth/status` 带 preset、CSV 导入、payload 被强制收紧、能力白名单、附件只留图片、常驻工具被拿掉、
+  管理员和普通账号不受影响、聊天页路由放行与其余路由 403、WebSocket 限制
+- [x] 1.8 学生每一轮的工具面只剩 `ask_user`（解题再加解题自带的三个）：`STUDENT_SUPPRESSED_TOOLS` 把始终挂载的工作区、笔记工具
+  和 `workspace_export` 拿掉（出题模式自己拼工具表，也走同一份白名单）；不加载技能清单，不拼工作区提示，
+  设置助手不对学生开放（`SetupCapability._offered`）。执行器把 `student_account` 写进回合上下文，各流水线据此判断。
+  测试：`tests/agents/chat/test_student_tool_surface.py`、`tests/agents/question/test_pipeline.py`
+- [x] 1.9 回合以错误结束时，错误事件带上 `plan_error_code`（准入不足、无套餐、套餐过期、照片过多等），
+  前端据此给学生一句看得懂的话，而不是服务端的英文内部说明（`tests/runtime/test_orchestrator.py`）
 
 ## 2. 拍照传题：中转站计量器放行图片（M1，后端）
 
-- [ ] 2.1 `plan_request_bound`：`relay_chat_v1` 且协议为 OpenAI 兼容聊天时，允许内联 `data:image/(png|jpeg|webp|gif);base64,`
-  的 `image_url` 片段；仍拒绝外链 URL、其他计量器、Anthropic 形态、非图片 data URL
-- [ ] 2.2 图片的单次请求上限：张数（默认 4）、解码后总字节数（默认 8 MB），超出直接拒绝并给出可读的错误（不是 `unmetered_path` 这类内部码）
-- [ ] 2.3 预占上界不变（仍按声明的 `context_window` × 输入费率 + `max_tokens` × 输出费率）；结算仍用服务器回执的用量，图片 Token 已含在内
-- [ ] 2.4 `tests/services/llm/test_metrics.py`：接受 data URL、拒绝外链、拒绝非中转站计量器、张数 / 字节数边界、预占上界不变
-- [ ] 2.5 文档：套餐里给学生用的模型必须声明 `vision`，并写明首批内测建议套餐只配一个视觉模型（`docs` 或 `openspec` 里记一行）
+- [x] 2.1 `plan_request_bound`：`relay_chat_v1` 且协议为 OpenAI 兼容聊天时，允许内联 `data:image/(png|jpeg|webp|gif);base64,`
+  的 `image_url` 片段（只限用户消息）；仍拒绝外链 URL、其他计量器、Anthropic 形态、非图片 data URL、其他位置的图片
+- [x] 2.2 单次请求上限：8 张、合计 20 MiB。同一会话里之前发过的图每一轮都会再带一次，所以上限比浏览器一次能加的
+  4 张宽松；超出时给学生能看懂的话：新建一个对话再发图片（不是 `unmetered_path` 这类内部码）
+- [x] 2.3 预占上界不变（仍按声明的 `context_window` × 输入费率 + `max_tokens` × 输出费率）；结算仍用服务器回执的用量，图片 Token 已含在内
+- [x] 2.4 `tests/services/llm/test_metrics.py`：接受 data URL、拒绝外链、拒绝非中转站计量器、张数 / 字节数边界、预占上界不变
+- [x] 2.5 文档：套餐里给学生用的模型必须在模型设置里打开「视觉理解」，首批内测套餐只配一个视觉模型
+  （写在 `openspec/launch-plan.md` 的“学生账号上线配置”）
 
 ## 3. 去噪与登录（M0，前端）
 
-- [ ] 3.1 `AppShell` 不再渲染 `ModelGoPromoCard`，并删掉对赞助状态接口的依赖（组件文件保留给上游合并）
-- [ ] 3.2 登录页：去掉“创建账号”入口，加“忘记密码请联系管理员”；非首个用户进 `/register` 回登录页
-- [ ] 3.3 语言：未登录时按浏览器语言；登录成功后重新读一次用户语言设置（新增 `useLanguageBootstrap` 的重读或事件）
-- [ ] 3.4 无套餐 / 额度用尽的提示文案改成学生话术（`CapabilityGate`、`PlanAdmissionStatus`），en 与 zh 同步
+- [x] 3.1 `AppShell` 不再渲染 `ModelGoPromoCard`，并删掉对赞助状态接口的依赖（组件文件保留给上游合并）
+- [x] 3.2 登录页：去掉“创建账号”入口，换成“账号由管理员创建，忘记密码请联系管理员”；`/register` 只给第一个管理员，
+  其余人看到同样的说明
+- [x] 3.3 语言：学生登录成功后立刻切到账号自己的语言（`adoptStudentLanguage`，读 `/api/settings/ui`，失败回落中文），
+  不用等刷新。**没做**浏览器语言探测：登录页的语言取部署的默认，管理员在后台把界面语言选成中文，新设备的登录页就是中文
+- [x] 3.4 无套餐 / 额度用尽的提示改成学生话术：落在输入框上方的 `QuotaNotice` 和 `quota-copy`（en、zh）；
+  `CapabilityGate` 对学生不可达（路由守卫先拦下），没有改
 
 ## 4. 学生外壳（M1，前端）
 
-- [ ] 4.1 `features/student-shell/`：`useShellProfile()`（`student` / `default`）、`useShellFeatures()`（一组开关，默认全开）、
-  `student-routes.ts`（路由白名单）、`StudentRouteGuard`
-- [ ] 4.2 `StudentSidebarShell`：问答 / 解题 / 出题 / 历史 / 额度卡 / 账号；`features/ui-layout/slots.tsx` 接 `studentSlots`
+- [x] 4.1 `features/student-shell/`：`useShellProfile()`（`student` / `default`，登录时记在 localStorage，刷新后直接用学生外壳）、
+  `useShellFeatures()`（一组开关，默认全开）、`routes.ts`（路由白名单）、`StudentRouteGuard`
+- [x] 4.2 `StudentSidebarShell`：问答 / 解题 / 出题 / 历史 / 额度卡 / 账号；`features/ui-layout/slots.tsx` 接 `studentSlots`
   （不改 `UiLayout` 枚举，不动 `classic` / `modern`）
-- [ ] 4.3 `QuotaCard`：剩余百分比、到期日、六种状态；读 `usePlanAdmission`，不显示点数和 Token
-- [ ] 4.4 首次登录页：强制改密码 + 通用 AI 内容提示 + 同意后进入；账号页 `web/app/(workspace)/account/page.tsx`：改密码、退出、AI 提示
-- [ ] 4.5 输入框瘦身：`ChatComposer`、`ComposerTray`、`ModelSelector`、`StarterSuggestions` 里用 `useShellFeatures()` 隐藏
-  模型选择、工具托盘、深度研究、联网、文档附件；`UsageFooter` / `ChatMessageList` 对学生隐藏 Token 与缓存统计；
-  输入框下方一行 AI 内容提示
-- [ ] 4.6 图片：学生输入框仅在所选模型 `supports_vision` 时显示图片入口；手机端 `capture="environment"` 直接调起相机；
-  上传前在浏览器缩放压缩（长边约 1600 px，JPEG）；不支持视觉的模型给出清楚的提示而不是静默丢图
-- [ ] 4.7 `PageCustomization` 对学生锁定（不出现换主题、换布局的入口）
-- [ ] 4.8 i18n：所有新文案走 `t()`，en + zh 同步，跑 `npm run i18n:parity`
+- [x] 4.3 `QuotaCard`：剩余百分比、到期日、六种状态；读 `usePlanAdmission`，不显示点数和 Token；
+  每条回答结束后广播 `PLAN_REFRESH_EVENT`，额度立即刷新
+- [x] 4.4 首次登录页：强制改密码 + 通用 AI 内容提示 + 同意后进入；账号页 `web/app/(workspace)/account/page.tsx`：改密码、退出、AI 提示
+- [x] 4.5 输入框瘦身：`ChatComposer`、`ComposerInput`、`StarterSuggestions`、`ChatSessionMenu`、`ChatMessageList` 里用
+  `useShellFeatures()` 隐藏模型选择、工具托盘、深度研究、联网、文档附件、Token 与缓存统计；
+  模型由套餐决定、页面自动选定（`pickStudentModel`）；输入框下方一行 AI 内容提示
+- [x] 4.6 图片：学生输入框仅在所选模型 `supports_vision` 时显示拍照 / 相册入口；手机端 `capture="environment"` 直接调起相机；
+  上传前在浏览器缩放压缩（长边 1600 px，JPEG 0.82，超时回退原图）；粘贴、拖拽同样走这条路；
+  不支持视觉的模型、超过 4 张、非图片文件都给出清楚的提示，不静默丢图
+- [x] 4.7 `PageCustomization` 对学生锁定（不出现换主题、换布局的入口，也不再读取自定义起始提示）
+- [x] 4.8 i18n：所有新文案走 `t()`，en + zh 同步；fr、uk、pt 写了真实翻译（`tests/i18n` 要求 fr、uk 覆盖全部英文条目、pt 不留未审阅的英文原文，
+  `DeepTutor` 登记进 pt 的「保持不变」白名单），其余语言用英文兜底；`npm run i18n:parity` 通过，
+  `i18n:audit` 只剩基线里就有的 `pt` 缺失
+- [x] 4.9 学生自己发的照片在气泡里放大显示，点一下在新标签页打开原图（`SentPhotos`）；聊天页加载不再触发 403
+  （自己的附件预览放行，子智能体连接查询对学生不发请求）
+- [x] 4.10 回合失败的提示：额度不够、没有套餐、套餐过期、临时失败、其他，各一句学生话术，统一指向管理员，
+  带一个可以报给管理员的错误码（`turn-error.ts`）
 
 ## 5. 管理员一键开学生账号（M1，前端）
 
-- [ ] 5.1 `web/app/(admin)/admin/users/page.tsx`：新建用户的类型选项加“学生（默认）”，建完直接选套餐激活
-- [ ] 5.2 生成可复制的邀请消息（用户名、初始密码、登录地址、一句使用提示）
+- [x] 5.1 `web/app/(admin)/admin/users/page.tsx`：新建用户的类型默认选“学生”；建完弹出下一步面板；
+  学生行不再显示“授权管理”（学生的权限由账号类型固定），换成一个“开通套餐”快捷入口，
+  跳到 `/admin/plans?account=<id>`，套餐页已选好这位学生（再选套餐、填收款来源、预览、确认）
+- [x] 5.2 生成可复制的邀请消息（登录地址、用户名、初始密码、第一次登录要改密码、拍照提问的一句提示），
+  固定用中文写（学生的语言），不跟着管理员当前的界面语言走；面板上其他文字仍是管理员的界面语言
 
 ## 6. 验证与收尾
 
-- [ ] 6.1 后端：改动相关测试全绿；按 CLAUDE.md 对比改动前后失败集合
-- [ ] 6.2 前端：`npm run check:fast` 的失败集合不比基线多；新增学生外壳的单测
-- [ ] 6.3 本地起服务，用学生账号和管理员账号各走一遍，截图留存（登录、首次登录、聊天、额度卡、账号页、被挡路由）
-- [ ] 6.4 `scripts/relay_smoke.py` 写清楚怎么用一次真实调用验收 Gate A（需要 yu 提供中转站密钥，不由本变更代跑）
-- [ ] 6.5 更新 `openspec/launch-plan.md` 的状态；提交、推送到 `claude/project-thread-u5gt0j`，开 PR 到 `develop`，不合并
+- [x] 6.1 后端：改动相关测试全绿；按 CLAUDE.md 对比改动前后失败集合：services、其余目录、agents 三组都与基线完全相同
+  （本沙箱里基线就有大量失败：缺依赖、一个会卡住的伙伴子代理用例等）
+- [ ] 6.2 前端：失败集合不比基线多（`architecture`、`typecheck`、`lint`、`i18n` 同基线）；新增学生外壳的单测
+- [x] 6.3 本地起服务（真实后端 + 模拟中转站），用学生账号和管理员账号各走一遍：登录、首次登录、聊天、拍照、解题、额度卡、
+  账号页、手机尺寸、被挡页面与接口；管理员加学生 → 邀请消息 → 开通套餐。走查结果写在 PR 描述里
+- [x] 6.4 `scripts/relay_smoke.py` 写清楚怎么用一次真实调用验收 Gate A（需要 yu 提供中转站密钥，不由本变更代跑）；
+  加 `RELAY_IMAGES=1` 可顺带验证带图请求能结算
+- [x] 6.5 更新 `openspec/launch-plan.md` 的状态；提交、推送到 `claude/project-thread-u5gt0j`，开 PR 到 `develop`，不合并
+- [ ] 6.6 Gate A：yu 用真实中转站密钥跑 `scripts/relay_smoke.py`（带 `RELAY_IMAGES=1`），确认真实调用的结算和扣点正确，预算 50 元以内。
+  本变更的所有验证用的是模拟中转站，这一步没有替代品
+- [ ] 6.7 yu 过目学生看到的 AI 内容提示文案（`AiNotice.tsx` 与 locale），按合规要求调整
