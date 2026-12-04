@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { fetchMyPlan, fetchSettlement, formatPoints } from "./api";
+import { PLAN_REFRESH_EVENT } from "./plan-events";
 import type { PlanSnapshot, Settlement } from "./types";
 
 export function PlanBalances({ snapshot }: { snapshot: PlanSnapshot }) {
@@ -79,8 +80,13 @@ export function usePlanAdmission() {
     if (admin || auth.loading || !auth.statusAvailable) return;
     const refresh = () => void load();
     window.addEventListener("focus", refresh);
+    window.addEventListener(PLAN_REFRESH_EVENT, refresh);
     const timer = window.setInterval(refresh, 15000);
-    return () => { window.removeEventListener("focus", refresh); window.clearInterval(timer); };
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(PLAN_REFRESH_EVENT, refresh);
+      window.clearInterval(timer);
+    };
   }, [admin, auth.loading, auth.statusAvailable, load]);
   const allowed = admin || (!auth.loading && auth.statusAvailable && !checking && !failed && snapshot?.status === "active" && /^\d+$/.test(snapshot.totals.admission_available_units) && BigInt(snapshot.totals.admission_available_units) > BigInt(0));
   return { allowed: !!allowed, snapshot, checking: !admin && (auth.loading || auth.statusAvailable && checking), failed: !auth.statusAvailable || failed, reload: auth.statusAvailable ? load : async () => { window.location.reload(); } };

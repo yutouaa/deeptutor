@@ -511,3 +511,25 @@ it("exposes the complete normalized and saved JSON for category, price and time-
   expect(saved.querySelector("pre")).toHaveClass("whitespace-pre-wrap");
 });
 
+
+it("opens with the student named in the link already chosen", async () => {
+  window.history.pushState({}, "", "/admin/plans?account=student");
+  try {
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    await waitFor(() => expect((screen.getByLabelText("Student") as HTMLSelectElement).value).toBe("student"));
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});
+
+it("ignores a linked student who is not on the list", async () => {
+  window.history.pushState({}, "", "/admin/plans?account=someone-else");
+  try {
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    expect((screen.getByLabelText("Student") as HTMLSelectElement).value).toBe("");
+  } finally {
+    window.history.pushState({}, "", "/");
+  }
+});

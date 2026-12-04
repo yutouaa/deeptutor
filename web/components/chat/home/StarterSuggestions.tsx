@@ -24,6 +24,7 @@ import { browserStorage } from "@/shared/storage";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { usePlanAdmission } from "@/features/plans/MyPlanSection";
 import { fetchPlanOperation } from "@/features/plans/api";
+import { useShellFeatures } from "@/features/student-shell/features";
 
 interface Suggestion {
   /** The line the learner reads — names the specific thing worth doing next. */
@@ -97,15 +98,19 @@ const GUIDES: readonly { id: StarterGroup; icon: StarterIcon }[] = [
  */
 export default function StarterSuggestions({
   onPick,
+  onPickGroup,
   disabled = false,
   workspaceId = activeWorkspaceId(),
 }: {
   /** Put this text in the composer for the learner to send. */
   onPick: (prompt: string) => void;
+  /** Also told which way to start a picked request came from. */
+  onPickGroup?: (group: StarterGroup) => void;
   disabled?: boolean;
   workspaceId?: string;
 }) {
   const { t } = useTranslation();
+  const shell = useShellFeatures();
   const { value: { chat } } = usePageCustomization();
   const auth = useAuthStatus();
   const admission = usePlanAdmission();
@@ -148,6 +153,9 @@ export default function StarterSuggestions({
   );
 
   useEffect(() => {
+    // Ideas for you are written by a model on every visit: not for a student,
+    // whose points go to the questions they ask.
+    if (!shell.personalSuggestions) return;
     const generation = ++generationRef.current;
     const controller = new AbortController();
     setView({ kind: "loading" });
@@ -197,7 +205,7 @@ export default function StarterSuggestions({
       refreshRef.current?.abort();
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [load]);
+  }, [load, shell.personalSuggestions]);
 
   const generate = useCallback(async () => {
     if (pendingId || browserStorage.readRaw("session", operationKey) || manualBusy || !admission.allowed || auth.loading || !auth.statusAvailable) return;
@@ -319,7 +327,10 @@ export default function StarterSuggestions({
       </>
     );
   }
-  const guides = GUIDES.filter(entry => starterPrompts(chat, entry.id, t).length > 0);
+  const guides = GUIDES.filter(
+    (entry) =>
+      shell.starterGroups.includes(entry.id) && starterPrompts(chat, entry.id, t).length > 0,
+  );
   const guide = guides.find((entry) => entry.id === open);
 
   return (
@@ -373,6 +384,7 @@ export default function StarterSuggestions({
                       disabled={disabled}
                       onClick={() => {
                         onPick(prompt);
+                        onPickGroup?.(guide.id);
                         setOpen(null);
                       }}
                       className="dt-starter-row"

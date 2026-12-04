@@ -80,13 +80,16 @@ export default function RegisterPage() {
         </div>
       )}
 
+      {/* Only the very first account can be made here. After that the server
+          refuses sign-ups, so the form would only ever end in an error. */}
       {!checkingFirst && !isFirst && (
         <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
-          {t("Existing users: contact the administrator to create a student account.")}
+          {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
         </div>
       )}
 
       {/* Card */}
+      {!checkingFirst && isFirst && (
       <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm px-8 py-8">
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Email or username */}
@@ -185,6 +188,7 @@ export default function RegisterPage() {
           </button>
         </form>
       </div>
+      )}
 
       <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
         {t("Already have an account?")}{" "}

@@ -138,6 +138,13 @@ import { getSubagentSettings } from "@/lib/subagents-api";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import { sameLLMSelection } from "@/lib/llm-options";
 import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { announcePlanChanged } from "@/features/plans/plan-events";
+import { AiNoticeLine } from "@/features/student-shell/AiNotice";
+import { useShellFeatures } from "@/features/student-shell/features";
+import { compressImageForUpload, STUDENT_IMAGE_MAX_COUNT } from "@/features/student-shell/image-compress";
+import { imageIntakeMessage, planImageIntake } from "@/features/student-shell/image-intake";
+import { modelReadsImages, pickStudentModel } from "@/features/student-shell/model";
+import { capabilityForStarter, limitToStudentCapabilities } from "@/features/student-shell/modes";
 import {
   getEnabledOptionalTools,
   invalidateEnabledOptionalToolsCache,
@@ -325,12 +332,23 @@ export default function ChatWorkspace() {
     window.addEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
     return () => window.removeEventListener("deeptutor:desktop-file-notice", showDesktopFileNotice);
   }, []);
+  const shell = useShellFeatures();
   const {
-    capabilities,
-    visibleCapabilities,
+    capabilities: catalogCapabilities,
+    visibleCapabilities: catalogVisibleCapabilities,
     isLoading: isCapabilityCatalogLoading,
     error: capabilityCatalogError,
   } = useCapabilityCatalog();
+  // A student is offered three modes; a saved conversation left in any other
+  // one resumes as plain Q&A through the "capability no longer exists" reset.
+  const capabilities = useMemo(
+    () => (shell.student ? limitToStudentCapabilities(catalogCapabilities) : catalogCapabilities),
+    [shell.student, catalogCapabilities],
+  );
+  const visibleCapabilities = useMemo(
+    () => (shell.student ? limitToStudentCapabilities(catalogVisibleCapabilities) : catalogVisibleCapabilities),
+    [shell.student, catalogVisibleCapabilities],
+  );
   const { setActiveSessionId, language: appLanguage } = useAppShell();
 
   const {
@@ -418,10 +436,11 @@ export default function ChatWorkspace() {
   // Which workspace's files this conversation shares. The list is shared with
   // the sidebar groups and the settings page through one hook, so a workspace
   // created or renamed elsewhere shows up here without a reload.
-  const { workspaces } = useChatWorkspaces();
+  // A student has no workspaces, skills or connectors: asking would only be refused.
+  const { workspaces } = useChatWorkspaces(!shell.student);
   // What the composer's skill / MCP pickers may offer, clipped to what this
   // conversation's workspace already allows.
-  const resourceCatalog = useComposerResources(state.workspaceId, workspaces);
+  const resourceCatalog = useComposerResources(state.workspaceId, workspaces, !shell.student);
   const [draftTaskSelections, setDraftTaskSelections] = useState<Record<string, string[]>>({});
   const draftTaskIds = useMemo(
     () => draftTaskSelections[state.sessionKey] ?? [],
@@ -818,7 +837,9 @@ export default function ChatWorkspace() {
     setAskHint("");
   }, [state.sessionId]);
   useEffect(() => {
-    if (state.isStreaming || !hasMessages || !state.sessionId) return;
+    // The hint is a model call after every reply; a student's points are not
+    // spent on it.
+    if (!shell.askHint || state.isStreaming || !hasMessages || !state.sessionId) return;
     let cancelled = false;
     void fetchSessionAskHint(state.sessionId).then((hint) => {
       if (!cancelled) setAskHint(hint);
@@ -826,7 +847,7 @@ export default function ChatWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [state.isStreaming, hasMessages, state.sessionId, state.messages.length]);
+  }, [shell.askHint, state.isStreaming, hasMessages, state.sessionId, state.messages.length]);
   // Time-of-day greeting: seeded once on mount from the user's local clock so
   // the heading stays stable while they're on the page. State (not useMemo)
   // because the random pick would otherwise mismatch SSR ↔ client hydration.
@@ -1430,6 +1451,16 @@ export default function ChatWorkspace() {
   const refreshKnowledgeBases = useCallback(
     async (options?: { force?: boolean }) => {
       const request = ++knowledgeBasesRequest.current;
+      if (shell.student) {
+        // The student shell has no knowledge bases to pick from and the server
+        // would refuse the listing; "loaded, and empty" is what lets the first
+        // message of a new conversation go out.
+        setKnowledgeBases([]);
+        setKnowledgeBasesWorkspace(requestedWorkspaceId);
+        setKnowledgeBasesLoaded(true);
+        setKnowledgeBasesFailed(false);
+        return;
+      }
       setKnowledgeBasesLoaded(false);
       setKnowledgeBasesFailed(false);
       try {
@@ -1445,7 +1476,7 @@ export default function ChatWorkspace() {
         setKnowledgeBases([]);
       }
     },
-    [requestedWorkspaceId],
+    [requestedWorkspaceId, shell.student],
   );
 
   /* Load KBs.
@@ -1489,6 +1520,11 @@ export default function ChatWorkspace() {
 
   const refreshUserEnabledTools = useCallback(
     async (options?: { force?: boolean }) => {
+      if (shell.student) {
+        // The server picks a student's tools; there is no switchboard to read.
+        setUserEnabledTools([]);
+        return;
+      }
       try {
         const list = await getEnabledOptionalTools({ force: options?.force });
         setUserEnabledTools(list);
@@ -1496,7 +1532,7 @@ export default function ChatWorkspace() {
         setUserEnabledTools([]);
       }
     },
-    [],
+    [shell.student],
   );
 
   /* Load user tool prefs */
@@ -1508,6 +1544,39 @@ export default function ChatWorkspace() {
     if (state.llmSelection || !activeLLMDefault) return;
     setLLMSelection(activeLLMDefault);
   }, [activeLLMDefault, setLLMSelection, state.llmSelection]);
+
+  // A finished reply changes the plan balance. The sidebar's quota card and
+  // the composer's admission check read the same snapshot, so tell them to look
+  // again, and once more after the charge has settled.
+  const wasStreamingRef = useRef(state.isStreaming);
+  useEffect(() => {
+    const wasStreaming = wasStreamingRef.current;
+    wasStreamingRef.current = state.isStreaming;
+    if (!shell.student || !wasStreaming || state.isStreaming) return;
+    announcePlanChanged();
+    const later = window.setTimeout(announcePlanChanged, 4000);
+    return () => window.clearTimeout(later);
+  }, [shell.student, state.isStreaming]);
+
+  // A student has no model picker, so the page keeps the selection valid on
+  // their behalf: the plan's model, or the first one the plan lists. It also
+  // repairs a saved choice the plan no longer offers.
+  useEffect(() => {
+    if (!shell.student || llmOptionsLoading || llmOptionsError) return;
+    const next = pickStudentModel(llmOptions, state.llmSelection, activeLLMDefault);
+    if (!next) return;
+    const current = state.llmSelection;
+    if (current && sameLLMSelection(current, next) && !current.reasoning_effort) return;
+    setLLMSelection(next);
+  }, [
+    shell.student,
+    llmOptions,
+    llmOptionsLoading,
+    llmOptionsError,
+    activeLLMDefault,
+    state.llmSelection,
+    setLLMSelection,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1602,7 +1671,7 @@ export default function ChatWorkspace() {
       // Research) brings up its config card. Only this explicit switch does
       // it: a session that loads or reloads already in such a mode keeps the
       // panel as the user left it instead of covering the conversation.
-      if (capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
+      if (shell.capabilityConfigGate && capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
         ensureActivityPanelOpen();
       }
       // Per-capability tool selection now derives from the user's saved
@@ -1631,6 +1700,7 @@ export default function ChatWorkspace() {
       setCapability,
       setTools,
       setCreateTarget,
+      shell.capabilityConfigGate,
       userEnabledTools,
     ],
   );
@@ -1672,6 +1742,35 @@ export default function ChatWorkspace() {
     [attachments, attachmentLimits, showAttachmentError, t],
   );
 
+  // A student's attachments are photos: only images, a few per message, and
+  // shrunk in the browser first so a phone photo does not cost the student's
+  // data or the plan's quota. While the plan's model list is still loading the
+  // check gives the benefit of the doubt, so a restored draft keeps its photos.
+  const studentVision =
+    shell.student &&
+    (llmOptionsLoading || modelReadsImages(llmOptions, state.llmSelection));
+  const addStudentImages = useCallback(
+    async (files: File[]) => {
+      const intake = planImageIntake({
+        files,
+        existingImages: attachments.filter((item) => item.type === "image").length,
+        vision: studentVision,
+      });
+      if (intake.problem) showAttachmentError(imageIntakeMessage(intake.problem, t));
+      if (!intake.accepted.length) return;
+      const shrunk = await Promise.all(intake.accepted.map(compressImageForUpload));
+      const accepted = filterAndReportFiles(shrunk);
+      if (!accepted.length) return;
+      const next = await Promise.all(accepted.map(fileToAttachment));
+      setAttachments((prev) => {
+        const room =
+          STUDENT_IMAGE_MAX_COUNT - prev.filter((item) => item.type === "image").length;
+        return room > 0 ? [...prev, ...next.slice(0, room)] : prev;
+      });
+    },
+    [attachments, fileToAttachment, filterAndReportFiles, showAttachmentError, studentVision, t],
+  );
+
   const handlePaste = useCallback(
     async (event: React.ClipboardEvent) => {
       const items = Array.from(event.clipboardData.items);
@@ -1679,13 +1778,20 @@ export default function ChatWorkspace() {
         .filter((item) => item.kind === "file")
         .map((item) => item.getAsFile())
         .filter((f): f is File => f !== null);
+      if (shell.student) {
+        // Text still pastes as text; only pasted pictures become attachments.
+        if (!files.length) return;
+        event.preventDefault();
+        await addStudentImages(files);
+        return;
+      }
       const accepted = filterAndReportFiles(files);
       if (!accepted.length) return;
       event.preventDefault();
       const next = await Promise.all(accepted.map(fileToAttachment));
       setAttachments((prev) => [...prev, ...next]);
     },
-    [fileToAttachment, filterAndReportFiles],
+    [addStudentImages, fileToAttachment, filterAndReportFiles, shell.student],
   );
 
   const removeAttachment = useCallback((index: number) => {
@@ -1877,10 +1983,21 @@ export default function ChatWorkspace() {
     if (!href) return;
     if (!/^https?:\/\//i.test(href)) return;
     event.preventDefault();
+    if (!shell.activityPanel) {
+      // No side panel to open it in: a plain new tab, the way a link behaves.
+      window.open(href, "_blank", "noopener,noreferrer");
+      return;
+    }
     viewerPanelRef.current?.openWebTab(href);
-  }, []);
+  }, [shell.activityPanel]);
 
   const handleMessagesSelection = useCallback(() => {
+    if (!shell.activityPanel) {
+      // The passage actions (quote, ask a side tutor) hang off the side panel,
+      // which a student does not have.
+      setSelectedPassage(null);
+      return;
+    }
     const container = messagesContainerRef.current;
     const selection = window.getSelection();
     if (
@@ -1934,7 +2051,7 @@ export default function ChatWorkspace() {
       anchor: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
       messageId,
     });
-  }, [messagesContainerRef]);
+  }, [messagesContainerRef, shell.activityPanel]);
 
   const dismissSelectedPassage = useCallback(() => {
     setSelectedPassage(null);
@@ -2035,22 +2152,30 @@ export default function ChatWorkspace() {
       e.stopPropagation();
       setDragging(false);
       dragCounter.current = 0;
+      if (shell.student) {
+        await addStudentImages(Array.from(e.dataTransfer.files));
+        return;
+      }
       const accepted = filterAndReportFiles(Array.from(e.dataTransfer.files));
       if (!accepted.length) return;
       const next = await Promise.all(accepted.map(fileToAttachment));
       setAttachments((prev) => [...prev, ...next]);
     },
-    [fileToAttachment, filterAndReportFiles],
+    [addStudentImages, fileToAttachment, filterAndReportFiles, shell.student],
   );
 
   const handleAddFiles = useCallback(
     async (files: File[]) => {
+      if (shell.student) {
+        await addStudentImages(files);
+        return;
+      }
       const accepted = filterAndReportFiles(files);
       if (!accepted.length) return;
       const next = await Promise.all(accepted.map(fileToAttachment));
       setAttachments((prev) => [...prev, ...next]);
     },
-    [fileToAttachment, filterAndReportFiles],
+    [addStudentImages, fileToAttachment, filterAndReportFiles, shell.student],
   );
 
   // Connected subagents are stored as ``type: subagent`` KBs. Derive the
@@ -2080,10 +2205,11 @@ export default function ChatWorkspace() {
   const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
   useEffect(() => {
+    if (shell.student) return;
     void getSubagentSettings()
       .then((settings) => setSubagentBudget(settings.consult_budget))
       .catch(() => undefined);
-  }, []);
+  }, [shell.student]);
 
   // A finished turn taken back into the composer. What is sent next is a new
   // attempt at that turn — a sibling under the same parent, so the earlier
@@ -2159,7 +2285,12 @@ export default function ChatWorkspace() {
       }
       if (!admission.allowed || llmOptionsLoading || llmOptionsError || !state.llmSelection || !llmOptions.some(option => sameLLMSelection(option, state.llmSelection))) {
         prefillInputRef.current?.(content);
-        notify(t("Select a current plan model and confirm available points before starting."), { tone: "error" });
+        notify(
+          shell.student
+            ? t("Your message can't be sent right now. See the note under the message box.")
+            : t("Select a current plan model and confirm available points before starting."),
+          { tone: "error" },
+        );
         return;
       }
       if (
@@ -2174,6 +2305,9 @@ export default function ChatWorkspace() {
       )
         return;
 
+      // A student cannot edit the practice setup, so it is always the default
+      // one (custom topic, a few questions); a stale saved setup never applies.
+      const effectiveQuizConfig = shell.student ? DEFAULT_QUIZ_CONFIG : quizConfig;
       const quizPrompt = content.trim().toLowerCase();
       const isPlaceholderQuizPrompt = new Set([
         "开始",
@@ -2186,7 +2320,7 @@ export default function ChatWorkspace() {
       const hasQuizSource = Boolean(content.trim()) && !isPlaceholderQuizPrompt;
       if (
         isQuizMode &&
-        quizConfig.mode === "custom" &&
+        effectiveQuizConfig.mode === "custom" &&
         !hasQuizSource &&
         !attachments.length &&
         !selectedBookReferences.length &&
@@ -2195,12 +2329,18 @@ export default function ChatWorkspace() {
         !selectedQuestionEntries.length &&
         !selectedMemoryFiles.length
       ) {
-        setQuizValidationErrors([
-          t(
-            "Please provide a topic, for example: generate questions about limits.",
-          ),
-        ]);
-        ensureActivityPanelOpen();
+        const topicMessage = t(
+          "Please provide a topic, for example: generate questions about limits.",
+        );
+        setQuizValidationErrors([topicMessage]);
+        if (shell.activityPanel) {
+          ensureActivityPanelOpen();
+        } else {
+          // No Activity panel to show the form's error in: say it where the
+          // student is looking, and give their words back.
+          prefillInputRef.current?.(content);
+          notify(topicMessage, { tone: "error" });
+        }
         return;
       }
 
@@ -2208,8 +2348,8 @@ export default function ChatWorkspace() {
       let config: Record<string, unknown> | undefined;
 
       if (isQuizMode) {
-        config = buildQuizWSConfig(quizConfig);
-        if (quizConfig.mode === "mimic" && quizPdf) {
+        config = buildQuizWSConfig(effectiveQuizConfig);
+        if (effectiveQuizConfig.mode === "mimic" && quizPdf) {
           const b64 = extractBase64FromDataUrl(
             await readFileAsDataUrl(quizPdf),
           );
@@ -2323,6 +2463,7 @@ export default function ChatWorkspace() {
     },
     [
       admission.allowed, llmOptionsLoading, llmOptionsError, llmOptions, state.llmSelection,
+      shell.student, shell.activityPanel,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
       attachments,
       bookReferencesPayload,
@@ -2806,21 +2947,28 @@ export default function ChatWorkspace() {
                 ) : null}
               </PageBarSlot>
               <PageBarSlot name="actions" className="flex shrink-0 items-center gap-0.5">
-                <PageCustomizeButton page="chat" capabilities={visibleCapabilities} compact />
-                <HeaderActionButton
-                  onClick={() => viewerPanelRef.current?.openMarkdownNoteTab()}
-                  icon={NotebookPen}
-                  label={t("Markdown note")}
-                  title={t("Write Markdown in chat")}
-                />
-                <HeaderActionButton
-                  onClick={toggleViewerPanel}
-                  active={viewerPanelOpen}
-                  icon={PanelRight}
-                  label={t("Activity")}
-                  title={t("Session activity, attachments & previews")}
-                />
+                {shell.pageCustomize ? (
+                  <PageCustomizeButton page="chat" capabilities={visibleCapabilities} compact />
+                ) : null}
+                {shell.activityPanel ? (
+                  <>
+                    <HeaderActionButton
+                      onClick={() => viewerPanelRef.current?.openMarkdownNoteTab()}
+                      icon={NotebookPen}
+                      label={t("Markdown note")}
+                      title={t("Write Markdown in chat")}
+                    />
+                    <HeaderActionButton
+                      onClick={toggleViewerPanel}
+                      active={viewerPanelOpen}
+                      icon={PanelRight}
+                      label={t("Activity")}
+                      title={t("Session activity, attachments & previews")}
+                    />
+                  </>
+                ) : null}
                 <ChatSessionMenu
+                  minimal={shell.student}
                   sessionId={state.sessionId}
                   workspaceId={sessionStoreId}
                   row={sessionOrganization}
@@ -3074,7 +3222,7 @@ export default function ChatWorkspace() {
                 onRefreshLLMOptions={() =>
                   void refreshLLMOptions({ force: true })
                 }
-                contextBudget={contextBudget}
+                contextBudget={shell.contextBudget ? contextBudget : null}
                 selectedBookReferences={selectedBookReferences}
                 selectedReadingReferences={selectedReadingReferences}
                 selectedNotebookRecords={selectedNotebookRecords}
@@ -3087,7 +3235,7 @@ export default function ChatWorkspace() {
                 selectedKnowledgeBases={selectedKbOnly}
                 isStreaming={state.isStreaming}
                 isVisualizeMode={isVisualizeMode}
-                capabilityNeedsConfig={capabilityNeedsConfig}
+                capabilityNeedsConfig={shell.capabilityConfigGate && capabilityNeedsConfig}
                 capabilityConfigConfirmed={capabilityConfigConfirmed}
                 onRequestConfigConfirm={ensureActivityPanelOpen}
                 capabilities={visibleCapabilities}
@@ -3190,7 +3338,7 @@ export default function ChatWorkspace() {
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
-              <PlanAdmissionStatus operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />
+              {shell.student ? null : <PlanAdmissionStatus operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />}
               {/* Starters sit between the composer and the spacer, so they ride
                 up with the composer on the empty screen and disappear the
                 moment the conversation has a first message. Picking one only
@@ -3199,9 +3347,16 @@ export default function ChatWorkspace() {
                 <StarterSuggestions
                   workspaceId={state.workspaceId || ""}
                   onPick={handlePrefillComposer}
+                  onPickGroup={(group) => {
+                    // A student's starters are their three modes: picking
+                    // "practice" also switches to practice questions.
+                    const mode = shell.student ? capabilityForStarter(group) : null;
+                    if (mode !== null) handleSelectCapability(mode);
+                  }}
                   disabled={state.isStreaming}
                 />
               ) : null}
+              {shell.student ? <AiNoticeLine /> : null}
               <div
                 aria-hidden="true"
                 className="shrink-0"
@@ -3265,7 +3420,7 @@ export default function ChatWorkspace() {
                 onClose={handleClosePreview}
               />
             ) : null}
-            <SessionViewerPanel
+            {shell.activityPanel ? <SessionViewerPanel
               taskDraftIds={draftTaskIds}
               onTaskDraftChange={ids => setDraftTaskSelections(value => ({ ...value, [state.sessionKey]: ids }))}
               ref={viewerPanelRef}
@@ -3282,7 +3437,7 @@ export default function ChatWorkspace() {
               configSection={capabilityConfigSection}
               onClose={() => setViewerOpen(false)}
               onAutoOpen={() => setViewerOpen(true)}
-            />
+            /> : null}
           </div>
         </div>
       </GeogebraTabProvider>

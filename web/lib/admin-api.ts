@@ -1,7 +1,7 @@
 import { apiFetch, apiUrl } from "@/lib/api";
 import type { AccountRole } from "@/lib/account-role";
 
-export type AccountPreset = "standard" | "learner" | "custom";
+export type AccountPreset = "standard" | "learner" | "custom" | "student";
 
 export interface UserRecord {
   id: string;

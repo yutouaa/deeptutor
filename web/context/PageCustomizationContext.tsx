@@ -12,6 +12,8 @@ import {
 } from 'react'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { DEFAULT_PAGE_CUSTOMIZATION, type PageCustomization } from '@/lib/page-customization'
+import { STUDENT_PAGE_CUSTOMIZATION } from '@/features/student-shell/customization'
+import { useShellProfile } from '@/hooks/useShellProfile'
 
 interface PageCustomizationState {
   value: PageCustomization
@@ -35,12 +37,16 @@ const Context = createContext<PageCustomizationState>({
 
 /** Account-scoped API persistence; no private prompts cached in browser storage. */
 export function PageCustomizationProvider({ children }: { children: ReactNode }) {
+  // A student's page layout is fixed, so there is nothing to fetch for them.
+  const student = useShellProfile() === 'student'
   const [value, setValue] = useState(DEFAULT_PAGE_CUSTOMIZATION)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const revision = useRef(0)
   const mounted = useRef(true)
   const reload = useCallback(() => {
+    // The value handed out below is fixed, so there is nothing to fetch.
+    if (student) return
     const request = ++revision.current
     void apiFetch(apiUrl('/api/settings/page-customization'), {
       cache: 'no-store',
@@ -60,7 +66,7 @@ export function PageCustomizationProvider({ children }: { children: ReactNode })
       .finally(() => {
         if (mounted.current && revision.current === request) setLoading(false)
       })
-  }, [])
+  }, [student])
   useEffect(() => {
     mounted.current = true
     reload()
@@ -91,8 +97,11 @@ export function PageCustomizationProvider({ children }: { children: ReactNode })
     []
   )
   const state = useMemo(
-    () => ({ value, loading, error, reload, save }),
-    [value, loading, error, reload, save]
+    () =>
+      student
+        ? { value: STUDENT_PAGE_CUSTOMIZATION, loading: false, error: false, reload, save }
+        : { value, loading, error, reload, save },
+    [student, value, loading, error, reload, save]
   )
   return <Context.Provider value={state}>{children}</Context.Provider>
 }

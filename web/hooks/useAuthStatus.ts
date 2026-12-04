@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchAuthStatus } from "@/lib/auth";
+import { fetchAuthStatus, type AuthStatus } from "@/lib/auth";
 
 export interface LearningPolicyState {
   /** Surfaces this account may open. Everything else is hidden, not a 403. */
@@ -27,6 +27,8 @@ export interface AuthStatusState {
    * absent instead of offered and then rejected (#1222).
    */
   learningPolicy: LearningPolicyState | null;
+  /** Server-side account preset; null until known or without a local account. */
+  preset: AuthStatus["preset"];
 }
 
 const INITIAL: AuthStatusState = {
@@ -37,6 +39,7 @@ const INITIAL: AuthStatusState = {
   statusAvailable: false,
   loading: true,
   learningPolicy: null,
+  preset: null,
 };
 
 function learningPolicyFromStatus(
@@ -72,6 +75,7 @@ function loadAuthStatus(): Promise<AuthStatusState> {
     statusAvailable: status !== null,
     loading: false,
     learningPolicy: learningPolicyFromStatus(status),
+    preset: status?.preset ?? null,
   }));
 }
 

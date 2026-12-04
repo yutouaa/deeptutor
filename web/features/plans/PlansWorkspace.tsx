@@ -76,7 +76,13 @@ export default function PlansWorkspace() {
   const targetTemplate = options.find(template => `${template.template_id}:${template.version}` === target);
   const load = useCallback(async () => {
     setLoading(true); setError("");
-    try { const [admin, prices] = await Promise.all([fetchAdminPlans(), fetchPricing()]); setData(admin); setPricing(prices); setLoadFailed(false); } catch (cause) { setLoadFailed(true); setError(t(planErrorKey(cause, "Failed to load plans"))); } finally { setLoading(false); }
+    try {
+      const [admin, prices] = await Promise.all([fetchAdminPlans(), fetchPricing()]);
+      setData(admin); setPricing(prices); setLoadFailed(false);
+      // "Set up a plan" on the users page links here with the student chosen.
+      const wanted = new URLSearchParams(window.location.search).get("account");
+      if (wanted && admin.accounts.some(item => item.account_id === wanted)) setAccountId(current => current || wanted);
+    } catch (cause) { setLoadFailed(true); setError(t(planErrorKey(cause, "Failed to load plans"))); } finally { setLoading(false); }
   }, [t]);
   useEffect(() => {
     let live = true;

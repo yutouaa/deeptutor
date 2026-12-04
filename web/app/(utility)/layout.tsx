@@ -5,6 +5,7 @@ import { LayoutPageBar } from "@/features/ui-layout/slots";
 import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
 import CapabilityGate from "@/components/access/CapabilityGate";
 import { WorkspaceRuntimeBoundary } from "@/components/workspaces/WorkspaceRuntimeBoundary";
+import { StudentRouteGuard } from "@/features/student-shell/StudentRouteGuard";
 import { Suspense } from "react";
 
 export default function UtilityLayout({
@@ -19,7 +20,9 @@ export default function UtilityLayout({
         <WorkspaceRuntimeBoundary>
           <CalendarRuntime>
           <AppShell sidebar={<UtilitySidebar />} pageBar={<LayoutPageBar />}>
-            <CapabilityGate>{children}</CapabilityGate>
+            <StudentRouteGuard>
+              <CapabilityGate>{children}</CapabilityGate>
+            </StudentRouteGuard>
           </AppShell>
         </CalendarRuntime>
         </WorkspaceRuntimeBoundary>
