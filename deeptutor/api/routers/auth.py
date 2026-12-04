@@ -587,6 +587,10 @@ def _install_request_workspace(request) -> None:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+#: WebSocket paths a student account may open.
+_STUDENT_WS_PATHS = frozenset({"/ws", "/api/v1/ws", "/ws/questions/judge"})
+
+
 class _WsAuthFailed:
     """Sentinel: ws_require_auth failed and closed the WebSocket."""
 
@@ -621,6 +625,12 @@ async def ws_require_auth(ws: WebSocket) -> _CtxToken | _WsAuthFailed:
         payload = decode_token(token) if token else None
         if not payload:
             await ws.close(code=4001)
+            return ws_auth_failed
+        # Students may open the chat socket and the answer-judging socket;
+        # every other feature socket (books, knowledge bases, mastery,
+        # partners, ...) is closed with the same "forbidden" code.
+        if _is_student_payload(payload) and ws.url.path not in _STUDENT_WS_PATHS:
+            await ws.close(code=4003)
             return ws_auth_failed
     user_token = _install_current_user(payload)
     try:
@@ -793,17 +803,46 @@ def _resolved_route_path(request: Request) -> str | None:
     return path if isinstance(path, str) else None
 
 
+def _is_student_payload(payload: TokenPayload) -> bool:
+    from deeptutor.multi_user.student_access import is_student_user_id
+
+    return is_student_user_id(payload.user_id, is_admin=payload.role == "admin")
+
+
+def _assert_student_route(request: Request, route_path: str | None) -> None:
+    """Default-deny a student account everywhere but the chat surface.
+
+    The route map is the learning-account one (chat, sessions, question,
+    plan reads, UI preferences, model choices), so the student chat page and
+    the learner chat page ask the server for the same things.
+    """
+    from deeptutor.multi_user.student_access import student_route_allowed
+
+    method = request.method.upper()
+    if (method, route_path) in _PERSONAL_PAGE_ROUTES:
+        return
+    surface = _learning_surface_for_path(request.url.path, method, route_path=route_path)
+    if not student_route_allowed(surface, method, route_path):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account cannot use this feature.",
+        )
+
+
 async def require_learning_surface(
     request: Request,
-    _: TokenPayload | None = Depends(require_auth),
+    payload: TokenPayload | None = Depends(require_auth),
 ) -> None:
-    """Second-stage default-deny guard for configured learning accounts."""
+    """Second-stage default-deny guard for learning and student accounts."""
     from deeptutor.multi_user.learning_access import (
         assert_learning_surface,
         learning_surface_allowed,
     )
 
     route_path = _resolved_route_path(request)
+    if payload is not None and _is_student_payload(payload):
+        _assert_student_route(request, route_path)
+        return
     # Personal presentation does not grant a learning surface. Any authenticated
     # learner may read typography and customize these pages, including reading-only accounts.
     if (request.method, route_path) in _PERSONAL_PAGE_ROUTES:
@@ -917,6 +956,8 @@ async def auth_status(
                 preset = "learner"
             elif raw_preset == "custom":
                 preset = "custom"
+            elif raw_preset == "student":
+                preset = "student"
             else:
                 preset = "standard"
         learning_policy = learning_policy_for_user(
@@ -1829,6 +1870,39 @@ def _create_admin_user(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="The learner preset could not be initialized.",
             ) from exc
+
+    if preset == "student":
+        from deeptutor.multi_user.grants import save_grant, student_grant
+        from deeptutor.multi_user.student_access import seed_student_defaults
+
+        try:
+            save_grant(user_id, student_grant(user_id))
+        except Exception as exc:
+            rolled_back = False
+            try:
+                rolled_back = delete_user(body.username)
+            except Exception:
+                logger.exception(
+                    "Failed to roll back user '%s' after student grant initialization failed",
+                    body.username,
+                )
+            if not rolled_back:
+                logger.error(
+                    "Student account '%s' may remain after grant initialization failed",
+                    body.username,
+                )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="The student preset could not be initialized.",
+            ) from exc
+        # Chinese UI and replies from the first screen. Cosmetic, so a failure
+        # here must not undo an otherwise good account.
+        try:
+            seed_student_defaults(user_id)
+        except Exception:
+            logger.warning(
+                "Could not seed default language for student '%s'", body.username, exc_info=True
+            )
 
     from deeptutor.multi_user.identity import set_must_change_password
 

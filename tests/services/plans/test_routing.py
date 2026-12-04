@@ -329,6 +329,26 @@ def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
     assert listed == ["b", "d"]  # 第一家被停用后，组内下一家顶上来
 
 
+def test_student_options_say_whether_the_model_takes_photos(routed, monkeypatch):
+    """拍照传题只在套餐模型声明了视觉能力时开放；只暴露布尔值，不暴露供应商和模型名。"""
+    from deeptutor.multi_user import model_access
+
+    monkeypatch.setattr(model_access, "get_current_user", lambda: NS(id="student", is_admin=False))
+    monkeypatch.setattr(model_access, "is_owner_bound", lambda effective: False)
+    monkeypatch.setattr(model_access, "resolve_profile_provider", lambda *args: {})
+    catalog = model_access.admin_catalog()
+    profiles = {p["id"]: p for p in catalog["services"]["llm"]["profiles"]}
+    profiles["a"]["models"][0]["capabilities"] = {"vision": True}
+    profiles["d"]["models"][0]["capabilities"] = {"vision": False}
+
+    options = {o["profile_id"]: o for o in model_access.allowed_llm_options()["options"]}
+
+    assert options["a"]["supports_vision"] is True
+    assert options["d"]["supports_vision"] is False
+    assert all(type(o["supports_vision"]) is bool for o in options.values())
+    assert all(o["provider"] == "" for o in options.values())
+
+
 @pytest.mark.parametrize(
     "error,expected",
     [

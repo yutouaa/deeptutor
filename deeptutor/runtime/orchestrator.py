@@ -200,6 +200,13 @@ class ChatOrchestrator:
                 partial_response = getattr(exc, "partial_response", None)
                 if isinstance(partial_response, bool):
                     error_metadata["partial_response"] = partial_response
+                from deeptutor.services.plans.access import PlanAccessError
+
+                if isinstance(exc, PlanAccessError):
+                    # A plan refusal (not enough points, no plan, plan expired)
+                    # has a stable code the browser can word for its reader; the
+                    # message is an internal sentence for the administrator.
+                    error_metadata["plan_error_code"] = exc.code
                 terminal_error_metadata = {
                     key: error_metadata[key]
                     for key in ("error_code", "retryable", "partial_response")

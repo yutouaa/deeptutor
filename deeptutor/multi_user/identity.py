@@ -24,7 +24,7 @@ from .book_permission import (
     public_permission_dict,
 )
 from .learner_profile import normalize_profile
-from .models import VALID_ROLES, AccountPreset, Role, normalize_role
+from .models import VALID_PRESETS, VALID_ROLES, AccountPreset, Role, normalize_role
 from .paths import PROJECT_ROOT, SYSTEM_ROOT, migrate_legacy_multi_user_tree
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ def _canonical_record(
         return None
     role = normalize_role(str(value.get("role") or default_role), default_role)
     preset = str(value.get("preset") or "standard")
-    if preset not in {"standard", "learner", "custom"}:
+    if preset not in VALID_PRESETS:
         preset = "standard"
     record = {
         "id": str(value.get("id") or new_user_id()),
@@ -395,7 +395,7 @@ def save_user(
         else:
             effective_role = "user"
         effective_preset = str(existing.get("preset") or preset or "standard")
-        if effective_preset not in {"standard", "learner", "custom"}:
+        if effective_preset not in VALID_PRESETS:
             effective_preset = preset
         record = {
             "id": str(existing.get("id") or new_user_id()),
@@ -666,8 +666,8 @@ def set_preset(
     username: str, preset: AccountPreset, *, expected_user_id: str | None = None
 ) -> bool:
     """Update an account's configuration preset without changing its role."""
-    if preset not in {"standard", "learner", "custom"}:
-        raise ValueError("preset must be 'standard', 'learner', or 'custom'")
+    if preset not in VALID_PRESETS:
+        raise ValueError("preset must be 'standard', 'learner', 'student', or 'custom'")
     if not USERS_FILE.exists():
         return False
     with _USERS_WRITE_LOCK:

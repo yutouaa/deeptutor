@@ -12869,7 +12869,7 @@ export interface components {
        * @default standard
        * @enum {string}
        */
-      readonly preset: "standard" | "learner" | "custom";
+      readonly preset: "standard" | "learner" | "custom" | "student";
       /** Username */
       readonly username: string;
     };
@@ -13160,7 +13160,7 @@ export interface components {
         readonly [key: string]: unknown;
       } | null;
       /** Preset */
-      readonly preset?: ("standard" | "learner" | "custom") | null;
+      readonly preset?: ("standard" | "learner" | "custom" | "student") | null;
       /**
        * Role
        * @enum {unknown}
@@ -20025,7 +20025,7 @@ export interface components {
        * @default standard
        * @enum {string}
        */
-      readonly preset: "standard" | "learner" | "custom";
+      readonly preset: "standard" | "learner" | "custom" | "student";
       /**
        * Role
        * @enum {string}

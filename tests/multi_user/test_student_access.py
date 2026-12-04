@@ -1,0 +1,601 @@
+"""Student accounts: preset provisioning, turn policy, tool whitelist and API surface."""
+
+from __future__ import annotations
+
+import json
+
+from fastapi import Depends, FastAPI, WebSocket
+from fastapi.testclient import TestClient
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+STUDENT_PASSWORD = "student-password-1"
+
+
+@pytest.fixture
+def student_app(mu_isolated_root, monkeypatch):
+    """An admin plus a student, wired through the real auth router and surface guard."""
+    from deeptutor.api.routers import multi_user as multi_user_router
+    import deeptutor.api.routers.auth as auth_router
+    from deeptutor.api.routers.auth import require_admin
+    from deeptutor.multi_user.identity import save_user
+    from deeptutor.services.auth import TokenPayload
+
+    admin = save_user("admin", "$2b$12$placeholder", role="admin")
+    tokens = {"admin-token": TokenPayload(username="admin", role="admin", user_id=admin["id"])}
+    monkeypatch.setattr(auth_router, "AUTH_ENABLED", True)
+    monkeypatch.setattr(auth_router, "decode_token", lambda token: tokens.get(token))
+
+    app = FastAPI()
+    app.include_router(auth_router.router, prefix="/api/auth")
+    app.include_router(multi_user_router.router, prefix="/api/multi-user")
+    app.dependency_overrides[require_admin] = lambda: tokens["admin-token"]
+    client = TestClient(app)
+
+    def create_student(username: str = "xiaoming", preset: str = "student") -> dict:
+        response = client.post(
+            "/api/auth/users",
+            headers={"Authorization": "Bearer admin-token"},
+            json={"username": username, "password": STUDENT_PASSWORD, "preset": preset},
+        )
+        assert response.status_code == 201, response.text
+        body = response.json()
+        tokens[f"{username}-token"] = TokenPayload(
+            username=username, role="user", user_id=body["user_id"]
+        )
+        return body
+
+    return client, admin, tokens, create_student
+
+
+# ---------------------------------------------------------------------------
+# Provisioning
+# ---------------------------------------------------------------------------
+
+
+def test_student_preset_expands_to_a_chat_only_grant(student_app):
+    from deeptutor.multi_user.grants import load_grant
+
+    _client, _admin, _tokens, create_student = student_app
+    body = create_student()
+
+    assert body["role"] == "user"
+    assert body["preset"] == "student"
+    assert body["must_change_password"] is True
+
+    grant = load_grant(body["user_id"])
+    assert grant["enabled_tools"] == []
+    assert grant["mcp_tools"] == []
+    assert grant["cli_apps"] == []
+    assert grant["exec_enabled"] is False
+    # The child-oriented learning policy is a different account type.
+    assert grant["learning_policy"] is None
+
+
+def test_student_account_starts_in_chinese(student_app):
+    from deeptutor.multi_user.paths import get_path_service_for_scope, scope_for_user
+
+    _client, _admin, _tokens, create_student = student_app
+    body = create_student()
+
+    settings_file = get_path_service_for_scope(
+        scope_for_user(body["user_id"], is_admin=False)
+    ).get_settings_file("interface")
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored["language"] == "zh"
+    assert stored["response_language"] == "zh"
+
+
+def test_student_creation_rolls_back_when_grant_initialization_fails(student_app, monkeypatch):
+    from deeptutor.multi_user import grants
+    from deeptutor.multi_user.identity import get_user
+
+    client, _admin, _tokens, _create_student = student_app
+
+    def fail_save_grant(*args, **kwargs):
+        raise RuntimeError("grant store unavailable")
+
+    monkeypatch.setattr(grants, "save_grant", fail_save_grant)
+    response = client.post(
+        "/api/auth/users",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"username": "xiaoming", "password": STUDENT_PASSWORD, "preset": "student"},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "The student preset could not be initialized."
+    assert get_user("xiaoming") is None
+
+
+def test_default_language_failure_does_not_undo_the_account(student_app, monkeypatch):
+    from deeptutor.multi_user import student_access
+    from deeptutor.multi_user.identity import get_user
+
+    client, _admin, _tokens, _create_student = student_app
+
+    def fail_seed(user_id):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(student_access, "seed_student_defaults", fail_seed)
+    response = client.post(
+        "/api/auth/users",
+        headers={"Authorization": "Bearer admin-token"},
+        json={"username": "xiaoming", "password": STUDENT_PASSWORD, "preset": "student"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert get_user("xiaoming") is not None
+
+
+def test_auth_status_reports_the_student_preset(student_app):
+    client, _admin, _tokens, create_student = student_app
+    create_student()
+
+    status = client.get("/api/auth/status", headers={"Authorization": "Bearer xiaoming-token"})
+
+    assert status.status_code == 200, status.text
+    body = status.json()
+    assert body["preset"] == "student"
+    assert body["is_admin"] is False
+    assert body["learning_policy"] is None
+
+
+def test_csv_import_accepts_the_student_preset(student_app):
+    from deeptutor.multi_user.identity import get_user
+
+    client, _admin, _tokens, _create_student = student_app
+    csv_text = f"username,password,preset\nstudent-a,{STUDENT_PASSWORD},student\n"
+
+    response = client.post(
+        "/api/auth/users/import",
+        headers={"Authorization": "Bearer admin-token"},
+        files={"file": ("users.csv", csv_text, "text/csv")},
+    )
+
+    assert response.status_code == 200, response.text
+    record = get_user("student-a")
+    assert record is not None and record["preset"] == "student"
+
+
+# ---------------------------------------------------------------------------
+# Turn payload policy
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def student_user(student_app, make_user):
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+
+    _client, _admin, _tokens, create_student = student_app
+    body = create_student()
+    token = set_current_user(make_user(body["user_id"], username="xiaoming"))
+    try:
+        yield body
+    finally:
+        reset_current_user(token)
+
+
+def _payload(**overrides):
+    return {
+        "capability": "chat",
+        "tools": ["web_search", "code_execution"],
+        "enabled_tools": ["web_search"],
+        "knowledge_bases": ["kb-1"],
+        "kb_name": "kb-1",
+        "enable_rag": True,
+        "enable_web_search": True,
+        "partner_id": "p-1",
+        "bot_id": "b-1",
+        "attachments": [],
+        **overrides,
+    }
+
+
+def test_student_payload_is_stripped_of_tools_and_knowledge(student_user):
+    from deeptutor.multi_user.student_access import apply_student_policy
+
+    result = apply_student_policy(_payload())
+
+    assert result["tools"] == []
+    assert result["enabled_tools"] == []
+    assert result["knowledge_bases"] == []
+    assert result["kb_name"] == ""
+    assert result["enable_rag"] is False
+    assert result["enable_web_search"] is False
+    assert result["partner_id"] is None
+    assert result["bot_id"] is None
+
+
+@pytest.mark.parametrize("capability", ["chat", "deep_solve", "deep_question"])
+def test_student_modes_are_allowed(student_user, capability):
+    from deeptutor.multi_user.student_access import apply_student_policy
+
+    assert apply_student_policy(_payload(capability=capability))["capability"] == capability
+
+
+@pytest.mark.parametrize(
+    "capability",
+    ["deep_research", "visualize", "math_animator", "immersive_reading", "mastery_path"],
+)
+def test_student_cannot_start_other_modes(student_user, capability):
+    from deeptutor.multi_user.student_access import apply_student_policy
+
+    with pytest.raises(PermissionError):
+        apply_student_policy(_payload(capability=capability))
+
+
+@pytest.mark.parametrize("workspace_mode", ["reading", "mastery"])
+def test_student_cannot_open_a_learning_workspace(student_user, workspace_mode):
+    from deeptutor.multi_user.student_access import apply_student_policy
+
+    with pytest.raises(PermissionError):
+        apply_student_policy(_payload(), workspace_mode=workspace_mode)
+
+
+def test_student_attachments_are_images_only(student_user):
+    from deeptutor.multi_user.student_access import apply_student_policy
+
+    photo = {"type": "image", "filename": "q.jpg", "mime_type": "image/jpeg", "base64": "AAAA"}
+    kept = apply_student_policy(_payload(attachments=[photo]))["attachments"]
+    assert kept == [photo]
+
+    with pytest.raises(PermissionError):
+        apply_student_policy(
+            _payload(
+                attachments=[
+                    photo,
+                    {"type": "file", "filename": "a.pdf", "mime_type": "application/pdf"},
+                ]
+            )
+        )
+    with pytest.raises(PermissionError):
+        # A document smuggled in under an image type is still a document.
+        apply_student_policy(
+            _payload(
+                attachments=[{"type": "image", "filename": "a.pdf", "mime_type": "application/pdf"}]
+            )
+        )
+
+
+def test_non_students_are_untouched(mu_isolated_root, seed_user, as_user):
+    from deeptutor.multi_user.student_access import (
+        apply_student_policy,
+        student_builtin_tools,
+    )
+
+    seed_user("admin", role="admin")
+    user = seed_user("ordinary")
+    payload = _payload(capability="deep_research")
+
+    with as_user(user["id"], username="ordinary"):
+        assert apply_student_policy(payload, workspace_mode="reading") is payload
+        assert student_builtin_tools() is None
+    with as_user("local-admin", role="admin", username="local"):
+        assert apply_student_policy(payload) is payload
+        assert student_builtin_tools() is None
+
+
+def test_student_builtin_tools_exclude_the_always_on_tools(student_user):
+    from deeptutor.agents._shared.tool_composition import (
+        ToolMountFlags,
+        compose_enabled_tools,
+    )
+    from deeptutor.multi_user.student_access import student_builtin_tools
+    from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
+
+    class _Registry:
+        def get_enabled(self, names):
+            return []
+
+    whitelist = student_builtin_tools()
+    assert whitelist == ["ask_user"]
+
+    composed = compose_enabled_tools(
+        registry=_Registry(),
+        requested_tools=[],
+        optional_whitelist=list(USER_TOGGLEABLE_TOOL_NAMES),
+        mount_flags=ToolMountFlags(has_memory=True, has_deferred_tools=True),
+        builtin_whitelist=set(whitelist),
+    )
+
+    for name in ("web_fetch", "github", "cron", "write_memory", "learning_update", "read_memory"):
+        assert name not in composed
+    assert "load_tools" not in composed
+    assert "ask_user" in composed
+
+
+# ---------------------------------------------------------------------------
+# API surface
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def guarded_client(student_app):
+    from deeptutor.api.routers.auth import require_auth, require_learning_surface
+
+    client, _admin, tokens, create_student = student_app
+    create_student()
+
+    app = FastAPI()
+    guard = [Depends(require_learning_surface)]
+    current: dict[str, object] = {}
+
+    async def fake_auth():
+        return current.get("payload")
+
+    app.dependency_overrides[require_auth] = fake_auth
+
+    @app.get("/api/sessions", dependencies=guard)
+    async def sessions():
+        return {"ok": True}
+
+    @app.get("/api/settings/llm-options", dependencies=guard)
+    async def llm_options():
+        return {"ok": True}
+
+    @app.get("/api/plans/me", dependencies=guard)
+    async def plans_me():
+        return {"ok": True}
+
+    @app.put("/api/settings/ui", dependencies=guard)
+    async def put_ui():
+        return {"ok": True}
+
+    @app.get("/api/knowledge-bases", dependencies=guard)
+    async def knowledge_bases():
+        return {"ok": True}
+
+    @app.get("/api/books", dependencies=guard)
+    async def books():
+        return {"ok": True}
+
+    @app.get("/api/reading/materials", dependencies=guard)
+    async def reading():
+        return {"ok": True}
+
+    @app.get("/api/memory", dependencies=guard)
+    async def memory():
+        return {"ok": True}
+
+    @app.get("/api/skills", dependencies=guard)
+    async def skills():
+        return {"ok": True}
+
+    @app.post("/api/voice/stt", dependencies=guard)
+    async def stt():
+        return {"ok": True}
+
+    @app.post("/api/voice/tts", dependencies=guard)
+    async def tts():
+        return {"ok": True}
+
+    @app.get("/api/system/status", dependencies=guard)
+    async def system_status():
+        return {"ok": True}
+
+    @app.get("/api/capabilities/registered", dependencies=guard)
+    async def capabilities_registered():
+        return {"ok": True}
+
+    @app.get("/api/settings/chat-attachments", dependencies=guard)
+    async def chat_attachments():
+        return {"ok": True}
+
+    @app.get("/api/settings/tools", dependencies=guard)
+    async def settings_tools():
+        return {"ok": True}
+
+    @app.get("/files/attachments/{session_id}/{attachment_id}/{filename:path}", dependencies=guard)
+    async def attachment_preview(session_id: str, attachment_id: str, filename: str):
+        return {"ok": True}
+
+    @app.get("/files/outputs/{path:path}", dependencies=guard)
+    async def output_file(path: str):
+        return {"ok": True}
+
+    @app.get("/api/sessions/{session_id}/ask-hint", dependencies=guard)
+    async def ask_hint(session_id: str):
+        return {"ok": True}
+
+    @app.get("/api/dashboard/suggestions", dependencies=guard)
+    async def dashboard_suggestions():
+        return {"ok": True}
+
+    def as_payload(name: str):
+        current["payload"] = tokens[f"{name}-token"]
+
+    return TestClient(app), as_payload
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/sessions"),
+        ("GET", "/api/settings/llm-options"),
+        ("GET", "/api/plans/me"),
+        ("PUT", "/api/settings/ui"),
+        # Read-only metadata the chat page needs to draw its modes and limits.
+        ("GET", "/api/capabilities/registered"),
+        ("GET", "/api/settings/chat-attachments"),
+        # Their own photo, shown back in the conversation.
+        ("GET", "/files/attachments/s1/a1/homework.jpg"),
+    ],
+)
+def test_student_can_reach_the_chat_surface(guarded_client, method, path):
+    client, as_payload = guarded_client
+    as_payload("xiaoming")
+
+    assert client.request(method, path).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/knowledge-bases"),
+        ("GET", "/api/books"),
+        ("GET", "/api/reading/materials"),
+        ("GET", "/api/memory"),
+        ("GET", "/api/skills"),
+        ("GET", "/api/system/status"),
+        ("POST", "/api/voice/stt"),
+        ("POST", "/api/voice/tts"),
+        # Model calls a student's points should not pay for.
+        ("GET", "/api/sessions/s1/ask-hint"),
+        ("GET", "/api/dashboard/suggestions"),
+        ("GET", "/api/settings/tools"),
+        # Only attachment previews are opened among the file routes.
+        ("GET", "/files/outputs/report.pdf"),
+    ],
+)
+def test_student_is_denied_everything_else(guarded_client, method, path):
+    client, as_payload = guarded_client
+    as_payload("xiaoming")
+
+    assert client.request(method, path).status_code == 403
+
+
+def test_other_accounts_keep_their_access(guarded_client, student_app):
+    client, as_payload = guarded_client
+    _client, _admin, tokens, _create = student_app
+    # ``admin`` is not a learning account either, so the guard waves it through.
+    as_payload("admin")
+
+    for path in ("/api/knowledge-bases", "/api/books", "/api/memory", "/api/sessions/s1/ask-hint"):
+        assert client.get(path).status_code == 200
+    assert client.post("/api/voice/stt").status_code == 200
+    assert tokens["admin-token"].role == "admin"
+
+
+def test_student_websockets_are_limited_to_chat(student_app, monkeypatch):
+    import deeptutor.api.routers.auth as auth_router
+    from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
+    from deeptutor.multi_user.context import reset_current_user
+
+    _client, _admin, tokens, create_student = student_app
+    create_student()
+    monkeypatch.setattr(auth_router, "_install_request_workspace", lambda _ws: None)
+
+    app = FastAPI()
+
+    async def endpoint(ws: WebSocket):
+        user_token = await ws_require_auth(ws)
+        if user_token is ws_auth_failed:
+            return
+        await ws.accept()
+        await ws.send_json({"ok": True})
+        await ws.close()
+        reset_current_user(user_token)
+
+    app.add_api_websocket_route("/ws", endpoint)
+    app.add_api_websocket_route("/ws/books", endpoint)
+    app.add_api_websocket_route("/ws/knowledge-bases/{kb_name}/progress", endpoint)
+    client = TestClient(app)
+
+    with client.websocket_connect("/ws?token=xiaoming-token") as ws:
+        assert ws.receive_json() == {"ok": True}
+
+    for path in ("/ws/books", "/ws/knowledge-bases/kb/progress"):
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect(f"{path}?token=xiaoming-token"):
+                pass
+        assert exc_info.value.code == 4003
+
+    with client.websocket_connect("/ws/books?token=admin-token") as ws:
+        assert ws.receive_json() == {"ok": True}
+    assert tokens["xiaoming-token"].role == "user"
+
+
+# ---------------------------------------------------------------------------
+# Tool surface of a student turn
+# ---------------------------------------------------------------------------
+
+
+def _turn_context(*, student: bool, **kwargs):
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.multi_user.student_access import STUDENT_TURN_FLAG
+
+    return UnifiedContext(
+        allowed_builtin_tools=["ask_user"] if student else None,
+        metadata={STUDENT_TURN_FLAG: True} if student else {},
+        **kwargs,
+    )
+
+
+def test_suppressed_tools_are_the_workspace_surface():
+    """The list is spelled out here to keep ``multi_user`` free of agent imports."""
+    from deeptutor.agents._shared.tool_composition import WORKSPACE_BASELINE_TOOLS
+    from deeptutor.multi_user.student_access import STUDENT_SUPPRESSED_TOOLS
+
+    assert set(STUDENT_SUPPRESSED_TOOLS) == {*WORKSPACE_BASELINE_TOOLS, "workspace_export"}
+
+
+def test_tool_limits_apply_to_a_student_turn_only():
+    from deeptutor.multi_user.student_access import (
+        STUDENT_SUPPRESSED_TOOLS,
+        is_student_turn,
+        student_turn_tool_limits,
+    )
+
+    student = _turn_context(student=True)
+    assert is_student_turn(student)
+    assert student_turn_tool_limits(student) == ({"ask_user"}, STUDENT_SUPPRESSED_TOOLS)
+
+    other = _turn_context(student=False)
+    assert not is_student_turn(other)
+    assert student_turn_tool_limits(other) == (None, ())
+    assert student_turn_tool_limits(object()) == (None, ())
+
+
+def test_a_student_turn_composes_ask_user_alone():
+    from deeptutor.agents._shared.tool_composition import ToolMountFlags, compose_enabled_tools
+    from deeptutor.multi_user.student_access import student_turn_tool_limits
+    from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
+
+    class _Registry:
+        def get_enabled(self, names):
+            return []
+
+    flags = ToolMountFlags(has_memory=True, has_notebooks=True, has_deferred_tools=True)
+
+    def compose(context):
+        whitelist, suppressed = student_turn_tool_limits(context)
+        return compose_enabled_tools(
+            registry=_Registry(),
+            requested_tools=[],
+            optional_whitelist=list(USER_TOGGLEABLE_TOOL_NAMES),
+            mount_flags=flags,
+            builtin_whitelist=whitelist,
+            suppressed=suppressed,
+        )
+
+    assert compose(_turn_context(student=True)) == ["ask_user"]
+    # Everyone else keeps the workspace files and notes and the always-on tools.
+    assert {"workspace_list", "write_note", "web_fetch", "ask_user"} <= set(
+        compose(_turn_context(student=False))
+    )
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_a_student_prompt_has_no_workspace_notes(language):
+    from deeptutor.agents._shared.workspace_prompt import (
+        workspace_system_note,
+        workspace_turn_note,
+    )
+    from deeptutor.core.context import TurnRuntimeContext, WorkspaceRuntimeContext
+
+    runtime = TurnRuntimeContext(
+        workspace=WorkspaceRuntimeContext(
+            workspace_id="ws",
+            root="/private/root",
+            output_dir="/private/root/outputs/chat/s/t",
+            logical_output_dir="outputs/chat/s/t",
+        )
+    )
+
+    student = _turn_context(student=True, runtime=runtime)
+    assert workspace_system_note(student, language=language, allow_export=True) == ""
+    assert workspace_turn_note(student, language=language) == ""
+
+    other = _turn_context(student=False, runtime=runtime)
+    assert "workspace_present" in workspace_system_note(other, language=language, allow_export=True)
+    assert "outputs/chat/s/t" in workspace_turn_note(other, language=language)

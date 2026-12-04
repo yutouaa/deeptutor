@@ -649,6 +649,27 @@ def test_unconfigured_generation_tools_are_not_exposed(
     assert resolved == ["workspace_list"]
 
 
+def test_student_turn_mounts_ask_user_alone() -> None:
+    """Without the whitelist the always-on built-ins (web_fetch, github, cron,
+    memory) and the workspace tools would ride along on every student's
+    practice-question turn."""
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.multi_user.student_access import STUDENT_TURN_FLAG
+
+    pipeline = _make_pipeline()
+    pipeline.kb_name = None
+    student = UnifiedContext(
+        user_message="出 3 道一元一次方程",
+        session_id="s1",
+        allowed_builtin_tools=["ask_user"],
+        metadata={STUDENT_TURN_FLAG: True},
+    )
+    ordinary = UnifiedContext(user_message="出 3 道一元一次方程", session_id="s1")
+
+    assert pipeline._resolved_tools(student) == ["ask_user"]
+    assert "web_fetch" in pipeline._resolved_tools(ordinary)
+
+
 # ---------------------------------------------------------------------------
 # Mimic mode — templates_override path
 # ---------------------------------------------------------------------------

@@ -67,6 +67,7 @@ from deeptutor.core.trace import (
     new_call_id,
 )
 from deeptutor.knowledge.manifest import KbManifest, render_manifest_note
+from deeptutor.multi_user.student_access import STUDENT_SUPPRESSED_TOOLS, is_student_turn
 from deeptutor.runtime.agentic import (
     DispatchOutcome,
     LLMClientConfig,
@@ -1155,9 +1156,16 @@ class AgenticLoopPipeline:
             # Partners get the partner_* memory/history tools force-mounted and
             # chat's read_memory/write_memory suppressed — the split-memory model
             # (own workspace writable, owner's memory read-only) lives in those
-            # tools, not in chat's.
+            # tools, not in chat's. A student has no files, notes or export card
+            # to hand the tutor's work to, so the workspace surface stays off.
             forced=PARTNER_BUILTIN_TOOL_NAMES if is_partner else (),
-            suppressed=_PARTNER_SUPPRESSED_TOOLS if is_partner else (),
+            suppressed=(
+                _PARTNER_SUPPRESSED_TOOLS
+                if is_partner
+                else STUDENT_SUPPRESSED_TOOLS
+                if is_student_turn(context)
+                else ()
+            ),
         )
         composed = drop_unconfigured_generation_tools(composed)
         if self._typescript_engine_requested():
@@ -1165,7 +1173,11 @@ class AgenticLoopPipeline:
             # forward ``call_tool``; it keeps loading schemas into ``tools[]``.
             composed = [name for name in composed if name != "call_tool"]
         lookup_get = getattr(self.tool_lookup, "get", None)
-        if callable(lookup_get) and lookup_get("workspace_export") is not None:
+        if (
+            callable(lookup_get)
+            and lookup_get("workspace_export") is not None
+            and not is_student_turn(context)
+        ):
             composed.append("workspace_export")
         # Locally deferred tools arrive through the loader (``attach``), never
         # through the composed list — even when this turn would have mounted

@@ -6,6 +6,7 @@ from typing import Any
 
 from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.config.provider_links import resolve_profile_provider
+from deeptutor.services.llm.capabilities import supports_vision_declared
 from deeptutor.services.model_selection import list_llm_options
 
 from .context import get_current_user
@@ -82,6 +83,10 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
             continue
         if not profile or not model or is_owner_bound(effective):
             continue
+        # Whether the model takes photos. Only the boolean leaves the server:
+        # the provider and model names stay redacted. The student composer
+        # offers camera and image upload on this alone.
+        declared_vision = (model.get("capabilities") or {}).get("vision")
         result["llm"].append(
             {
                 "profile_id": profile_id,
@@ -94,6 +99,11 @@ def redacted_model_access(user_id: str | None = None) -> dict[str, list[dict[str
                 "rates_units": item["rates_units"],
                 "source": "plan",
                 "available": True,
+                "supports_vision": supports_vision_declared(
+                    declared_vision,
+                    str(effective.get("binding") or profile.get("binding") or ""),
+                    str(model.get("model") or ""),
+                ),
             }
         )
     return result
@@ -162,6 +172,7 @@ def allowed_llm_options() -> dict[str, Any]:
                 configured_effort=reasoning_effort,
             ),
             "source": item.get("source") or "admin",
+            "supports_vision": bool(item.get("supports_vision", False)),
             "is_active_default": (
                 item.get("profile_id") == active_profile_id
                 and item.get("model_id") == active_model_id

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import inspect
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -288,6 +289,68 @@ _NON_TEXT_KINDS = frozenset(
 )
 
 
+# 学生拍照传题（2026-12-04 yu 决定要支持图片上传）：中转站计量器只放行**内联 base64 图片**。
+# 图片的 token 已包含在输入里，输入上界仍是声明的 context_window，预占公式不变；
+# 实际用量超出声明值时由运行时兜底停用该绑定（和纯文本请求一样）。
+# 仍然拒绝：外链 URL（内容不可控）、非 png/jpeg/webp/gif（svg 等）、非用户消息里的图片、其他计量器。
+# 张数和总字节只是为了保护服务器和上游，不是计费边界；上限留足余量，因为同一会话里之前发过的图
+# 每一轮都会随最后一条用户消息再带上一次。
+RELAY_IMAGE_MAX_COUNT = 8
+RELAY_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+_RELAY_IMAGE_URL = re.compile(r"data:image/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}")
+_RELAY_IMAGE_DETAIL = frozenset({"auto", "low", "high"})
+
+
+def _inline_image_size(part: dict[str, Any]) -> int:
+    """Validate one OpenAI ``image_url`` part; return its data-URL length."""
+    image = part.get("image_url")
+    if set(part) - {"type", "image_url"} or not isinstance(image, dict):
+        raise _plan_error("unmetered_path", "This image part has an unknown shape")
+    if set(image) - {"url", "detail"} or image.get("detail", "auto") not in _RELAY_IMAGE_DETAIL:
+        raise _plan_error("unmetered_path", "This image part has unknown options")
+    url = image.get("url")
+    if not isinstance(url, str) or _RELAY_IMAGE_URL.fullmatch(url) is None:
+        raise _plan_error(
+            "unmetered_path", "Only inline base64 png, jpeg, webp or gif images can be metered"
+        )
+    return len(url)
+
+
+def _without_relay_images(body: dict[str, Any]) -> dict[str, Any]:
+    """Return *body* with validated inline images in user messages removed.
+
+    What is left is scanned by :func:`_text_only` like any other request, so
+    an image anywhere else (a tool result, a system message, a stray key) is
+    still refused.
+    """
+    messages = body.get("messages")
+    if not isinstance(messages, list):
+        return body
+    count = size = 0
+    cleaned: list[Any] = []
+    for message in messages:
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list) or message.get("role") != "user":
+            cleaned.append(message)
+            continue
+        kept = []
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                count += 1
+                size += _inline_image_size(part)
+                continue
+            kept.append(part)
+        cleaned.append({**message, "content": kept})
+    if count > RELAY_IMAGE_MAX_COUNT or size > RELAY_IMAGE_MAX_BYTES:
+        raise _plan_error(
+            "image_limit",
+            f"这个对话里的图片太多或太大（一次最多 {RELAY_IMAGE_MAX_COUNT} 张、合计 "
+            f"{RELAY_IMAGE_MAX_BYTES // (1024 * 1024)} MB，之前发过的图片也算在内）。"
+            "请新建一个对话，再发图片。",
+        )
+    return {**body, "messages": cleaned} if count else body
+
+
 def _text_only(value: Any, *, anthropic: bool = False) -> None:
     if isinstance(value, dict):
         raw_kind = value.get("type")
@@ -426,10 +489,10 @@ def plan_request_bound(
         ):
             raise _plan_error("unmetered_path", "Hosted tools require a separate reliable meter")
     # extra_body 已在上面做过精确匹配，其中的 type=disabled 不是内容类型。
-    _text_only(
-        {key: value for key, value in body.items() if key not in thinking_off},
-        anthropic=kind == "anthropic",
-    )
+    scanned = {key: value for key, value in body.items() if key not in thinking_off}
+    if backend == "relay" and kind == "chat":
+        scanned = _without_relay_images(scanned)
+    _text_only(scanned, anthropic=kind == "anthropic")
     _validate_rates(rates, kind)
     # 输入可能命中或写入缓存，预占所有适用类别中的最高费率。
     input_rate = max(
