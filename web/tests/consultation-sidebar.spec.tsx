@@ -195,7 +195,7 @@ it.each(['approve', 'reject'])(
       expect(next.operation_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
       expect(next.operation_id).not.toBe(originalId)
       expect(next).toEqual({ action: 'approve_invocation', invocation_id: 'second-proposal', session_key: 'dt-test', operation_id: next.operation_id })
-    } else expect(await screen.findByText('Declined')).toBeTruthy()
+    } else expect(await screen.findByText('partners.invocationDeclined')).toBeTruthy()
   }
 )
 

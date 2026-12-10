@@ -1,4 +1,5 @@
 {
+  "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",
   "Reminder message time": "Reminder message time",
@@ -201,6 +202,7 @@
   "Attachment processing": "Attachment processing",
   "Attach": "Attach",
   "Attach files": "Attach files",
+  "Take photo": "Take photo",
   "Uploaded to DeepTutor": "Uploaded to DeepTutor",
   "Sending to DeepTutor": "Sending to DeepTutor",
   "Sending to document parser": "Sending to document parser",
@@ -1404,6 +1406,8 @@
   "Target level": "Target level",
   "Estimated chapters": "Estimated chapters",
   "Knowledge bases used": "Knowledge bases used",
+  "Sources used": "Sources used",
+  "Selected, but could not be read when this book was created.": "Selected, but could not be read when this book was created.",
   "No knowledge bases selected. The book will rely on general knowledge.": "No knowledge bases selected. The book will rely on general knowledge.",
   "Loading spine…": "Loading spine…",
   "All books": "All books",
@@ -2422,6 +2426,9 @@
   "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.": "Remote Apache Tika server. Broad format support, no local install or model downloads. Point at an existing tika-server container.",
   "A key is saved. Type to replace it; leave blank to keep it.": "A key is saved. Type to replace it; leave blank to keep it.",
   "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).": "Choose where parsing runs: the in-process docling package (local) or a Docling Serve server (remote).",
+  "PaddleOCR AI Studio": "PaddleOCR AI Studio",
+  "AI Studio access token": "AI Studio access token",
+  "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.",
   "Docling backend": "Docling backend",
   "Docling (local)": "Docling (local)",
   "Documents are sent to a Docling Serve server for conversion.": "Documents are sent to a Docling Serve server for conversion.",
@@ -7294,5 +7301,9 @@
   "Your study plan can't answer right now. Please contact the administrator.": "Your study plan can't answer right now. Please contact the administrator.",
   "That didn't go through. Please try again in a moment.": "That didn't go through. Please try again in a moment.",
   "No answer this time. Please try again, and contact the administrator if it keeps happening.": "No answer this time. Please try again, and contact the administrator if it keeps happening.",
-  "Error code: {{code}}": "Error code: {{code}}"
+  "Error code: {{code}}": "Error code: {{code}}",
+  "partners.invocationDeclined": "Declined",
+  "Edit materials": "Edit materials",
+  "Changes apply from the next turn. Modules and progress are unchanged.": "Changes apply from the next turn. Modules and progress are unchanged.",
+  "Some attached materials are no longer available and will be removed when you save:": "Some attached materials are no longer available and will be removed when you save:"
 }

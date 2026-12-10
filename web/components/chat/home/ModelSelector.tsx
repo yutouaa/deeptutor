@@ -396,14 +396,6 @@ export default function ModelSelector({
   }, [clearFlyoutTimer, linger]);
 
   useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
-  useEffect(() => {
-    if (!open) {
-      clearFlyoutTimer();
-      // 菜单关闭时同步收起子菜单（官方 v1.7.5 原样代码过不了 lint）
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setHoveredFlyout(null);
-    }
-  }, [open, clearFlyoutTimer]);
 
   useOutsideClick(rootRef, open, closeMenu);
   useEffect(() => {
@@ -501,12 +493,12 @@ export default function ModelSelector({
           type="button"
           disabled={disabled}
           onClick={() => {
+            if (open) closeMenu();
             if (canRefresh) {
-              setOpen(false);
               onRefresh?.();
-              return;
+            } else if (!open) {
+              setOpen(true);
             }
-            setOpen((current) => !current);
           }}
           aria-label={canRefresh ? t("Refresh models") : t("Select model")}
           aria-expanded={open}

@@ -53,7 +53,7 @@ import type { LLMSelection } from "@/features/chat/model/protocol";
 import { sameLLMSelection, type LLMOption } from "@/lib/llm-options";
 import { effectiveReasoningEffort } from "@/lib/reasoning-effort";
 import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
-import ChatSpaceMenu from "@/components/chat/space/ChatSpaceMenu";
+import ChatSpaceMenu from "@/components/chat/space/LazyChatSpaceMenu";
 import type { SpaceMemoryFile } from "@/lib/space-items";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SelectedReadingReference } from "@/lib/reading-references";
@@ -551,6 +551,7 @@ export default memo(function ChatComposer({
   const restoreFocusOnReturnRef = useRef(false);
   const inputHandleRef = useRef<ComposerInputHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const draftAttachmentsRef = useRef(attachments);
   const addDraftFilesRef = useRef(onAddFiles);
   useEffect(() => {
@@ -1450,6 +1451,16 @@ export default memo(function ChatComposer({
             aria-hidden="true"
             tabIndex={-1}
           />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handleFileInputChange}
+            className="hidden"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
 
           {inputHeader}
           {composerAnswers.length > 0 ? (
@@ -1618,6 +1629,7 @@ export default memo(function ChatComposer({
                     panelRef={spaceMenuRef}
                     materials={(query) => (
                       <ChatSpaceMenu
+                        onTakePhoto={() => cameraInputRef.current?.click()}
                         variant="resources"
                         query={query}
                         selectedCounts={spaceSelectionCounts}
