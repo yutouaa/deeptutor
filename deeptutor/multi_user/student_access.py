@@ -16,7 +16,8 @@ is not the boundary — this module is. It enforces, on the server:
   it for the pipelines that compose their own tool list.
 * **API surface.** Default-deny, reusing the learning-account "chat" surface
   plus the plan, settings and own-photo reads a chat page needs, minus voice
-  and workspace self-management.
+  and workspace self-management, and minus the learning hub that shares that
+  surface (mastery paths, calendar, task board, question notebook).
 
 Admins and every other preset are untouched: each helper answers "not a
 student" before doing anything.
@@ -78,6 +79,31 @@ STUDENT_DENIED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/settings/workspace/validate"),
         ("POST", "/api/settings/workspace/registrations"),
         ("PATCH", "/api/settings/workspace/registrations/{workspace_id}"),
+    }
+)
+
+#: 学习中心自己的四组接口：掌握路径、日历、任务看板、错题本。官方把它们和聊天
+#: 一起放在学习账号的 "chat" 面里（见 ``auth.py`` 的 ``_learning_surface_for_path``），
+#: 但学生产品里没有这些页面，也不该有这些数据。按路由模板的前缀整组拒绝，而不是
+#: 一条条列：官方每个版本都会在这些前缀下加新路由（v1.7.6 就加了
+#: ``PUT /api/mastery-paths/topics/{path_id}/sources``），逐条列会让新路由默认放行。
+STUDENT_DENIED_PREFIXES: tuple[str, ...] = (
+    "/api/mastery-paths",
+    "/api/calendar",
+    "/api/task-board",
+    "/api/question-notebook",
+    "/api/dashboard/learning-library/mastery",
+)
+
+#: 上面被整组拒绝的前缀里，学生唯一保留的三条：出题卡片靠它们记住学生自己的作答
+#: （读取已有作答、提交时写入、补写追问会话和 AI 判题结果），手机切到别的应用再回来
+#: 刷新页面时，做到一半的练习不会丢。三条都只读写当前账号自己的错题本记录，不调用模型，
+#: 不产生计费。错题本页面、分类、统计、练习队列等其余接口仍然拒绝。
+STUDENT_QUIZ_ANSWER_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/api/question-notebook/entries/lookup/by-question"),
+        ("POST", "/api/question-notebook/entries/upsert"),
+        ("PATCH", "/api/question-notebook/entries/{entry_id}"),
     }
 )
 
@@ -226,9 +252,16 @@ def student_route_allowed(surface: str, method: str, route_path: str | None) -> 
     surface is a student surface, and a few chat routes are carved out.
     """
     key = (method.upper(), route_path or "")
-    if key in STUDENT_EXTRA_ROUTES:
+    if key in STUDENT_EXTRA_ROUTES or key in STUDENT_QUIZ_ANSWER_ROUTES:
         return True
     if surface != "chat":
+        return False
+    # 按路由模板匹配前缀（要整段匹配，``/api/calendar-x`` 不算 ``/api/calendar``）。
+    template = key[1]
+    if any(
+        template == prefix or template.startswith(f"{prefix}/")
+        for prefix in STUDENT_DENIED_PREFIXES
+    ):
         return False
     return key not in STUDENT_DENIED_ROUTES
 
@@ -238,9 +271,11 @@ __all__ = [
     "STUDENT_BUILTIN_TOOLS",
     "STUDENT_CAPABILITIES",
     "STUDENT_DEFAULT_LANGUAGE",
+    "STUDENT_DENIED_PREFIXES",
     "STUDENT_DENIED_ROUTES",
     "STUDENT_EXTRA_ROUTES",
     "STUDENT_PRESET",
+    "STUDENT_QUIZ_ANSWER_ROUTES",
     "STUDENT_SUPPRESSED_TOOLS",
     "STUDENT_TURN_FLAG",
     "apply_student_policy",

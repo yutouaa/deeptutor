@@ -402,6 +402,28 @@ def guarded_client(student_app):
     async def dashboard_suggestions():
         return {"ok": True}
 
+    # 学习中心四组：官方把它们和聊天放在同一个 "chat" 面里，学生只保留出题卡片的三条。
+    hub_routes = [
+        ("GET", "/api/mastery-paths/topics"),
+        ("PUT", "/api/mastery-paths/topics/{path_id}/sources"),
+        ("GET", "/api/calendar/events"),
+        ("GET", "/api/task-board"),
+        ("GET", "/api/task-board/events"),
+        ("GET", "/api/question-notebook/entries"),
+        ("POST", "/api/question-notebook/categories"),
+        ("GET", "/api/question-notebook/practice/queue"),
+        ("GET", "/api/question-notebook/entries/lookup/by-question"),
+        ("POST", "/api/question-notebook/entries/upsert"),
+        ("PATCH", "/api/question-notebook/entries/{entry_id}"),
+        ("DELETE", "/api/question-notebook/entries/{entry_id}"),
+    ]
+    for method, template in hub_routes:
+
+        async def hub_route():
+            return {"ok": True}
+
+        app.add_api_route(template, hub_route, methods=[method], dependencies=guard)
+
     def as_payload(name: str):
         current["payload"] = tokens[f"{name}-token"]
 
@@ -420,6 +442,10 @@ def guarded_client(student_app):
         ("GET", "/api/settings/chat-attachments"),
         # Their own photo, shown back in the conversation.
         ("GET", "/files/attachments/s1/a1/homework.jpg"),
+        # 出题卡片记住学生自己的作答：读取、提交、补写追问会话和判题结果。
+        ("GET", "/api/question-notebook/entries/lookup/by-question"),
+        ("POST", "/api/question-notebook/entries/upsert"),
+        ("PATCH", "/api/question-notebook/entries/7"),
     ],
 )
 def test_student_can_reach_the_chat_surface(guarded_client, method, path):
@@ -446,6 +472,17 @@ def test_student_can_reach_the_chat_surface(guarded_client, method, path):
         ("GET", "/api/settings/tools"),
         # Only attachment previews are opened among the file routes.
         ("GET", "/files/outputs/report.pdf"),
+        # 学习中心的四组接口同属官方的 "chat" 面，但学生没有这些页面。
+        ("GET", "/api/mastery-paths/topics"),
+        ("PUT", "/api/mastery-paths/topics/p1/sources"),
+        ("GET", "/api/calendar/events"),
+        ("GET", "/api/task-board"),
+        ("GET", "/api/task-board/events"),
+        ("GET", "/api/question-notebook/entries"),
+        ("POST", "/api/question-notebook/categories"),
+        ("GET", "/api/question-notebook/practice/queue"),
+        # 出题卡片只用三条；删除记录、分类、统计这些仍然拒绝。
+        ("DELETE", "/api/question-notebook/entries/7"),
     ],
 )
 def test_student_is_denied_everything_else(guarded_client, method, path):
@@ -461,7 +498,16 @@ def test_other_accounts_keep_their_access(guarded_client, student_app):
     # ``admin`` is not a learning account either, so the guard waves it through.
     as_payload("admin")
 
-    for path in ("/api/knowledge-bases", "/api/books", "/api/memory", "/api/sessions/s1/ask-hint"):
+    for path in (
+        "/api/knowledge-bases",
+        "/api/books",
+        "/api/memory",
+        "/api/sessions/s1/ask-hint",
+        "/api/mastery-paths/topics",
+        "/api/calendar/events",
+        "/api/task-board",
+        "/api/question-notebook/entries",
+    ):
         assert client.get(path).status_code == 200
     assert client.post("/api/voice/stt").status_code == 200
     assert tokens["admin-token"].role == "admin"
@@ -635,6 +681,177 @@ def test_other_accounts_still_reach_those_routes(outside_policy_client, name, me
     response = outside_policy_client.request(method, path, headers=_bearer(name))
 
     assert response.status_code not in {401, 403}, response.text
+
+
+# ---------------------------------------------------------------------------
+# Routers inside the learning policy, as mounted
+# ---------------------------------------------------------------------------
+
+# 学生走的是学习账号的 "chat" 面，官方每个版本都会往这个面里的路由器加新路由
+# （v1.7.6 就给掌握路径加了一条写接口，学生立刻可以调）。下面把学生实际能打到的
+# 路由逐条列出来：官方新增一条，这个测试就会失败，那一刻必须决定学生能不能用——
+# 能用就加进 ``_STUDENT_REACHABLE``，不能用就加进 ``STUDENT_DENIED_ROUTES`` 或
+# ``STUDENT_DENIED_PREFIXES``。
+
+# ``main.py`` 自己挂在学习守卫后面、不经过模块清单的两个路由器。
+_MOUNTED_BY_MAIN = {
+    "deeptutor.api.routers.plans:router": {"prefix": "/api/plans", "tags": ["plans"]},
+    "deeptutor.api.routers.courses:router": {"prefix": "/api/courses", "tags": ["courses"]},
+}
+
+_STUDENT_REACHABLE: set[tuple[str, str]] = {
+    # 自己的对话：列表、搜索、读取、改名、整理、删除和回收站。
+    ("GET", "/api/sessions"),
+    ("GET", "/api/sessions/capabilities"),
+    ("GET", "/api/sessions/recycle-bin"),
+    ("GET", "/api/sessions/search"),
+    ("POST", "/api/sessions/submission-replacement"),
+    ("DELETE", "/api/sessions/{session_id}"),
+    ("GET", "/api/sessions/{session_id}"),
+    ("PATCH", "/api/sessions/{session_id}"),
+    ("PUT", "/api/sessions/{session_id}/branch-selection"),
+    ("DELETE", "/api/sessions/{session_id}/messages/{message_id}"),
+    ("GET", "/api/sessions/{session_id}/messages/{message_id}/events"),
+    ("POST", "/api/sessions/{session_id}/migrate-watching"),
+    ("GET", "/api/sessions/{session_id}/organization"),
+    ("PATCH", "/api/sessions/{session_id}/organization"),
+    ("DELETE", "/api/sessions/{session_id}/purge"),
+    ("POST", "/api/sessions/{session_id}/quiz-results"),
+    ("PATCH", "/api/sessions/{session_id}/reply-language"),
+    ("POST", "/api/sessions/{session_id}/restore"),
+    ("GET", "/api/sessions/{session_id}/threads"),
+    # 出题卡片记住学生自己的作答。
+    ("GET", "/api/question-notebook/entries/lookup/by-question"),
+    ("POST", "/api/question-notebook/entries/upsert"),
+    ("PATCH", "/api/question-notebook/entries/{entry_id}"),
+    # 聊天页自己要读的：模式、附件限制、套餐额度、模型选项、界面偏好。
+    ("GET", "/api/capabilities/registered"),
+    ("GET", "/api/settings/chat-attachments"),
+    ("GET", "/api/settings/llm-options"),
+    ("GET", "/api/settings/display"),
+    ("GET", "/api/settings/page-customization"),
+    ("PUT", "/api/settings/page-customization/chat"),
+    ("PUT", "/api/settings/page-customization/learning"),
+    ("PUT", "/api/settings/ui"),
+    ("PUT", "/api/settings/draft"),
+    ("DELETE", "/api/settings/draft"),
+    ("GET", "/api/plans/me"),
+    ("GET", "/api/plans/operations/{operation_id}"),
+    ("GET", "/api/plans/operations/{operation_id}/settlement"),
+}
+
+
+def _mounted_learning_routes() -> list[tuple[str, str, str]]:
+    """``(guard, method, template)`` for every HTTP route a learning guard watches.
+
+    Mounted the way the app does it: module routers with the policy their
+    manifest declares, plus the routers ``main.py`` mounts by itself.
+    """
+    from deeptutor.api.module_routes import route_policies
+    from deeptutor.api.router_loader import RouterLoader
+    from deeptutor.modules.catalog import manifests
+
+    policies = route_policies()
+    mounts = [
+        (route["reference"], route["options"], route["auth"])
+        for module in manifests().values()
+        for route in module["routes"]
+        if route["auth"] in {"learning", "authenticated"}
+    ]
+    mounts += [(ref, options, "learning") for ref, options in _MOUNTED_BY_MAIN.items()]
+
+    rows = []
+    for reference, options, auth in mounts:
+        app = FastAPI()
+        RouterLoader(app).include(reference, **options, dependencies=policies[auth])
+        rows.extend((auth, method, template) for method, template in _http_routes(app))
+    return rows
+
+
+def _student_passes(auth: str, method: str, template: str, student) -> bool:
+    """Run the real guard of a route on a request for *template*, without its handler."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from deeptutor.api.routers.auth import require_learning_surface, require_non_student
+
+    guard = {"learning": require_learning_surface, "authenticated": require_non_student}[auth]
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": _concrete(template),
+        "query_string": b"",
+        "headers": [],
+        "route": SimpleNamespace(path=template),
+    }
+    try:
+        asyncio.run(guard(Request(scope), student))
+    except HTTPException as exc:
+        assert exc.status_code == 403, (method, template, exc.status_code)
+        return False
+    return True
+
+
+@pytest.fixture
+def student_payload(student_app):
+    _client, _admin, tokens, create_student = student_app
+    create_student()
+    return tokens["xiaoming-token"]
+
+
+def test_every_router_main_mounts_by_itself_is_accounted_for():
+    from deeptutor.api.main import _router_loader
+    from deeptutor.modules.catalog import manifests
+
+    manifest_refs = {
+        route["reference"] for module in manifests().values() for route in module["routes"]
+    }
+    # ``modules:router`` 只列出模块清单，登录即可读，对学生没有可用的东西。
+    unaccounted = set(_router_loader.records) - manifest_refs - set(_MOUNTED_BY_MAIN)
+    assert unaccounted <= {"deeptutor.api.routers.modules:router"}, sorted(unaccounted)
+
+
+def test_the_routes_a_student_can_reach_are_the_ones_listed(student_payload):
+    rows = _mounted_learning_routes()
+    reachable = {
+        (method, template)
+        for auth, method, template in rows
+        if _student_passes(auth, method, template, student_payload)
+    }
+
+    # The comparison must not pass by mounting nothing.
+    assert len(rows) >= 300 and reachable
+    assert reachable - _STUDENT_REACHABLE == set(), (
+        "A route a student can now call: decide whether a student may use it, then list it "
+        "in _STUDENT_REACHABLE or refuse it in STUDENT_DENIED_ROUTES / STUDENT_DENIED_PREFIXES."
+    )
+    assert _STUDENT_REACHABLE - reachable == set(), "Listed as reachable but no longer is."
+
+
+def test_the_learning_hub_stays_closed_to_a_student_as_mounted(student_payload):
+    from deeptutor.multi_user.student_access import (
+        STUDENT_DENIED_PREFIXES,
+        STUDENT_QUIZ_ANSWER_ROUTES,
+    )
+
+    hub = [
+        (auth, method, template)
+        for auth, method, template in _mounted_learning_routes()
+        if any(template == p or template.startswith(f"{p}/") for p in STUDENT_DENIED_PREFIXES)
+    ]
+    groups = {"/api/mastery-paths", "/api/calendar", "/api/task-board", "/api/question-notebook"}
+    assert groups <= {p for _a, _m, t in hub for p in groups if t.startswith(p)}
+
+    kept = {
+        (method, template)
+        for auth, method, template in hub
+        if _student_passes(auth, method, template, student_payload)
+    }
+    # 上游把出题卡片用的路由改名或删掉时，这里要跟着改。
+    assert kept == set(STUDENT_QUIZ_ANSWER_ROUTES)
 
 
 # ---------------------------------------------------------------------------

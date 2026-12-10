@@ -34,6 +34,13 @@
   （`auth.py`）：学生走同一套默认拒绝，其余账号与 `require_auth` 完全一致；这些路由和 `authenticated` 策略
   （`module_routes.route_policies()`）改用它。`tests/multi_user/test_student_access.py` 按真实挂载方式验证这几个路由器的
   每条路由对学生都是 403，并要求每个 `public` / `authenticated` 路由器都登记在案，新增一个就得先决定学生能不能用
+- [x] 1.11 学习账号的 `chat` 面里除了聊天，还有学习中心自己的四组接口：掌握路径、日历、任务看板、错题本。学生没有这些页面，
+  服务端却一直放行（官方 v1.7.6 还给掌握路径新增了一条写接口，学生立刻能调；错题本的新建分类这类写操作也能调）。
+  `student_access.STUDENT_DENIED_PREFIXES` 按路由模板的前缀整组拒绝，官方以后在这些前缀下再加路由也默认拒绝；
+  只给出题卡片留三条（`STUDENT_QUIZ_ANSWER_ROUTES`：按题读取作答、提交时写入、补写追问会话和判题结果），
+  它们只读写账号自己的记录、不调用模型，手机切走再回来刷新时做到一半的练习不会丢。
+  测试：合成路由逐条验证，另按真实挂载方式列出学生能打到的全部路由（`_STUDENT_REACHABLE`），官方新增一条就失败，
+  逼人当场决定学生能不能用；`main.py` 自己挂的路由器也必须登记在案
 
 ## 2. 拍照传题：中转站计量器放行图片（M1，后端）
 
@@ -79,6 +86,10 @@
   （自己的附件预览放行，子智能体连接查询对学生不发请求）
 - [x] 4.10 回合失败的提示：额度不够、没有套餐、套餐过期、临时失败、其他，各一句学生话术，统一指向管理员，
   带一个可以报给管理员的错误码（`turn-error.ts`）
+- [x] 4.11 服务端拒绝日历和任务看板之后，学生的浏览器不能再去同步它们：不然日历每 30 秒、任务看板在 SSE 失败后每 3 秒
+  各要一个 403（只收紧服务端时实测 45 秒 34 个）。`useShellFeatures()` 新增 `calendarReminders`、`taskBoard`、`questionBank`
+  三个开关，学生壳全关：`CalendarRuntime`、`TaskBoardRuntime` 不启动；出题卡片不请求错题本分类，也不画收藏星标和归类菜单。
+  测试：`tests/student-shell-hub-requests.spec.tsx`、`tests/quiz/QuizViewer.student.spec.tsx`
 
 ## 5. 管理员一键开学生账号（M1，前端）
 
