@@ -27,12 +27,11 @@ ARG RUSTUP_UPDATE_ROOT=https://mirrors.ustc.edu.cn/rust-static/rustup
 ARG RUSTUP_FALLBACK_INSTALL_URL=https://sh.rustup.rs
 
 # ============================================
-# Stage 1: Frontend Builder
+# Stage 1a: Frontend Dependencies
 # ============================================
 # Run on the build platform natively (not under QEMU emulation).
-# The output is platform-independent static assets (JS/HTML/CSS),
-# so there is no need to cross-compile this stage.
-FROM --platform=$BUILDPLATFORM node:22.23.4-slim AS frontend-builder
+# Both the production builder and development image reuse this dependency tree.
+FROM --platform=$BUILDPLATFORM node:22.23.4-slim AS frontend-deps
 
 ARG NPM_REGISTRY
 ARG NPM_REGISTRY_FALLBACK
@@ -53,6 +52,11 @@ RUN set -eux; \
         npm ci --legacy-peer-deps --registry="${NPM_REGISTRY_FALLBACK}"; \
     fi
 
+# ============================================
+# Stage 1b: Frontend Source
+# ============================================
+FROM frontend-deps AS frontend-source
+
 # Copy frontend source code
 COPY web/ ./
 
@@ -67,12 +71,19 @@ COPY deeptutor/__version__.py /app/deeptutor/__version__.py
 # DEEPTUTOR_API_BASE_URL (exported by the entrypoint on every start).
 RUN printf 'NEXT_PUBLIC_APP_VERSION=\n' > .env.local
 
+# ============================================
+# Stage 1c: Frontend Builder
+# ============================================
+# The output is platform-independent static assets (JS/HTML/CSS),
+# so there is no need to cross-compile this stage.
+FROM frontend-source AS frontend-builder
+
 # Build Next.js for production with standalone output
 # This allows runtime environment variable injection
 RUN npm run build
 
 # ============================================
-# Stage 1b: Node Runtime for Target Platform
+# Stage 1d: Node Runtime for Target Platform
 # ============================================
 # Provides the correctly-architected node binary for the final image.
 # Unlike frontend-builder (pinned to BUILDPLATFORM), this stage pulls
@@ -180,9 +191,9 @@ RUN set -eux; \
     fi
 
 # ============================================
-# Stage 3: Production Image
+# Stage 3: Shared Runtime Base
 # ============================================
-FROM python:3.11-slim AS production
+FROM python:3.11-slim AS runtime-base
 
 ARG APT_MIRROR
 ARG APT_FALLBACK
@@ -286,13 +297,6 @@ RUN rm -rf /usr/local/lib/python3.11/site-packages
 COPY --from=python-base /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=python-base /usr/local/bin /usr/local/bin
 
-# Copy built frontend from frontend-builder stage (standalone mode)
-# The standalone output contains a self-contained server.js + minimal node_modules
-# Static assets and public/ must be copied alongside standalone manually
-COPY --from=frontend-builder /app/web/.next/standalone/ ./web/
-COPY --from=frontend-builder /app/web/.next/static/ ./web/.next/static/
-COPY --from=frontend-builder /app/web/public/ ./web/public/
-
 # Copy application source code
 COPY deeptutor/ ./deeptutor/
 COPY deeptutor_cli/ ./deeptutor_cli/
@@ -330,7 +334,7 @@ RUN mkdir -p \
 RUN groupadd --system --gid 1000 deeptutor \
     && useradd --system --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin deeptutor \
     && install -d -o deeptutor -g deeptutor -m 0755 /home/deeptutor \
-    && chown -R deeptutor:deeptutor /app/data /app/web/.next
+    && chown -R deeptutor:deeptutor /app/data
 
 # supervisord config is split into two files so the production and development
 # images share one daemon-level [supervisord] section instead of duplicating it:
@@ -665,9 +669,22 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 ENTRYPOINT ["/app/entrypoint.sh"]
 
 # ============================================
-# Stage 4: Development Image (Optional)
+# Stage 4: Production Image
 # ============================================
-FROM production AS development
+FROM runtime-base AS production
+
+# The standalone output contains a self-contained server.js + minimal node_modules.
+# Static assets and public/ must be copied alongside standalone manually.
+COPY --from=frontend-builder /app/web/.next/standalone/ ./web/
+COPY --from=frontend-builder /app/web/.next/static/ ./web/.next/static/
+COPY --from=frontend-builder /app/web/public/ ./web/public/
+
+RUN chown -R deeptutor:deeptutor /app/web/.next
+
+# ============================================
+# Stage 5: Development Image (Optional)
+# ============================================
+FROM runtime-base AS development
 
 ARG APT_MIRROR
 ARG APT_FALLBACK
@@ -680,16 +697,18 @@ ARG PIP_INDEX_FALLBACK
 # `.next/standalone/`, a compiled server bundle carrying no sources, no
 # tsconfig and no scripts/. So the supervisor program below launched
 # `node scripts/dev.mjs` against a path that never existed, the dev frontend
-# went FATAL, and the image looked broken (#906). Taking the builder's tree
-# wholesale also stops the list from drifting each time web/ grows a
-# top-level entry. `--chown` during the copy avoids re-layering node_modules.
-COPY --chown=deeptutor:deeptutor --from=frontend-builder /app/web ./web
+# went FATAL, and the image looked broken (#906). Taking the source stage's
+# tree wholesale also stops the list from drifting each time web/ grows a
+# top-level entry. Crucially, this does not make the development target depend
+# on the production-only `npm run build`. `--chown` during the copy avoids
+# re-layering node_modules.
+COPY --chown=deeptutor:deeptutor --from=frontend-source /app/web ./web
 
 # `next dev` runs as the unprivileged deeptutor user (via `user=deeptutor` in
 # the supervisord config) and must create/write its build cache under
 # /app/web/.next, so give that user ownership of the web dir and the cache.
-# The production build copied in above is not reusable by `next dev`, so it
-# starts from an empty cache rather than a half-valid one.
+# The build context excludes local `.next` output; clear the path defensively
+# so `next dev` always starts with an empty, writable cache.
 RUN rm -rf /app/web/.next \
     && mkdir -p /app/web/.next \
     && chown deeptutor:deeptutor /app/web /app/web/.next

@@ -54,15 +54,19 @@ def test_skill_help_has_english_baseline_and_round_trips_languages() -> None:
     app.add_typer(skill_app, name="skill")
     app.add_typer(skill_app, name="skills")
     runner = CliRunner()
+    # 官方 v1.7.6 移除了 skill login / logout / update（发布改走 EduHub 的 PR 流程），
+    # 现在只剩 search / install / list / remove。
     skill_commands = (
         ["skill", "--help"],
-        ["skill", "login", "--help"],
-        ["skill", "logout", "--help"],
-        ["skill", "update", "--help"],
+        ["skill", "search", "--help"],
+        ["skill", "install", "--help"],
+        ["skill", "list", "--help"],
+        ["skill", "remove", "--help"],
         ["skills", "--help"],
-        ["skills", "login", "--help"],
-        ["skills", "logout", "--help"],
-        ["skills", "update", "--help"],
+        ["skills", "search", "--help"],
+        ["skills", "install", "--help"],
+        ["skills", "list", "--help"],
+        ["skills", "remove", "--help"],
     )
 
     localize_typer_help(app, language="en")
