@@ -29,6 +29,11 @@
   测试：`tests/agents/chat/test_student_tool_surface.py`、`tests/agents/question/test_pipeline.py`
 - [x] 1.9 回合以错误结束时，错误事件带上 `plan_error_code`（准入不足、无套餐、套餐过期、照片过多等），
   前端据此给学生一句看得懂的话，而不是服务端的英文内部说明（`tests/runtime/test_orchestrator.py`）
+- [x] 1.10 挂在 `public` / `authenticated` 下的 HTTP 路由原本不经过 `require_learning_surface`，学生用普通登录就能调：
+  MarginNote4 配对与设备管理、输出文件、工作区文件（含渲染存储与清理）、文件预览、插件。新增 `require_non_student`
+  （`auth.py`）：学生走同一套默认拒绝，其余账号与 `require_auth` 完全一致；这些路由和 `authenticated` 策略
+  （`module_routes.route_policies()`）改用它。`tests/multi_user/test_student_access.py` 按真实挂载方式验证这几个路由器的
+  每条路由对学生都是 403，并要求每个 `public` / `authenticated` 路由器都登记在案，新增一个就得先决定学生能不能用
 
 ## 2. 拍照传题：中转站计量器放行图片（M1，后端）
 

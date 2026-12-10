@@ -5,8 +5,9 @@ to pair with this DeepTutor instance and push synced study data.
 
 Authentication layers:
 * ``/pair``, ``/devices``, ``/status`` -- DeepTutor session auth (the logged-in
-  user manages their own devices). The router is mounted with ``_auth`` in
-  ``main.py``.
+  user manages their own devices), through ``_auth`` below. A student account
+  is refused: the router is mounted ``public`` and so never runs the learning
+  policy that keeps students on the chat surface.
 * ``/sync``, ``/heartbeat`` -- device-token auth via
   ``Authorization: MarginNote <device_id>:<token>``. The Add-on stores the
   token received at pairing time.
@@ -24,14 +25,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.auth import require_non_student
 from deeptutor.capabilities.marginnote4.models import MarginNoteObject, SyncBatch
 from deeptutor.capabilities.marginnote4.store import MarginNoteStore, resolve_db_path
 from deeptutor.services.path_service import PathService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-_auth = [Depends(require_auth)]
+_auth = [Depends(require_non_student)]
 
 # Upper bound on objects (and tombstones) accepted from one sync request.
 MAX_SYNC_BATCH = 2000

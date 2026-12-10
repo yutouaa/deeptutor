@@ -6,15 +6,32 @@ from deeptutor.api.router_loader import RouterLoader
 from deeptutor.modules.catalog import manifests, module_enabled
 
 
-def mount_module_routes(app: FastAPI, loader: RouterLoader) -> None:
-    from deeptutor.api.routers.auth import require_admin, require_auth, require_learning_surface
+def route_policies() -> dict[str, list]:
+    """Mount-level dependencies of each ``auth`` value a module route may declare.
 
-    policies = {
+    ``public`` routers authenticate inside their own routes (or not at all), so
+    each of those routes has to keep a student account out by itself.
+    ``authenticated`` is any signed-in account, except that a student only
+    gets the chat surface.
+    """
+    from deeptutor.api.routers.auth import (
+        require_admin,
+        require_learning_surface,
+        require_non_student,
+    )
+
+    return {
         "public": [],
-        "authenticated": [Depends(require_auth)],
+        "authenticated": [Depends(require_non_student)],
         "learning": [Depends(require_learning_surface)],
         "admin": [Depends(require_admin)],
     }
+
+
+def mount_module_routes(app: FastAPI, loader: RouterLoader) -> None:
+    from deeptutor.api.routers.auth import require_auth
+
+    policies = route_policies()
     routes = [
         route
         for name, module in manifests().items()

@@ -12,7 +12,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from deeptutor.api.routers.auth import AUTH_COOKIE_NAME, require_admin, require_auth
+from deeptutor.api.routers.auth import (
+    AUTH_COOKIE_NAME,
+    require_admin,
+    require_auth,
+    require_non_student,
+)
 from deeptutor.plugins.catalog import load_catalog
 from deeptutor.plugins.distribution import CatalogInstallManager, PluginDistributionError
 from deeptutor.plugins.frontend import (
@@ -52,11 +57,14 @@ _FRONTEND_CSP = (
 
 
 async def _require_authenticated(request: Request):
-    return await require_auth(
+    payload = await require_auth(
         authorization=request.headers.get("Authorization"),
         dt_token=request.cookies.get(AUTH_COOKIE_NAME),
         request=request,
     )
+    # This router is mounted ``public``, so the learning policy never runs for
+    # it: every plugin route and page keeps a student account out here.
+    return await require_non_student(request=request, payload=payload)
 
 
 async def _require_admin(request: Request):
