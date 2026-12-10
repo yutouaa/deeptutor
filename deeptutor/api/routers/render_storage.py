@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.auth import require_non_student
 from deeptutor.multi_user.session_handoff import is_loopback_host
 from deeptutor.services.auth import TokenPayload
 from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
@@ -58,7 +58,7 @@ async def render_storage(
     workspace_id: str,
     workspace_item_id: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Return the original path and a preview of reproducible render files."""
     try:
@@ -76,7 +76,7 @@ async def clean_render_cache(
     workspace_item_id: str,
     payload: RenderCleanupPayload,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Clean a reviewed render directory while excluding active writers."""
     from deeptutor.services.session import get_session_store
@@ -115,7 +115,7 @@ async def reveal_render_file(
     workspace_id: str,
     workspace_item_id: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Select an artifact in the local desktop file manager."""
     if not _local_browser(request, require_origin=True):
@@ -139,7 +139,7 @@ async def chat_output_file_storage(
     workspace_id: str,
     workspace_item_id: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Return the local path of a generated chat tool attachment."""
     try:
@@ -160,7 +160,7 @@ async def remove_chat_output_file(
     workspace_item_id: str,
     payload: GeneratedOutputCleanupPayload,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Remove an unchanged workspace copy while retaining the chat snapshot."""
     from deeptutor.services.session import get_session_store
@@ -198,7 +198,7 @@ async def reveal_chat_output_file(
     workspace_id: str,
     workspace_item_id: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Select a generated chat attachment in the local desktop file manager."""
     if not _local_browser(request, require_origin=True):

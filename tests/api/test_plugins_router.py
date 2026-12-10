@@ -307,11 +307,17 @@ async def test_host_auth_dependencies_receive_request_credentials(
         captured["dt_token"] = dt_token or ""
         return "payload"
 
+    async def fake_require_non_student(*, request, payload: str) -> str:
+        # The student check runs on what ``require_auth`` returned.
+        captured["student_check"] = payload
+        return payload
+
     async def fake_require_admin(*, payload: str) -> str:
         captured["admin_payload"] = payload
         return "admin"
 
     monkeypatch.setattr(plugins, "require_auth", fake_require_auth)
+    monkeypatch.setattr(plugins, "require_non_student", fake_require_non_student)
     monkeypatch.setattr(plugins, "require_admin", fake_require_admin)
 
     await plugins._require_authenticated(request)
@@ -320,6 +326,7 @@ async def test_host_auth_dependencies_receive_request_credentials(
     assert captured == {
         "authorization": "Bearer host-token",
         "dt_token": "host-cookie",
+        "student_check": "payload",
         "admin_payload": "payload",
     }
 
@@ -396,6 +403,11 @@ def test_http_route_auth_is_enforced_by_host_without_forwarding_credentials(
     async def reject_admin(*, payload: object = None) -> None:
         raise HTTPException(status_code=403, detail="Admin access required")
 
+    async def pass_through(*, request: object = None, payload: object = None) -> object:
+        return payload
+
+    # The fake logins above return a plain string, not an account to inspect.
+    monkeypatch.setattr(plugins, "require_non_student", pass_through)
     state = registry.state_snapshot()
     manifest = parse_manifest(state["plugins"]["org.deeptutor.learning_echo"]["manifest"])
     for policy, reject in (("authenticated", reject_auth), ("admin", reject_admin)):

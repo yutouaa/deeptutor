@@ -12,7 +12,7 @@ from deeptutor.api.desktop_files import (
     desktop_file_headers,
     desktop_file_request,
 )
-from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.auth import require_non_student
 from deeptutor.multi_user.context import get_current_user_or_none
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import get_current_path_service, get_path_service_for_scope
@@ -89,7 +89,7 @@ def _resolve_partner_output(relative_path: str) -> Path | None:
 async def read_output(
     output_path: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> FileResponse:
     """Serve one allowlisted artifact from the authenticated user's reach."""
     try:

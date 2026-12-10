@@ -92,8 +92,10 @@ def test_preview_route_requires_authentication(monkeypatch) -> None:
         # coming from include_context are raw Depends (.dependency).
         return getattr(dependency, "call", None) or getattr(dependency, "dependency", None)
 
+    # ``require_non_student`` signs the caller in through ``require_auth`` and
+    # also keeps a student account (chat surface only) out of the preview.
     assert all(
-        any(_dep_call(dependency) is auth.require_auth for dependency in route.dependencies)
+        any(_dep_call(dependency) is auth.require_non_student for dependency in route.dependencies)
         for route in routes
     )
     monkeypatch.setattr(auth, "AUTH_ENABLED", True)

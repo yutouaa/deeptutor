@@ -14,7 +14,7 @@ from deeptutor.api.desktop_files import (
     desktop_file_headers,
     desktop_file_request,
 )
-from deeptutor.api.routers.auth import require_auth
+from deeptutor.api.routers.auth import require_non_student
 from deeptutor.api.routers.render_storage import router as render_storage_router
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import user_context
@@ -366,7 +366,7 @@ async def read_workspace_item(
     workspace_id: str,
     workspace_item_id: str,
     request: Request,
-    _auth: TokenPayload | None = Depends(require_auth),
+    _auth: TokenPayload | None = Depends(require_non_student),
 ) -> FileResponse:
     service = get_content_workspace_service()
     desktop_request = desktop_file_request(request)

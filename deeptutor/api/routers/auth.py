@@ -874,6 +874,23 @@ async def require_learning_surface(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
 
+async def require_non_student(
+    request: Request,
+    payload: TokenPayload | None = Depends(require_auth),
+) -> TokenPayload | None:
+    """``require_auth`` for routes that are mounted outside the learning policy.
+
+    Routers mounted ``public`` or ``authenticated`` never run
+    ``require_learning_surface``, so a student account would reach them with a
+    plain sign-in. A student gets the same default-deny here (only the chat
+    surface and its few read-only extras pass); every other account is treated
+    exactly as ``require_auth`` treats it.
+    """
+    if payload is not None and _is_student_payload(payload):
+        _assert_student_route(request, _resolved_route_path(request))
+    return payload
+
+
 def _local_admin_token_payload() -> TokenPayload:
     """Synthetic admin payload used when AUTH_ENABLED=false.
 

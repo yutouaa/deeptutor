@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from fastapi import Depends, FastAPI, WebSocket
 from fastapi.testclient import TestClient
@@ -503,6 +504,137 @@ def test_student_websockets_are_limited_to_chat(student_app, monkeypatch):
     with client.websocket_connect("/ws/books?token=admin-token") as ws:
         assert ws.receive_json() == {"ok": True}
     assert tokens["xiaoming-token"].role == "user"
+
+
+# ---------------------------------------------------------------------------
+# Routers mounted outside the learning policy
+# ---------------------------------------------------------------------------
+
+# A router mounted ``public`` or ``authenticated`` never runs
+# ``require_learning_surface``, so the guard tests above (synthetic routes
+# wrapped in it) say nothing about it. Every such router is accounted for in
+# one of the two sets below; a new one has to be added to one of them, which is
+# the moment to decide what a student may do there.
+_OPEN_TO_STUDENTS = {
+    # Sign-in, profile and password: the account's own business.
+    "deeptutor.api.routers.auth:router",
+    # Interface language and theme, read before anyone has signed in.
+    "deeptutor.api.routers.settings:public_router",
+    # WebSockets: ``ws_require_auth`` opens the chat socket and the
+    # answer-judging socket for a student and closes every other one.
+    "deeptutor.api.routers.unified_ws:router",
+    "deeptutor.api.routers.quiz_judge:router",
+    "deeptutor.api.routers.book:ws_router",
+    "deeptutor.api.routers.knowledge:ws_router",
+    "deeptutor.api.routers.mastery_path:ws_router",
+    "deeptutor.api.routers.partners:ws_router",
+    "deeptutor.api.routers.partner_groups:ws_router",
+    "deeptutor.api.routers.question:ws_router",
+}
+# HTTP routers that refuse a student themselves (``require_non_student``).
+_REFUSE_STUDENTS = {
+    "deeptutor.api.routers.marginnote4:router",
+    "deeptutor.api.routers.outputs:router",
+    "deeptutor.api.routers.workspace:files_router",
+    "deeptutor.api.routers.plugins:router",
+    "deeptutor.api.routers.file_preview:router",
+}
+# The MarginNote add-on signs these with a device token instead of a login.
+_DEVICE_TOKEN_ROUTES = {
+    ("POST", "/api/marginnote4/sync"),
+    ("POST", "/api/marginnote4/heartbeat"),
+}
+
+
+def test_every_router_outside_the_learning_policy_is_accounted_for():
+    from deeptutor.modules.catalog import manifests
+
+    mounted = {
+        route["reference"]
+        for module in manifests().values()
+        for route in module["routes"]
+        if route["auth"] in {"public", "authenticated"}
+    }
+
+    assert not mounted - _OPEN_TO_STUDENTS - _REFUSE_STUDENTS
+
+
+@pytest.fixture
+def outside_policy_client(student_app):
+    """The routers a student must not use, mounted exactly as the app mounts them."""
+    from deeptutor.api.module_routes import route_policies
+    from deeptutor.api.router_loader import RouterLoader
+    from deeptutor.modules.catalog import manifests
+
+    _client, _admin, _tokens, create_student = student_app
+    create_student()
+    create_student("liming", preset="standard")
+
+    app = FastAPI()
+    loader = RouterLoader(app)
+    policies = route_policies()
+    for module in manifests().values():
+        for route in module["routes"]:
+            if route["reference"] in _REFUSE_STUDENTS:
+                loader.include(
+                    route["reference"],
+                    **route["options"],
+                    dependencies=policies[route["auth"]],
+                )
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _bearer(name: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {name}-token"}
+
+
+def _concrete(template: str) -> str:
+    return re.sub(r"\{[^}]+\}", "x", template)
+
+
+def _http_routes(app: FastAPI):
+    """Every (method, path template) the app serves, from its OpenAPI document."""
+    for template, operations in app.openapi()["paths"].items():
+        for method in operations:
+            if method.upper() in {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"}:
+                yield method.upper(), template
+
+
+def test_student_is_refused_on_every_route_outside_the_learning_policy(outside_policy_client):
+    client = outside_policy_client
+    routes = [row for row in _http_routes(client.app) if row not in _DEVICE_TOKEN_ROUTES]
+
+    # The loop must not pass by covering nothing.
+    assert len(routes) >= 20
+    for method, template in routes:
+        response = client.request(method, _concrete(template), headers=_bearer("xiaoming"))
+        assert response.status_code == 403, (method, template, response.status_code)
+
+
+def test_marginnote_device_routes_take_a_device_token_not_a_login(outside_policy_client):
+    client = outside_policy_client
+
+    for method, path in sorted(_DEVICE_TOKEN_ROUTES):
+        response = client.request(method, path, headers=_bearer("xiaoming"), json={})
+        assert response.status_code == 401, (method, path)
+
+
+@pytest.mark.parametrize("name", ["admin", "liming"])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/files/outputs/report.pdf"),
+        ("GET", "/api/marginnote4/status"),
+        ("GET", "/api/marginnote4/devices"),
+        ("GET", "/api/plugins/state"),
+        ("GET", "/api/plugins/catalog"),
+        ("GET", "/api/file-preview/pdf"),
+    ],
+)
+def test_other_accounts_still_reach_those_routes(outside_policy_client, name, method, path):
+    response = outside_policy_client.request(method, path, headers=_bearer(name))
+
+    assert response.status_code not in {401, 403}, response.text
 
 
 # ---------------------------------------------------------------------------
