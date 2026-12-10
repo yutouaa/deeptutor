@@ -130,6 +130,9 @@ import { useConnectedAgentKinds } from "@/hooks/useConnectedAgentKinds";
 import { usePartner } from "@/hooks/usePartnerRoster";
 import { AnswererMark } from "@/features/chat/trace/AnswererMark";
 import { answererOf, parseAnswerBy } from "@/features/chat/trace/answerer";
+import { useShellFeatures } from "@/features/student-shell/features";
+import { SentPhotos } from "@/features/student-shell/SentPhotos";
+import { studentTurnError } from "@/features/student-shell/turn-error";
 import {
   authoritativeResearchReport,
   isConfirmedResearchFollowup,
@@ -1436,8 +1439,10 @@ export const UserMessage = memo(function UserMessage({
     useImeComposing();
   // Connected subagents ride in knowledge_bases (same selection path) but are
   // agents, not KBs — this maps a selected name to its backend kind so the
-  // reference chip can badge it with the agent's brand icon.
-  const agentKinds = useConnectedAgentKinds();
+  // reference chip can badge it with the agent's brand icon. A student has no
+  // connected agents, so the lookup is skipped for them.
+  const { student: isStudentShell } = useShellFeatures();
+  const agentKinds = useConnectedAgentKinds(!isStudentShell);
   const consultation = useConsultationReference(msg.requestSnapshot?.config);
   // ``msg.id`` can be a negative client-side sentinel for optimistic
   // (just-sent, not yet reconciled with the server) rows. We still allow
@@ -1507,6 +1512,15 @@ export const UserMessage = memo(function UserMessage({
     const payload = readAnswerAttachment(attachment);
     return payload ? [payload] : [];
   });
+  // A student's photo is the question itself: it is drawn large in the bubble
+  // (below) and left out of the quiet reference row.
+  const studentPhotos = isStudentShell
+    ? (msg.attachments ?? []).flatMap((attachment) => {
+        const src = attachment.type === "image" ? imageSrcForAttachment(attachment) : null;
+        return src ? [{ attachment, src }] : [];
+      })
+    : [];
+  const shownAsPhoto = new Set(studentPhotos.map((photo) => photo.attachment));
   const refTreeItems: ContextTreeItem[] = [
     ...(consultation ? [{
       key: `${consultation.kind}-${consultation.id}`,
@@ -1515,7 +1529,7 @@ export const UserMessage = memo(function UserMessage({
       label: consultation.name,
       onClick: onOpenConsultation,
     }] : []),
-    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a)).map((a, ai): ContextTreeItem => {
+    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a) && !shownAsPhoto.has(a)).map((a, ai): ContextTreeItem => {
       const filename = a.filename || t("Attachment");
       const spec = docIconFor(filename);
       const src = a.type === "image" ? imageSrcForAttachment(a) : null;
@@ -1748,6 +1762,7 @@ export const UserMessage = memo(function UserMessage({
                 ))}
               </div>
             ) : null}
+            <SentPhotos sources={studentPhotos.map((photo) => photo.src)} />
             <div dir="auto" className="whitespace-pre-wrap"><LearningText size={14}>{msg.content}</LearningText></div>
           </div>
         )}
@@ -1969,6 +1984,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDetachThread?: (thread: SessionSummary) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const shell = useShellFeatures();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
   // message without threads costs a miss and no render branch.
   const threadsForMessage = (messageId?: number) =>
@@ -2305,7 +2321,9 @@ export const ChatMessageList = memo(function ChatMessageList({
             : null;
         const showDelete = deletableTurnUserId != null;
 
-        const costSummary = msgDone ? messageUsage(msg.events) : null;
+        // Token and cost figures are the administrator's concern; a student
+        // sees a reply, not what it cost.
+        const costSummary = msgDone && shell.usageStats ? messageUsage(msg.events) : null;
 
         return (
           <div
@@ -2357,13 +2375,24 @@ export const ChatMessageList = memo(function ChatMessageList({
                 </div>
               );
               if (!terminalError && !emptyResponse) return null;
+              // A student reads our own sentence, not the server's English
+              // ("Normal and add-on points cannot reserve this request").
+              const studentError =
+                shell.student && terminalError ? studentTurnError(terminalError, t) : null;
               return (
                 <div role="alert" className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
                   <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
-                    {terminalError?.content || (terminalError
-                      ? t("The turn was interrupted.")
-                      : t("No response was generated. Please try again."))}
+                    {studentError
+                      ? studentError.message
+                      : terminalError?.content || (terminalError
+                        ? t("The turn was interrupted.")
+                        : t("No response was generated. Please try again."))}
+                    {studentError?.code ? (
+                      <span className="mt-0.5 block text-[10.5px] text-[var(--muted-foreground)]">
+                        {t("Error code: {{code}}", { code: studentError.code })}
+                      </span>
+                    ) : null}
                   </span>
                   {showRegenerate ? (
                     <button
@@ -2396,7 +2425,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onCopy={onCopyAssistantMessage}
                       />
                     )}
-                    {showActions && !compactActions && (
+                    {showActions && !compactActions && shell.voice && (
                       <>
                         <PlayAudioButton
                           playbackRate={voiceRate}

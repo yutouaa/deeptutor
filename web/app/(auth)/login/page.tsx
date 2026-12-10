@@ -2,9 +2,10 @@
 
 import { Suspense, useCallback, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { adoptStudentLanguage } from "@/features/student-shell/language";
 import { login, fetchAuthStatus, checkIsFirstUser } from "@/lib/auth";
+import { shellProfileForStatus } from "@/lib/shell-profile";
 import {
   inheritLoginHash,
   normalizeInternalReturnPath,
@@ -61,10 +62,19 @@ function LoginPageContent() {
     const result = await login(username, password);
 
     if (result.ok) {
+      // The next page is drawn for whoever just signed in, so find out who that
+      // is first: a student must never see the full app for a frame, and their
+      // password form is the account page, not the profile page.
+      const student = shellProfileForStatus(await fetchAuthStatus()) === "student";
+      if (student) await adoptStudentLanguage();
       // A password an admin assigned is temporary by definition — send the
       // owner straight to the form rather than letting them settle in with it.
       router.replace(
-        result.mustChangePassword ? "/profile?change=1" : resolvedNext(),
+        result.mustChangePassword
+          ? student
+            ? "/account?change=1"
+            : "/profile?change=1"
+          : resolvedNext(),
       );
     } else {
       setError(readableLoginError(result.error));
@@ -164,14 +174,10 @@ function LoginPageContent() {
         </form>
       </div>
 
+      {/* Accounts are handed out by the administrator: there is no sign-up to
+          offer, and the first-administrator setup redirects on its own above. */}
       <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-        {t("Don't have an account?")}{" "}
-        <Link
-          href="/register"
-          className="text-[var(--primary)] hover:underline font-medium"
-        >
-          {t("Create one")}
-        </Link>
+        {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
       </p>
 
       <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">

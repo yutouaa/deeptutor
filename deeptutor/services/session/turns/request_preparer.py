@@ -381,8 +381,12 @@ class TurnRequestPreparer:
         )
         try:
             from deeptutor.multi_user.learning_access import apply_learning_policy
+            from deeptutor.multi_user.student_access import apply_student_policy
 
             payload = apply_learning_policy({**payload, "capability": capability})
+            # Student accounts: modes, tools, knowledge bases and attachments
+            # are narrowed here on the server, whatever the browser sent.
+            payload = apply_student_policy(payload, workspace_mode=workspace_mode)
         except PermissionError as exc:
             raise RuntimeError(str(exc)) from exc
 

@@ -10,7 +10,9 @@ import { listSubagentConnections } from "@/lib/subagents-api";
  * KB name is known (e.g. the sent-message reference chip).
  *
  * Module-cached so it fetches once across all consumers; returns `{}` until
- * loaded, so callers degrade gracefully to the default icon.
+ * loaded, so callers degrade gracefully to the default icon. Pass
+ * `enabled = false` for an account that has no connected agents (a student):
+ * the request would only be refused.
  */
 let cache: Record<string, string> | null = null;
 let inflight: Promise<void> | null = null;
@@ -31,9 +33,12 @@ function ensureLoaded(): void {
     });
 }
 
-export function useConnectedAgentKinds(): Record<string, string> {
+const NO_KINDS: Record<string, string> = {};
+
+export function useConnectedAgentKinds(enabled = true): Record<string, string> {
   const [map, setMap] = useState<Record<string, string>>(() => cache ?? {});
   useEffect(() => {
+    if (!enabled) return;
     listeners.add(setMap);
     if (cache) {
       // Loaded by another consumer between our render and this effect — deliver
@@ -46,6 +51,6 @@ export function useConnectedAgentKinds(): Record<string, string> {
     return () => {
       listeners.delete(setMap);
     };
-  }, []);
-  return map;
+  }, [enabled]);
+  return enabled ? map : NO_KINDS;
 }

@@ -10,6 +10,11 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
+from deeptutor.multi_user.student_access import (
+    STUDENT_TURN_FLAG,
+    current_user_is_student,
+    student_builtin_tools,
+)
 from deeptutor.services.session.artifact_attachments import (
     artifact_attachments,
     fill_preview_text,
@@ -661,6 +666,12 @@ class TurnExecutor:
             from deeptutor.services.skill.runtime import skill_context
 
             active_skills, skills_manifest = skill_context()
+            student_turn = current_user_is_student()
+            if student_turn:
+                # No read_skill tool is mounted for a student, so a skills
+                # list (and the bodies of "always" skills) would only add
+                # unreadable administrator content to every prompt.
+                active_skills, skills_manifest = "", ""
 
             # Chat capability uses the lightweight manifest + read_source
             # affordance (no upstream LLM call, no wholesale-dump into the
@@ -1030,8 +1041,10 @@ class TurnExecutor:
                 conversation_history=conversation_history,
                 enabled_tools=payload.get("tools"),
                 # A side chat stays isolated from global memory and every
-                # other auto-mounted built-in.
-                allowed_builtin_tools=[] if side_chat_context else None,
+                # other auto-mounted built-in. A student account mounts only
+                # the built-ins its preset names (the always-on web_fetch /
+                # github / cron / memory tools would otherwise ride along).
+                allowed_builtin_tools=[] if side_chat_context else student_builtin_tools(),
                 active_capability=payload.get("capability"),
                 knowledge_bases=payload.get("knowledge_bases", []),
                 attachments=attachments,
@@ -1064,6 +1077,9 @@ class TurnExecutor:
                     ),
                 ),
                 metadata={
+                    # Lets the loop and question pipelines drop the workspace
+                    # surface (files, notes, export card) for a student.
+                    STUDENT_TURN_FLAG: student_turn,
                     "conversation_summary": history_result.conversation_summary,
                     "conversation_context_text": conversation_context_text,
                     "history_token_count": history_result.token_count,

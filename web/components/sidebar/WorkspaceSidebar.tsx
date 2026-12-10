@@ -12,6 +12,7 @@ import { LogoutButton } from "@/components/auth/LogoutButton";
 import { AdminLink } from "@/components/auth/AdminLink";
 import { ProfileLink } from "@/components/auth/ProfileLink";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
+import { useShellFeatures } from "@/features/student-shell/features";
 import {
   deleteSession,
   listAllSessions,
@@ -43,6 +44,9 @@ export default function WorkspaceSidebar() {
     sessionStatuses,
     sidebarRefreshToken,
   } = useChatStateAdapter();
+  // A student's sidebar has no mastery or reading groups, and those listings are
+  // closed to the account, so they are not requested at all.
+  const { student } = useShellFeatures();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [masteryTopics, setMasteryTopics] = useState<MasteryTopicLabel[]>([]);
   const [readingCollections, setReadingCollections] = useState<
@@ -62,8 +66,12 @@ export default function WorkspaceSidebar() {
       const [nextSessions, nextTopics, nextCollections] =
         await Promise.all([
           listAllSessions({ force: true }),
-          fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
-          fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
+          student
+            ? Promise.resolve([] as MasteryTopicLabel[])
+            : fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
+          student
+            ? Promise.resolve([] as ReadingCollectionLabel[])
+            : fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
       setSessions(nextSessions);
       setMasteryTopics(nextTopics);
@@ -74,7 +82,7 @@ export default function WorkspaceSidebar() {
     } finally {
       setLoadingSessions(false);
     }
-  }, []);
+  }, [student]);
 
   // First mount shows the skeleton; subsequent refreshes triggered by
   // ``sidebarRefreshToken`` (STREAM_END, server-side session bind,
@@ -146,6 +154,19 @@ export default function WorkspaceSidebar() {
     newSession({ workspaceId: activeWorkspaceId() || null });
     navigateTask("/chat", router.push);
   }, [newSession, router]);
+
+  // The student shell's three entries are the same page in different modes:
+  // a fresh draft that already carries the mode, so nothing else needs picking.
+  const handleStartMode = useCallback(
+    (capability: string) => {
+      newSession({
+        workspaceId: activeWorkspaceId() || null,
+        capability: capability || null,
+      });
+      navigateTask("/chat", router.push);
+    },
+    [newSession, router],
+  );
 
   // A study conversation opens on its own path, not in the main chat: the
   // outline, the waypoint header and the tutor's own composer are the context
@@ -237,6 +258,7 @@ export default function WorkspaceSidebar() {
       activeSessionId={selectedSessionId}
       loadingSessions={loadingSessions}
       onNewChat={handleNewChat}
+      onStartMode={handleStartMode}
       onSelectSession={handleSelectSession}
       onRenameSession={handleRenameSession}
       onDeleteSession={handleDeleteSession}

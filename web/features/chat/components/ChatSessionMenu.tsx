@@ -55,6 +55,8 @@ interface ChatSessionMenuProps {
   /** It now lives in another workspace; the page should follow it there. */
   onMoved: (row: SessionDetail) => void;
   onDeleted: () => void;
+  /** Rename, organize and delete only: no notebook, export or task items. */
+  minimal?: boolean;
 }
 
 export default function ChatSessionMenu({
@@ -72,6 +74,7 @@ export default function ChatSessionMenu({
   onOrganized,
   onMoved,
   onDeleted,
+  minimal = false,
 }: ChatSessionMenuProps) {
   const { t } = useTranslation();
   const { board: taskBoard } = useTaskBoard();
@@ -223,7 +226,7 @@ export default function ChatSessionMenu({
                 onMoveWorkspace={moveToWorkspace}
                 onDelete={remove}
                 onDone={close}
-                extra={
+                extra={minimal ? undefined : (
                   <>
                     {taskLinks?.task_ids.length ? (
                       <SessionMenuItem
@@ -263,7 +266,7 @@ export default function ChatSessionMenu({
                       }}
                     />
                   </>
-                }
+                )}
               />
             </div>,
             document.body,

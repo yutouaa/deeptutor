@@ -13,17 +13,12 @@ from deeptutor.modules.catalog import manifests, module_enabled
 from deeptutor.runtime.mode import RunMode, set_mode
 from deeptutor.services.i18n import localize_typer_help, t
 
-from .book import register as register_book
 from .chat import register as register_chat
 from .common import build_turn_request, console, maybe_run
 from .config_cmd import register as register_config
 from .doctor import register as register_doctor
 from .init_cmd import register as register_init
-from .kb import register as register_kb
-from .memory import register as register_memory
 from .module import register as register_module
-from .notebook import register as register_notebook
-from .partner import register as register_partner
 from .plugin import register as register_plugin
 from .provider_cmd import register as register_provider
 from .session_cmd import register as register_session
@@ -40,50 +35,47 @@ app = typer.Typer(
     add_completion=False,
 )
 
-partner_app = typer.Typer(help=t("cli.partner_help", "Manage partners (IM-connected companions)."))
 chat_app = typer.Typer(help=t("cli.chat_help", "Interactive chat REPL."))
-kb_app = typer.Typer(help=t("cli.kb_help", "Manage knowledge bases."))
 skill_app = typer.Typer(help=t("cli.skill_help", "Manage skills and install from hubs (ClawHub, …)."))
-memory_app = typer.Typer(help=t("cli.memory_help", "View and manage lightweight memory."))
 plugin_app = typer.Typer(help=t("cli.plugin_help", "List plugins."))
 config_app = typer.Typer(help=t("cli.config_help", "Inspect and apply configuration."))
 session_app = typer.Typer(help=t("cli.session_help", "Manage shared sessions."))
-notebook_app = typer.Typer(help=t("cli.notebook_help", "Manage notebooks and imported markdown records."))
 provider_app = typer.Typer(help=t("cli.provider_help", "Manage provider OAuth login."))
-book_app = typer.Typer(help=t("cli.book_help", "Manage interactive Books (BookEngine)."))
 workspace_app = typer.Typer(help=t("cli.workspace_help", "Manage the user content workspace."))
 
-app.add_typer(partner_app, name="partner")
 app.add_typer(chat_app, name="chat")
-app.add_typer(kb_app, name="kb")
 app.add_typer(skill_app, name="skill")
 app.add_typer(skill_app, name="skills")  # alias: `deeptutor skills …`
-app.add_typer(memory_app, name="memory")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(config_app, name="config")
 app.add_typer(session_app, name="session")
-app.add_typer(notebook_app, name="notebook")
 app.add_typer(provider_app, name="provider")
-app.add_typer(book_app, name="book")
 app.add_typer(workspace_app, name="workspace")
 
-register_partner(partner_app)
 register_chat(chat_app)
-register_kb(kb_app)
 register_skill(skill_app)
-register_memory(memory_app)
 register_plugin(plugin_app)
 register_config(config_app)
 register_session(session_app)
-register_notebook(notebook_app)
 register_provider(provider_app)
-register_book(book_app)
 register_workspace(workspace_app)
+
+# Command groups that belong to an optional module are registered from the module
+# manifests below, so a core-only install never imports them. The manifests only
+# carry a generic "Manage kb." line; keep the descriptive (and translated) help
+# these groups have always shown.
+_MODULE_COMMAND_HELP = {
+    "partner": t("cli.partner_help", "Manage partners (IM-connected companions)."),
+    "kb": t("cli.kb_help", "Manage knowledge bases."),
+    "memory": t("cli.memory_help", "View and manage lightweight memory."),
+    "notebook": t("cli.notebook_help", "Manage notebooks and imported markdown records."),
+    "book": t("cli.book_help", "Manage interactive Books (BookEngine)."),
+}
 for owner, module in manifests().items():
     if not module_enabled(owner):
         continue
     for command in module["commands"]:
-        group = typer.Typer(help=command["help"])
+        group = typer.Typer(help=_MODULE_COMMAND_HELP.get(command["name"], command["help"]))
         module_path, attribute = command["register"].split(":", 1)
         getattr(import_module(module_path), attribute)(group)
         app.add_typer(group, name=command["name"])

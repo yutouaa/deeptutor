@@ -60,6 +60,7 @@ from deeptutor.capabilities.setup.binding import (
 )
 from deeptutor.capabilities.setup.tools import SETUP_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
+from deeptutor.multi_user.student_access import is_student_turn
 from deeptutor.services.prompt.language import localized_prompt
 from deeptutor.services.prompt.lookup import prompt_text as _prompt_text
 
@@ -203,6 +204,10 @@ class SetupCapability:
 
 def _offered(context: UnifiedContext) -> bool:
     if str((context.metadata or {}).get("source") or "") == "partner":
+        return False
+    # A student's app has no setup surface: nothing to configure and no card to
+    # answer for a credential, and the first-run offer must not reach them.
+    if is_student_turn(context):
         return False
     from deeptutor.capabilities.setup.access import writable_scopes
 

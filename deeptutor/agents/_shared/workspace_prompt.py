@@ -17,6 +17,7 @@ Two artifacts live here and they have different cache contracts:
 from __future__ import annotations
 
 from deeptutor.core.context import UnifiedContext
+from deeptutor.multi_user.student_access import is_student_turn
 
 
 def workspace_system_note(
@@ -36,7 +37,9 @@ def workspace_system_note(
     for a prompt that is never reused across turns.
     """
     workspace = context.runtime.workspace
-    if workspace is None:
+    # A student's turn has no workspace tools, so a note teaching them would
+    # only describe files the tutor cannot reach.
+    if workspace is None or is_student_turn(context):
         return ""
     output = workspace.logical_output_dir
     if language.lower().startswith("zh"):
@@ -107,7 +110,7 @@ def workspace_turn_note(context: UnifiedContext, *, language: str) -> str:
     position for turn-level state.
     """
     workspace = context.runtime.workspace
-    if workspace is None:
+    if workspace is None or is_student_turn(context):
         return ""
     output = workspace.logical_output_dir
     if language.lower().startswith("zh"):

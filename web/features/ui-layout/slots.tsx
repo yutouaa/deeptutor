@@ -1,6 +1,8 @@
 "use client";
 
+import { useShellProfile } from "@/hooks/useShellProfile";
 import { useUiLayout } from "@/hooks/useUiLayout";
+import { studentSlots } from "@/features/student-shell/slots";
 import type { UiLayout } from "@/lib/ui-layout";
 import { classicSlots } from "./classic";
 import { modernSlots } from "./modern";
@@ -12,7 +14,10 @@ const UI_LAYOUT_SLOTS: Record<UiLayout, UiLayoutSlots> = {
 };
 
 function useSlots(): UiLayoutSlots {
-  return UI_LAYOUT_SLOTS[useUiLayout()];
+  const layout = useUiLayout();
+  // A student's shell follows the account, not the layout preference.
+  const profile = useShellProfile();
+  return profile === "student" ? studentSlots : UI_LAYOUT_SLOTS[layout];
 }
 
 // Shared code renders these and never the variants' components directly.

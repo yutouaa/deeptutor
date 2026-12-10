@@ -115,6 +115,11 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { useCapabilityLabel } from "@/features/ui-layout/tokens";
 import { usePageCustomization } from "@/context/PageCustomizationContext";
 import { useUiLayout } from "@/hooks/useUiLayout";
+import { useShellFeatures } from "@/features/student-shell/features";
+import { modelReadsImages } from "@/features/student-shell/model";
+import { StudentAttachButtons } from "@/features/student-shell/StudentAttachButtons";
+import { StudentModeSwitch } from "@/features/student-shell/StudentModeSwitch";
+import { StudentQuotaNotice } from "@/features/student-shell/QuotaNotice";
 
 interface PendingAttachment {
   type: string;
@@ -512,15 +517,17 @@ export default memo(function ChatComposer({
   modelSelectorInTray?: boolean;
 }) {
   const { t } = useTranslation();
+  const shell = useShellFeatures();
   const capabilityLabel = useCapabilityLabel();
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
   const capabilities = customizable ? allCapabilities.filter(cap => !pageCustomization.chat.hidden_modes.includes(cap.value)) : allCapabilities;
   // The modern layout picks the mode in the tray and writes it at the start
-  // of the message; the classic one keeps its chip in the toolbar.
-  const modeInTray = useUiLayout() === "modern" && showCapabilityChip;
-  const canSelectPartner = Boolean(onSelectPartner || onAnswerByChange);
-  const canSelectGroup = Boolean(onSelectPartnerGroup);
+  // of the message; the classic one keeps its chip in the toolbar. A student
+  // gets neither: three plain mode buttons under the box.
+  const modeInTray = useUiLayout() === "modern" && showCapabilityChip && !shell.student;
+  const canSelectPartner = shell.composerTray && Boolean(onSelectPartner || onAnswerByChange);
+  const canSelectGroup = shell.composerTray && Boolean(onSelectPartnerGroup);
   const {
     partners,
     loading: partnersLoading,
@@ -958,6 +965,10 @@ export default memo(function ChatComposer({
 
   const admission = usePlanAdmission();
   const modelBlocked = llmOptionsLoading || llmOptionsError || !llmSelection || !llmOptions.some(option => sameLLMSelection(option, llmSelection));
+  // Photos are how a student asks most questions, but only a model that reads
+  // images may be offered the camera: otherwise the photo would be accepted
+  // and silently ignored.
+  const studentVision = shell.student && !modelBlocked && modelReadsImages(llmOptions, llmSelection);
   const admissionBlocked = !awaitingUserReply && (modelBlocked || !admission.allowed);
   const doSend = useCallback(
     (content: string) => {
@@ -1362,7 +1373,7 @@ export default memo(function ChatComposer({
     });
   }
 
-  const trayEndContent = modelSelectorInTray ? (
+  const trayEndContent = modelSelectorInTray && shell.modelPicker ? (
     <div className="dt-tray-menu is-end flex min-w-0 items-center gap-0.5">
       {trayEnd}
       <ModelSelector
@@ -1418,10 +1429,12 @@ export default memo(function ChatComposer({
               <div className="flex flex-col items-center gap-1 text-[var(--primary)]">
                 <Paperclip size={22} strokeWidth={1.6} />
                 <span className="text-[13px] font-medium">
-                  {t("Drop files here")}
+                  {shell.student ? t("Drop photos here") : t("Drop files here")}
                 </span>
                 <span className="text-[11px] text-[var(--primary)]/70">
-                  {t("Images, Office docs, code & text")}
+                  {shell.student
+                    ? t("Photos of problems or notes")
+                    : t("Images, Office docs, code & text")}
                 </span>
               </div>
             </div>
@@ -1489,8 +1502,43 @@ export default memo(function ChatComposer({
           )}
           <SelectedResources items={contextChips}/>
           <AttachmentProcessingStatus items={attachmentProcessing} />
-          <PlanAdmissionStatus />
-          {modelBlocked && !llmOptionsLoading && <p className="text-xs text-muted-foreground" role="status">{t(llmSelection ? "The saved model is unavailable. Select a current plan model." : "Select a current plan model before sending.")}</p>}
+          {shell.student ? (
+            <>
+              <StudentQuotaNotice
+                snapshot={admission.snapshot}
+                checking={admission.checking}
+                failed={admission.failed}
+                onRetry={() => void admission.reload()}
+              />
+              {/* There is no picker to fix a missing model with, so say what
+                  is wrong in words. Silent while the quota note already
+                  explains why nothing can be sent. */}
+              {admission.allowed && !llmOptionsLoading && (llmOptionsError || llmOptions.length === 0) ? (
+                <p className="px-4 pt-3 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]" role="status">
+                  {llmOptionsError
+                    ? t("Could not load your study model right now.")
+                    : t("No study model is set up for your plan yet. Please contact the administrator.")}
+                  {llmOptionsError && onRefreshLLMOptions ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        onClick={onRefreshLLMOptions}
+                        className="underline underline-offset-2 hover:text-[var(--foreground)]"
+                      >
+                        {t("Retry")}
+                      </button>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <PlanAdmissionStatus />
+              {modelBlocked && !llmOptionsLoading && <p className="text-xs text-muted-foreground" role="status">{t(llmSelection ? "The saved model is unavailable. Select a current plan model." : "Select a current plan model before sending.")}</p>}
+            </>
+          )}
           {inputFooter}
           <ComposerInput
             ref={inputHandleRef}
@@ -1501,9 +1549,10 @@ export default memo(function ChatComposer({
             onSend={doSend}
             onInputChange={handleInputChange}
             onPaste={onPaste}
-            connectedAgents={connectedAgents}
+            connectedAgents={shell.materials ? connectedAgents : []}
             selectedAgent={selectedAgent}
-            onSelectAgent={onSelectAgent}
+            onSelectAgent={shell.materials ? onSelectAgent : undefined}
+            mentionMenu={shell.materials}
             selectedCounts={spaceSelectionCounts}
             knowledgeAvailable={false}
             personaAvailable={!onPersonaSelectionChange}
@@ -1518,7 +1567,7 @@ export default memo(function ChatComposer({
             onSelectPersonaPicker={onSelectPersonaPicker}
             onSelectMemoryPicker={onSelectMemoryPicker}
             onOpenPersonaSelector={
-              onPersonaSelectionChange && onPersonaSelectorOpenChange
+              shell.composerTray && onPersonaSelectionChange && onPersonaSelectorOpenChange
                 ? () => onPersonaSelectorOpenChange(true)
                 : undefined
             }
@@ -1526,7 +1575,7 @@ export default memo(function ChatComposer({
             replyLanguageOptions={replyLanguageOptions}
             replyLanguageDefaultLabel={replyLanguageDefaultLabel}
             replyLanguageDisabled={replyLanguageDisabled}
-            onReplyLanguageChange={onReplyLanguageChange}
+            onReplyLanguageChange={shell.composerTray ? onReplyLanguageChange : undefined}
             languagePickerBelow={!hasMessages && !docked}
             placeholder={inputPlaceholder ?? (createKindDef ? t(createKindDef.placeholderKey) : undefined)}
             placeholderCompletion={inputPlaceholderCompletion}
@@ -1552,7 +1601,9 @@ export default memo(function ChatComposer({
           <div className="px-3 pb-2 pt-0.5">
             <div className={styles.toolbar}>
               <div className={styles.context}>
-                {
+                {shell.student ? (
+                  studentVision ? <StudentAttachButtons onPick={onAddFiles} /> : null
+                ) : (
                   <ComposerResources
                     selectedCount={contextTreeItems.length}
                     items={resourceItems}
@@ -1591,9 +1642,9 @@ export default memo(function ChatComposer({
                       />
                     )}
                   />
-                }
+                )}
 
-                {selectedKnowledgeNames.length > 0 ? (
+                {shell.materials && selectedKnowledgeNames.length > 0 ? (
                   <ComposerKnowledgeChip
                     names={selectedKnowledgeNames}
                     onOpen={() => {
@@ -1608,7 +1659,7 @@ export default memo(function ChatComposer({
                   />
                 ) : null}
 
-                {showCapabilityChip && !modeInTray && (
+                {showCapabilityChip && !modeInTray && !shell.student && (
                   <div className="relative min-w-0 max-w-full">
                     <Tooltip label={capabilityLabel(activeCap)} suppressed={capMenuOpen} side="top">
                       <button
@@ -1736,7 +1787,7 @@ export default memo(function ChatComposer({
               </div>
 
               <div className={styles.actions}>
-                {!modelSelectorInTray ? (
+                {!modelSelectorInTray && shell.modelPicker ? (
                   <ModelSelector
                     options={llmOptions}
                     activeDefault={activeLLMDefault}
@@ -1750,9 +1801,9 @@ export default memo(function ChatComposer({
                   />
                 ) : null}
 
-                {contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
+                {contextBudget && shell.contextBudget ? <ContextBudgetChip budget={contextBudget} /> : null}
 
-                {(controls?.voice !== false || recorder.state !== "idle") && <Tooltip
+                {shell.voice && (controls?.voice !== false || recorder.state !== "idle") && <Tooltip
                   label={recorder.state === "recording" ? t("Stop recording") : t("Record voice")}
                   description={recorder.error || undefined}
                   side="top"
@@ -1840,7 +1891,13 @@ export default memo(function ChatComposer({
             </div>
           </div>
         </div>
-        {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
+        {shell.student ? (
+          <StudentModeSwitch
+            capabilities={capabilities}
+            value={activeCap.value}
+            onChange={handleSelectCapability}
+          />
+        ) : trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
           <ComposerTray
             controls={controls}
             placement={hasMessages || docked ? "up" : "down"}

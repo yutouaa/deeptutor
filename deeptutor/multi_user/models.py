@@ -7,8 +7,12 @@ from pathlib import Path
 from typing import Any, Literal
 
 Role = Literal["admin", "user"]
-AccountPreset = Literal["standard", "learner", "custom"]
+AccountPreset = Literal["standard", "learner", "custom", "student"]
 ScopeKind = Literal["admin", "user"]
+
+#: Every valid account preset. ``student`` is the invite-only paid-beta account:
+#: an allowlist shell plus a server-enforced grant (see ``student_access``).
+VALID_PRESETS: frozenset[str] = frozenset({"standard", "learner", "custom", "student"})
 
 #: The single source of truth for valid role values. Every role-bearing
 #: store/validator must accept exactly this set; authorization itself stays

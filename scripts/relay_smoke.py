@@ -3,6 +3,8 @@
 只有“模型目录”用内存替身（指向真实中转站）；价目、换算、计量器选择、账本、provider 都是真实代码。
 用法（在仓库根目录）：RELAY_BASE=https://中转站/v1 RELAY_KEY=sk-... python scripts/relay_smoke.py <临时目录> [模型名过滤子串 ...]
 每个模型发两次小请求（非流式、流式），输出是否结算、扣了多少、不结算的原因；用来判断一家中转站上哪些模型能卖。
+再加环境变量 RELAY_IMAGES=1，每个模型多发一次带 1×1 小图的请求（学生拍照传题走的就是这条路）：
+看中转站对图片请求是否照常回传用量、能否结算；不认图的模型会在“图片”一行显示 provider_error，这些模型不要给学生套餐用。
 """
 
 import asyncio
@@ -36,6 +38,22 @@ BASE = os.environ["RELAY_BASE"]
 KEY = os.environ["RELAY_KEY"]
 FILTERS = sys.argv[2:]
 LONG = "你是数学助教。" + "请严格按照教学大纲逐步讲解。" * 400
+# 1×1 红点 PNG：只用来验证“带图的请求也能被计量、结算”，不看模型答得对不对。
+IMAGE_PROBE = [
+    {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "这张图是什么颜色？一句话回答。"},
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": "data:image/png;base64,"
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+                },
+            },
+        ],
+    }
+]
 WEATHER = {
     "type": "function",
     "function": {
@@ -213,6 +231,8 @@ async def main() -> None:
         async with gate:
             await call(store, config, "非流式")
             await call(store, config, "流式", stream=True)
+            if os.environ.get("RELAY_IMAGES"):
+                await call(store, config, "图片", messages=IMAGE_PROBE)
 
     await asyncio.gather(
         *(per_model(c) for name, c in configs.items() if name not in {"small", "badkey", "offline"})

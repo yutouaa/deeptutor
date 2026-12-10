@@ -31,8 +31,14 @@ test("admin user creation sends the selected preset", () => {
     adminApi,
     /body: JSON\.stringify\(\{ username, password, preset \}\)/,
   );
-  assert.match(usersPage, /\["standard", "learner", "custom"\] as const/);
+  assert.match(usersPage, /\["student", "standard", "learner", "custom"\] as const/);
   assert.match(usersPage, /aria-pressed=\{createPreset === preset\}/);
+});
+
+test("a new account is a student unless the administrator picks another type", () => {
+  assert.match(adminApi, /export type AccountPreset = [^;]*"student"/);
+  assert.match(usersPage, /useState<AccountPreset>\("student"\)/);
+  assert.match(usersPage, /setCreatePreset\("student"\)/);
 });
 
 test("grant editing exposes the server-enforced learning policy controls", () => {
@@ -49,6 +55,7 @@ test("grant editing exposes the server-enforced learning policy controls", () =>
 test("account preset copy is present in both supported locales", () => {
   const keys = [
     "Account preset",
+    "Student",
     "Learner",
     "Preset: {{preset}}",
     "Learning policy",

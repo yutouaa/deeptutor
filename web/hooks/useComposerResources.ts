@@ -31,6 +31,9 @@ const EMPTY: ComposerResourceCatalog = { skills: [], mcp: [] };
 export function useComposerResources(
   workspaceId: string | null,
   workspaces: ChatWorkspaceRegistration[],
+  // False where the account has no skills or MCP servers to pick from (the
+  // student page): the request would only come back 403, so none is sent.
+  enabled = true,
 ): ComposerResourceCatalog {
   const [catalog, setCatalog] = useState<ComposerResourceCatalog>(EMPTY);
   const allowedMcp =
@@ -44,6 +47,7 @@ export function useComposerResources(
   const allowedKey = JSON.stringify(allowedMcp);
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
 
     function load(resetOnError: boolean) {
@@ -80,7 +84,7 @@ export function useComposerResources(
       alive = false;
       window.removeEventListener(CREATIONS_SAVED_EVENT, onSaved);
     };
-  }, [workspaceId, allowedKey]);
+  }, [workspaceId, allowedKey, enabled]);
 
-  return catalog;
+  return enabled ? catalog : EMPTY;
 }

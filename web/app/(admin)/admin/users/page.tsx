@@ -19,10 +19,13 @@ import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
+import { StudentInviteCard } from "@/features/student-shell/InviteCard";
+import { studentPlanPath } from "@/features/student-shell/invite";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { filterUsersByQuery } from "@/lib/admin-users";
 import {
+  CreditCard,
   Search,
   Trash2,
   RefreshCw,
@@ -72,9 +75,16 @@ export default function AdminUsersPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [createUsername, setCreateUsername] = useState("");
   const [createPassword, setCreatePassword] = useState("");
-  const [createPreset, setCreatePreset] = useState<AccountPreset>("standard");
+  // Invited students are what this deployment hands out accounts for, so that
+  // is what a new account is unless the administrator picks something else.
+  const [createPreset, setCreatePreset] = useState<AccountPreset>("student");
   const [createSubmitting, setCreateSubmitting] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [createdStudent, setCreatedStudent] = useState<{
+    userId: string;
+    username: string;
+    password: string;
+  } | null>(null);
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importSubmitting, setImportSubmitting] = useState(false);
   const [importError, setImportError] = useState("");
@@ -111,8 +121,9 @@ export default function AdminUsersPage() {
   function openCreateDialog() {
     setCreateUsername("");
     setCreatePassword("");
-    setCreatePreset("standard");
+    setCreatePreset("student");
     setCreateError("");
+    setCreatedStudent(null);
     setShowCreateDialog(true);
   }
 
@@ -132,6 +143,9 @@ export default function AdminUsersPage() {
   function closeCreateDialog() {
     if (createSubmitting) return;
     setShowCreateDialog(false);
+    // The initial password is only kept for the message shown after creating.
+    setCreatedStudent(null);
+    setCreatePassword("");
   }
 
   async function handleCreateSubmit(event: React.FormEvent) {
@@ -149,8 +163,17 @@ export default function AdminUsersPage() {
     }
     setCreateSubmitting(true);
     try {
-      await createUser(username, createPassword, createPreset);
-      setShowCreateDialog(false);
+      const created = await createUser(username, createPassword, createPreset);
+      if (createPreset === "student") {
+        // Stay in the dialog: the next step is sending the student their login.
+        setCreatedStudent({
+          userId: created.user_id,
+          username,
+          password: createPassword,
+        });
+      } else {
+        setShowCreateDialog(false);
+      }
       await load();
     } catch (e) {
       setCreateError(
@@ -501,7 +524,9 @@ export default function AdminUsersPage() {
               <tbody className="divide-y divide-[var(--border)]">
                 {filteredUsers.map((user) => {
                   const isSelf = user.username === currentUser;
-                  const canManageAssignments = Boolean(user.id);
+                  // A student's access is fixed by the account type; there is nothing to assign.
+                  const canManageAssignments = Boolean(user.id) && user.preset !== "student";
+                  const isStudent = user.preset === "student";
                   return (
                     <Fragment key={user.username}>
                       <tr className="group hover:bg-[var(--background)]/50 transition-colors">
@@ -548,7 +573,15 @@ export default function AdminUsersPage() {
                           {user.preset && (
                             <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
                               {t("Preset: {{preset}}", {
-                                preset: t(user.preset === "learner" ? "Learner" : user.preset === "custom" ? "Custom" : "Standard"),
+                                preset: t(
+                                  user.preset === "student"
+                                    ? "Student"
+                                    : user.preset === "learner"
+                                      ? "Learner"
+                                      : user.preset === "custom"
+                                        ? "Custom"
+                                        : "Standard",
+                                ),
                               })}
                             </span>
                           )}
@@ -558,6 +591,19 @@ export default function AdminUsersPage() {
                         </td>
                         <td className="px-5 py-3.5">
                           <div className="flex items-center justify-end gap-1.5">
+                            {isStudent && (
+                              <Tooltip label={t("Set up a plan")} side="top">
+                                <Link
+                                  href={studentPlanPath(user.id)}
+                                  aria-label={t("Set up a plan")}
+                                  className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                           hover:bg-[var(--background)] hover:text-[var(--foreground)]
+                                           transition-colors"
+                                >
+                                  <CreditCard size={15} />
+                                </Link>
+                              </Tooltip>
+                            )}
                             {canManageAssignments && (
                               <Tooltip label={t("Manage assignments")} side="top">
                                 <button
@@ -721,6 +767,19 @@ export default function AdminUsersPage() {
           aria-modal="true"
           onClick={closeCreateDialog}
         >
+          {createdStudent ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
+            >
+              <StudentInviteCard
+                userId={createdStudent.userId}
+                username={createdStudent.username}
+                password={createdStudent.password}
+                onDone={closeCreateDialog}
+              />
+            </div>
+          ) : (
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateSubmit}
@@ -771,11 +830,11 @@ export default function AdminUsersPage() {
                 {t("Account preset")}
               </legend>
               <div
-                className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--muted)]/50 p-1"
+                className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--muted)]/50 p-1"
                 role="group"
                 aria-label={t("Account preset")}
               >
-                {(["standard", "learner", "custom"] as const).map((preset) => (
+                {(["student", "standard", "learner", "custom"] as const).map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -789,17 +848,23 @@ export default function AdminUsersPage() {
                     }`}
                   >
                     {t(
-                      preset === "learner"
-                        ? "Learner"
-                        : preset === "custom"
-                          ? "Custom"
-                          : "Standard",
+                      preset === "student"
+                        ? "Student"
+                        : preset === "learner"
+                          ? "Learner"
+                          : preset === "custom"
+                            ? "Custom"
+                            : "Standard",
                     )}
                   </button>
                 ))}
               </div>
               <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-                {createPreset === "learner"
+                {createPreset === "student"
+                  ? t(
+                      "A simple study page for invited students: Q&A, solving and practice questions with photos, on the model their plan names.",
+                    )
+                  : createPreset === "learner"
                   ? t(
                       "Chat and Immersive Reading only, with uploads and tools disabled until assigned.",
                     )
@@ -835,6 +900,7 @@ export default function AdminUsersPage() {
               </button>
             </div>
           </form>
+          )}
         </div>
       )}
 

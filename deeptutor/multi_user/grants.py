@@ -214,6 +214,26 @@ def learner_grant(user_id: str) -> dict[str, Any]:
     )
 
 
+def student_grant(user_id: str) -> dict[str, Any]:
+    """Return the server-enforced expansion of the student preset.
+
+    No optional tools, no MCP tools, no CLI apps and no code execution, and
+    deliberately no ``learning_policy``: that policy is the child-oriented
+    learning account. The student limits live in ``student_access``; this grant
+    is the matching belt-and-braces layer for the surfaces that read grants.
+    """
+    return normalize_grant(
+        user_id,
+        {
+            "enabled_tools": [],
+            "mcp_tools": [],
+            "cli_apps": [],
+            "exec_enabled": False,
+            "learning_policy": None,
+        },
+    )
+
+
 def load_grant(user_id: str) -> dict[str, Any]:
     path = grant_path(user_id)
     if not path.exists():

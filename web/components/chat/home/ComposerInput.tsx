@@ -80,6 +80,11 @@ interface ComposerInputProps {
   onReplyLanguageChange?: (value: string) => void;
   languagePickerBelow?: boolean;
   /**
+   * Whether typing ``@`` opens a list at all. A shell with no materials to
+   * mention (the student shell) turns it off so ``@`` is just a character.
+   */
+  mentionMenu?: boolean;
+  /**
    * Override the default placeholder. When unset, falls back to the
    * main chat ("How can I help you today?") / visualize defaults.
    */
@@ -190,6 +195,7 @@ export const ComposerInput = memo(
       replyLanguageDisabled = false,
       onReplyLanguageChange,
       languagePickerBelow = false,
+      mentionMenu = true,
       placeholder,
       placeholderCompletion,
       minHeight = 28,
@@ -293,24 +299,24 @@ export const ComposerInput = memo(
         setArmed(false);
         setInputBoth(value);
         onInputChange(value);
-        const atOpen = shouldOpenAtPopup(value, cursorPos);
+        const atOpen = mentionMenu && shouldOpenAtPopup(value, cursorPos);
         setShowAtPopup(atOpen);
         setAtQuery(atOpen ? atMentionQuery(value, cursorPos) : "");
         updateSlashPopup(value, cursorPos);
       },
-      [setInputBoth, onInputChange, updateSlashPopup],
+      [setInputBoth, onInputChange, updateSlashPopup, mentionMenu],
     );
 
     const handleTextareaClick = useCallback(
       (e: React.MouseEvent<HTMLTextAreaElement>) => {
         const target = e.currentTarget;
         const cursorPos = target.selectionStart ?? target.value.length;
-        const atOpen = shouldOpenAtPopup(target.value, cursorPos);
+        const atOpen = mentionMenu && shouldOpenAtPopup(target.value, cursorPos);
         setShowAtPopup(atOpen);
         setAtQuery(atOpen ? atMentionQuery(target.value, cursorPos) : "");
         updateSlashPopup(target.value, cursorPos);
       },
-      [updateSlashPopup],
+      [updateSlashPopup, mentionMenu],
     );
 
     const handleSelectSlashCommand = useCallback((command: SlashCommand) => {

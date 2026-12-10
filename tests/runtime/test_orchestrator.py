@@ -284,6 +284,33 @@ class TestOrchestratorErrorHandling:
             "partial_response": False,
         }
 
+    @pytest.mark.asyncio
+    async def test_plan_refusal_carries_its_code_for_the_browser(self) -> None:
+        from deeptutor.services.plans.access import PlanAccessError
+
+        class _RefusedCapability:
+            async def run(self, _context, _bus) -> None:
+                raise PlanAccessError(
+                    "admission_insufficient",
+                    "Normal and add-on points cannot reserve this request",
+                )
+
+        orch = _make_orchestrator({"refused": _RefusedCapability()})
+        events = [
+            event
+            async for event in orch.handle(
+                UnifiedContext(user_message="hi", active_capability="refused")
+            )
+        ]
+
+        error = next(event for event in events if event.type == StreamEventType.ERROR)
+        assert error.content == "Normal and add-on points cannot reserve this request"
+        assert error.metadata == {
+            "turn_terminal": True,
+            "status": "failed",
+            "plan_error_code": "admission_insufficient",
+        }
+
 
 # ---------------------------------------------------------------------------
 # Cancellation

@@ -1118,6 +1118,166 @@ def test_relay_meter_refuses_anything_outside_its_contract(config, body, kind, m
         metrics.plan_request_bound(config, meter_id or _RELAY_ID, kind, body, _RELAY_RATES)
 
 
+# ── 学生拍照传题：中转站计量器放行内联 base64 图片 ───────────────────────────────
+
+_PHOTO = "data:image/jpeg;base64," + "A" * 400
+
+
+def _image_part(url=_PHOTO, **extra):
+    return {"type": "image_url", "image_url": {"url": url, **extra}}
+
+
+def _photo_body(*parts, role="user", **overrides):
+    content = [{"type": "text", "text": "这道题怎么做？"}, *parts]
+    return _relay_body(messages=[{"role": role, "content": content}], **overrides)
+
+
+def test_relay_meter_accepts_inline_photos_without_changing_the_bound():
+    text_bound = metrics.plan_request_bound(
+        _relay_config(), _RELAY_ID, "chat", _relay_body(), _RELAY_RATES
+    )
+    photo_bound = metrics.plan_request_bound(
+        _relay_config(),
+        _RELAY_ID,
+        "chat",
+        _photo_body(_image_part(), _image_part("data:image/png;base64,iVBORw0KGgo=")),
+        _RELAY_RATES,
+    )
+    # 图片 token 包含在输入里，输入上界仍是声明的 context_window。
+    assert photo_bound == text_bound
+
+
+@pytest.mark.parametrize("detail", ["auto", "low", "high"])
+def test_relay_meter_accepts_the_standard_image_detail_levels(detail):
+    body = _photo_body(_image_part(detail=detail))
+    assert metrics.plan_request_bound(_relay_config(), _RELAY_ID, "chat", body, _RELAY_RATES)
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        _image_part("https://example.com/question.jpg"),  # 外链内容不可控
+        _image_part("http://example.com/question.jpg"),
+        _image_part("/files/attachments/s/a/q.jpg"),  # 没有解析成 base64 的本地路径
+        _image_part("data:image/svg+xml;base64,PHN2Zy8+"),  # 不是栅格图片
+        _image_part("data:application/pdf;base64,AAAA"),
+        _image_part("data:image/jpeg;base64,AA AA"),  # 带空白，不是规范 base64
+        _image_part("data:image/jpeg;base64,"),
+        _image_part("data:image/jpeg;charset=utf-8,hello"),
+        _image_part(_PHOTO, detail="ultra"),
+        _image_part(_PHOTO, extra="x"),
+        {"type": "image_url", "image_url": _PHOTO},  # image_url 必须是对象
+        {"type": "image_url", "image_url": {"url": _PHOTO}, "extra": 1},
+        {"type": "input_image", "image_url": _PHOTO},
+        {"type": "input_audio", "input_audio": {"data": "AAAA", "format": "wav"}},
+        {"type": "file", "file": {"file_id": "file-1"}},
+    ],
+)
+def test_relay_meter_refuses_images_it_cannot_bound(part):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(
+            _relay_config(), _RELAY_ID, "chat", _photo_body(part), _RELAY_RATES
+        )
+
+
+@pytest.mark.parametrize("role", ["system", "assistant", "tool"])
+def test_relay_meter_only_takes_photos_from_the_user(role):
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(
+            _relay_config(), _RELAY_ID, "chat", _photo_body(_image_part(), role=role), _RELAY_RATES
+        )
+
+
+def test_relay_meter_caps_the_photos_in_one_request():
+    from deeptutor.services.plans.access import PlanAccessError
+
+    limit = metrics.RELAY_IMAGE_MAX_COUNT
+    assert metrics.plan_request_bound(
+        _relay_config(),
+        _RELAY_ID,
+        "chat",
+        _photo_body(*[_image_part() for _ in range(limit)]),
+        _RELAY_RATES,
+    )
+    with pytest.raises(PlanAccessError) as too_many:
+        metrics.plan_request_bound(
+            _relay_config(),
+            _RELAY_ID,
+            "chat",
+            _photo_body(*[_image_part() for _ in range(limit + 1)]),
+            _RELAY_RATES,
+        )
+    assert too_many.value.code == "image_limit"
+    # A student cannot remove photos from the history, so the way out is named.
+    assert "新建一个对话" in too_many.value.detail["message"]
+
+    huge = _image_part("data:image/jpeg;base64," + "A" * metrics.RELAY_IMAGE_MAX_BYTES)
+    with pytest.raises(PlanAccessError) as too_big:
+        metrics.plan_request_bound(
+            _relay_config(), _RELAY_ID, "chat", _photo_body(huge), _RELAY_RATES
+        )
+    assert too_big.value.code == "image_limit"
+
+
+def test_photo_stays_refused_on_the_fixed_meters_and_other_wire_shapes():
+    from deeptutor.services.plans.access import PlanAccessError
+
+    openai_config = NS(
+        provider_name="openai",
+        binding="openai",
+        model="gpt-4o-2024-08-06",
+        base_url="https://api.openai.com/v1",
+        effective_url=None,
+        api_format="auto",
+        wire_api="chat",
+        reasoning_effort=None,
+        context_window=128000,
+        extra_headers=None,
+        api_version=None,
+        profile_id="p",
+        model_id="m",
+    )
+    body = _photo_body(_image_part(), model="gpt-4o-2024-08-06")
+    del body["extra_body"]
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(openai_config, "openai_text_v1", "chat", body, _RELAY_RATES)
+
+    # Anthropic 形态的图片块在中转站（OpenAI 兼容）上同样不放行。
+    anthropic_image = {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/jpeg", "data": "AAAA"},
+    }
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(
+            _relay_config(), _RELAY_ID, "chat", _photo_body(anthropic_image), _RELAY_RATES
+        )
+
+
+def test_a_photo_cannot_hide_other_non_text_content():
+    from deeptutor.services.plans.access import PlanAccessError
+
+    body = _photo_body(_image_part(), {"type": "input_audio", "input_audio": {"data": "AAAA"}})
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(_relay_config(), _RELAY_ID, "chat", body, _RELAY_RATES)
+    # 工具参数里夹带的外链也一样。
+    body = _photo_body(_image_part())
+    body["tools"] = [
+        {
+            "type": "function",
+            "function": {
+                "name": "f",
+                "parameters": {"type": "object", "properties": {"u": {"image_url": "x"}}},
+            },
+        }
+    ]
+    with pytest.raises(PlanAccessError):
+        metrics.plan_request_bound(_relay_config(), _RELAY_ID, "chat", body, _RELAY_RATES)
+
+
 def test_relay_meter_accepts_real_tool_schemas():
     from deeptutor.tools.builtin import RAGTool
 

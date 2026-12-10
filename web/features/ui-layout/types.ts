@@ -1,7 +1,14 @@
 import type { ComponentType } from "react";
-import type { SidebarShellProps } from "./classic/ClassicSidebarShell";
+import type { SidebarShellProps as BaseSidebarShellProps } from "./classic/ClassicSidebarShell";
 
-export type { SidebarShellProps };
+/**
+ * What both route groups pass to the sidebar. The two product UIs ignore
+ * `onStartMode`; the student shell offers its three study modes through it.
+ */
+export interface SidebarShellProps extends BaseSidebarShellProps {
+  /** Start a fresh chat already set to this mode (`""` is plain chat). */
+  onStartMode?: (capability: string) => void;
+}
 
 /*
  * Everything that differs between the two product UIs, in three layers:

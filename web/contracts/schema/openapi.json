@@ -380,7 +380,8 @@
             "enum": [
               "standard",
               "learner",
-              "custom"
+              "custom",
+              "student"
             ],
             "title": "Preset",
             "type": "string"
@@ -939,7 +940,8 @@
                 "enum": [
                   "standard",
                   "learner",
-                  "custom"
+                  "custom",
+                  "student"
                 ],
                 "type": "string"
               },
@@ -16758,7 +16760,8 @@
             "enum": [
               "standard",
               "learner",
-              "custom"
+              "custom",
+              "student"
             ],
             "title": "Preset",
             "type": "string"

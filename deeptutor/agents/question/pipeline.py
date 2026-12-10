@@ -55,6 +55,7 @@ from deeptutor.core.trace import (
     merge_trace_metadata,
     new_call_id,
 )
+from deeptutor.multi_user.student_access import student_turn_tool_limits
 from deeptutor.runtime.agentic import (
     DispatchOutcome,
     LabeledStepResult,
@@ -1696,11 +1697,17 @@ class QuestionPipeline:
         )
 
     def _resolved_tools(self, context: UnifiedContext) -> list[str]:
+        # No limits except on a student's turn, which mounts ``ask_user`` alone:
+        # without the built-in whitelist the always-on tools (web_fetch, github,
+        # cron, memory) would ride along on every practice-question turn.
+        builtin_whitelist, suppressed = student_turn_tool_limits(context)
         names = compose_enabled_tools(
             registry=self.registry,
             requested_tools=self.enabled_tools,
             optional_whitelist=self._optional_tools,
             mount_flags=self._mount_flags(context),
+            builtin_whitelist=builtin_whitelist,
+            suppressed=suppressed,
         )
         resolved = list(dict.fromkeys([*names, *self._pageindex_tool_names()]))
         return drop_unconfigured_generation_tools(resolved)

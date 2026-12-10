@@ -7,6 +7,7 @@ import { LayoutPageBar } from "@/features/ui-layout/slots";
 import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
 import CapabilityGate from "@/components/access/CapabilityGate";
 import { ChatRuntimeProvider } from "@/features/chat";
+import { StudentRouteGuard } from "@/features/student-shell/StudentRouteGuard";
 import { ReadingProvider } from "@/context/ReadingContext";
 import { Suspense } from "react";
 import { WorkspaceRuntimeBoundary } from "@/components/workspaces/WorkspaceRuntimeBoundary";
@@ -30,7 +31,9 @@ export default function WorkspaceLayout({
             must not die with it. */}
               <ReadingProvider>
                   <AppShell sidebar={<WorkspaceSidebar />} pageBar={<LayoutPageBar />}>
-                    <CapabilityGate>{children}</CapabilityGate>
+                    <StudentRouteGuard>
+                      <CapabilityGate>{children}</CapabilityGate>
+                    </StudentRouteGuard>
                   </AppShell>
               </ReadingProvider>
             </ChatRuntimeProvider>

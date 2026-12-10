@@ -76,7 +76,7 @@ async def main():
         contracts = {row["name"] for row in app.get_capability_contracts()}
         assert {"chat", "ask_questions", args.capability} <= contracts
         if args.capability == "chat" and not args.full:
-            assert contracts == {"chat", "ask_questions"}, contracts
+            assert contracts == {"chat", "ask_questions", "course_study"}, contracts
         session, turn = await app.start_turn(
             {"content": "Hello", "capability": args.capability, "tools": []}
         )

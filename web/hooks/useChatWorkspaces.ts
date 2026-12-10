@@ -11,6 +11,7 @@ import {
 
 type WorkspaceList = { owner: string | null; rows: ChatWorkspaceRegistration[]; error: string };
 let latestRequest = 0;
+const NO_WORKSPACES: ChatWorkspaceRegistration[] = [];
 
 function subscribePrincipal(notify: () => void) {
   window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
@@ -21,11 +22,16 @@ function initialList(owner: string | null): WorkspaceList {
   return { owner, rows: readCachedChatWorkspaces(owner), error: "" };
 }
 
-export function useChatWorkspaces() {
+/**
+ * ``enabled`` is false where the account has no workspaces to list (the student
+ * page): the request would only come back 403, so none is sent.
+ */
+export function useChatWorkspaces(enabled = true) {
   const owner = useSyncExternalStore(subscribePrincipal, recoveryPrincipal, () => null);
   const [list, setList] = useState(() => initialList(owner));
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let requested = 0;
     async function refresh() {
@@ -50,8 +56,9 @@ export function useChatWorkspaces() {
     void refresh();
     const unsubscribe = subscribeSessionChanges(refresh);
     return () => { alive = false; unsubscribe(); };
-  }, [owner]);
+  }, [owner, enabled]);
 
   const visible = list.owner === owner ? list : initialList(owner);
+  if (!enabled) return { workspaces: NO_WORKSPACES, error: "" };
   return { workspaces: visible.rows, error: visible.error };
 }

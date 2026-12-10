@@ -3,6 +3,7 @@ import { resetChatWorkspacesCache } from "./chat-workspaces-cache";
 import { browserStorage } from "@/shared/storage";
 import { apiFetch, apiUrl, setRuntimeAuthEnabled } from "@/lib/api";
 import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
+import { clearShellProfileHint, rememberShellProfile } from "@/lib/shell-profile";
 
 // Auth state is resolved at runtime from the backend (`/api/auth/status`),
 // not from a build-time/env constant: the browser bundle never sees
@@ -19,7 +20,7 @@ export interface AuthStatus {
   role?: string;
   is_admin?: boolean;
   /** Server-side account preset; null for identities without a local account. */
-  preset?: "standard" | "learner" | "custom" | null;
+  preset?: "standard" | "learner" | "custom" | "student" | null;
   /** Avatar marker: "", "icon:<name>:<color>", or "img:<version>". */
   avatar?: string;
   learning_policy?: {
@@ -100,6 +101,8 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
         if (generation !== authGeneration) return null;
         if (status !== null) setRuntimeAuthEnabled(Boolean(status.enabled));
         updateRecoveryPrincipal(status);
+        // Which shell this account gets (student or full) follows the answer.
+        rememberShellProfile(status);
         cachedAuthStatus = {
           value: status,
           // Retry unavailable backends quickly; stable answers can be shared
@@ -138,6 +141,9 @@ export async function login(
         must_change_password?: boolean;
       };
       invalidateAuthStatusCache();
+      // The previous visitor's shell must not paint for the account that just
+      // signed in; the next status answer sets it.
+      clearShellProfileHint();
       broadcastAuthBoundary();
       return { ok: true, mustChangePassword: Boolean(data.must_change_password) };
     }
@@ -217,6 +223,7 @@ export async function checkIsFirstUser(): Promise<boolean> {
  */
 export async function logout(): Promise<void> {
   invalidateAuthStatusCache();
+  clearShellProfileHint();
   try {
     await apiFetch(apiUrl("/api/auth/logout"), {
       method: "POST",
