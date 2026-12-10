@@ -1424,3 +1424,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `DELETE` | `/api/visualizers/{visualizer_id}` |
 | `POST` | `/api/visualizers/import` |
 | `GET` | `/api/visualizers/{visualizer_id}/assets/{asset_path:path}` |
+
+### Indexed but not mounted by a manifest
+
+- `deeptutor.api.routers.plans:router`
+- `deeptutor.api.routers.courses:router`

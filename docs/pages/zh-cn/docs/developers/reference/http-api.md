@@ -1424,3 +1424,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `DELETE` | `/api/visualizers/{visualizer_id}` |
 | `POST` | `/api/visualizers/import` |
 | `GET` | `/api/visualizers/{visualizer_id}/assets/{asset_path:path}` |
+
+### 索引里有、清单未挂载
+
+- `deeptutor.api.routers.plans:router`
+- `deeptutor.api.routers.courses:router`
