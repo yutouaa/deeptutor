@@ -5,6 +5,7 @@ import { browserStorage } from '@/shared/storage'
 import { useEffect, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
+import { useShellFeatures } from '@/features/student-shell/features'
 import { notify } from '@/lib/notifications'
 import { startCalendarSync, useCalendarRevision } from '../store/calendar-store'
 import { listOccurrences } from '../transport/api'
@@ -15,7 +16,10 @@ export default function CalendarRuntime({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation()
   const { loading, learningPolicy, enabled: authEnabled, authenticated } = useAuthStatus()
   const { modules } = useModules()
+  // 学生壳没有日历，服务端也拒绝这组接口：不同步，也不轮询提醒，否则每 30 秒一个 403。
+  const { calendarReminders } = useShellFeatures()
   const enabled =
+    calendarReminders &&
     Boolean(modules?.some(module => module.id === 'calendar' && module.enabled)) &&
     !loading &&
     (!authEnabled || authenticated) &&

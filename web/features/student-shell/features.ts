@@ -38,6 +38,12 @@ export interface ShellFeatures {
   pageCustomize: boolean;
   /** Saving a conversation to a notebook. */
   notebookSave: boolean;
+  /** 出题卡片上的收藏星标和归入错题本分类；错题本本身对学生是关的。 */
+  questionBank: boolean;
+  /** 日历：后台同步和到点提醒。学生没有日历页，服务端也拒绝这组接口。 */
+  calendarReminders: boolean;
+  /** 任务看板：后台同步和会话上的任务标记。学生没有看板页，服务端也拒绝这组接口。 */
+  taskBoard: boolean;
   /** One-line "ideas for you" under an empty chat. Each one is a model call. */
   personalSuggestions: boolean;
   /** A predicted next message written after every reply. Also a model call. */
@@ -62,6 +68,9 @@ export const DEFAULT_SHELL_FEATURES: ShellFeatures = {
   activityPanel: true,
   pageCustomize: true,
   notebookSave: true,
+  questionBank: true,
+  calendarReminders: true,
+  taskBoard: true,
   personalSuggestions: true,
   askHint: true,
   starterGroups: ALL_STARTER_GROUPS,
@@ -80,6 +89,9 @@ export const STUDENT_SHELL_FEATURES: ShellFeatures = {
   activityPanel: false,
   pageCustomize: false,
   notebookSave: false,
+  questionBank: false,
+  calendarReminders: false,
+  taskBoard: false,
   personalSuggestions: false,
   askHint: false,
   starterGroups: ["explain", "solve", "practice"],

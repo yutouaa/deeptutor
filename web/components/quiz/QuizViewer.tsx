@@ -63,6 +63,7 @@ import {
 import { recordQuizResults } from "@/lib/session-api";
 import { apiUrl } from "@/lib/api";
 import Tooltip from "@/shared/ui/Tooltip";
+import { useShellFeatures } from "@/features/student-shell/features";
 
 import { randomUuid } from "@/lib/random-uuid";
 
@@ -232,6 +233,9 @@ export default function QuizViewer({
   language = "en",
 }: QuizViewerProps) {
   const { t } = useTranslation();
+  // 学生没有错题本页面和分类：不请求分类列表，也不画收藏星标和归类菜单。
+  // 作答的读写（lookup / upsert / patch）不受影响，刷新页面后做到一半的练习还在。
+  const { questionBank } = useShellFeatures();
   const followupController = useQuizFollowupController();
   // Read all follow-up threads so we can light up the "N messages" badge
   // and the per-chip dot indicator. Owned by QuizFollowupProvider so
@@ -405,6 +409,7 @@ export default function QuizViewer({
   // Load the category list once, so the file-into menu opens already
   // populated. Guarded against a late response landing after unmount.
   useEffect(() => {
+    if (!questionBank) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -417,7 +422,7 @@ export default function QuizViewer({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [questionBank]);
 
   const handleAddToCategory = useCallback(
     async (catId: number) => {
@@ -989,31 +994,35 @@ export default function QuizViewer({
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
-                <button
-                  type="button"
-                  onClick={handleToggleBookmark}
-                  disabled={!currentEntryId}
-                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
-                  className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
-                    currentBookmarked
-                      ? "scale-110 text-amber-500 dark:text-amber-400"
-                      : "text-[var(--muted-foreground)] hover:text-amber-500 dark:hover:text-amber-400"
-                  }`}
-                >
-                  <Bookmark
-                    size={18}
-                    strokeWidth={currentBookmarked ? 2.5 : 1.8}
-                    fill={currentBookmarked ? "currentColor" : "none"}
+              {questionBank && (
+                <>
+                  <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
+                    <button
+                      type="button"
+                      onClick={handleToggleBookmark}
+                      disabled={!currentEntryId}
+                      aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
+                      className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
+                        currentBookmarked
+                          ? "scale-110 text-amber-500 dark:text-amber-400"
+                          : "text-[var(--muted-foreground)] hover:text-amber-500 dark:hover:text-amber-400"
+                      }`}
+                    >
+                      <Bookmark
+                        size={18}
+                        strokeWidth={currentBookmarked ? 2.5 : 1.8}
+                        fill={currentBookmarked ? "currentColor" : "none"}
+                      />
+                    </button>
+                  </Tooltip>
+                  <CategoryMenu
+                    categories={categories}
+                    disabled={!currentEntryId}
+                    onPick={handleAddToCategory}
+                    onCreate={handleCreateAndAdd}
                   />
-                </button>
-              </Tooltip>
-              <CategoryMenu
-                categories={categories}
-                disabled={!currentEntryId}
-                onPick={handleAddToCategory}
-                onCreate={handleCreateAndAdd}
-              />
+                </>
+              )}
               <Tooltip label={t("Follow-up Chat")}>
                 <button
                   type="button"
