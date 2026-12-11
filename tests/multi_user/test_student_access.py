@@ -424,6 +424,23 @@ def guarded_client(student_app):
 
         app.add_api_route(template, hub_route, methods=[method], dependencies=guard)
 
+    # 设置页自己的几条接口（``PUT /api/settings/ui`` 在上面）：官方同样放在学习账号的
+    # "chat" 面里，学生没有设置页，一律拒绝。
+    settings_page_routes = [
+        ("GET", "/api/settings/display"),
+        ("GET", "/api/settings/page-customization"),
+        ("PUT", "/api/settings/page-customization/chat"),
+        ("PUT", "/api/settings/page-customization/learning"),
+        ("PUT", "/api/settings/draft"),
+        ("DELETE", "/api/settings/draft"),
+    ]
+    for method, template in settings_page_routes:
+
+        async def settings_page_route():
+            return {"ok": True}
+
+        app.add_api_route(template, settings_page_route, methods=[method], dependencies=guard)
+
     def as_payload(name: str):
         current["payload"] = tokens[f"{name}-token"]
 
@@ -436,7 +453,6 @@ def guarded_client(student_app):
         ("GET", "/api/sessions"),
         ("GET", "/api/settings/llm-options"),
         ("GET", "/api/plans/me"),
-        ("PUT", "/api/settings/ui"),
         # Read-only metadata the chat page needs to draw its modes and limits.
         ("GET", "/api/capabilities/registered"),
         ("GET", "/api/settings/chat-attachments"),
@@ -483,6 +499,14 @@ def test_student_can_reach_the_chat_surface(guarded_client, method, path):
         ("GET", "/api/question-notebook/practice/queue"),
         # 出题卡片只用三条；删除记录、分类、统计这些仍然拒绝。
         ("DELETE", "/api/question-notebook/entries/7"),
+        # 设置页自己的接口：界面偏好、设置草稿、页面布局、正文字号行距。学生没有设置页。
+        ("PUT", "/api/settings/ui"),
+        ("PUT", "/api/settings/draft"),
+        ("DELETE", "/api/settings/draft"),
+        ("GET", "/api/settings/display"),
+        ("GET", "/api/settings/page-customization"),
+        ("PUT", "/api/settings/page-customization/chat"),
+        ("PUT", "/api/settings/page-customization/learning"),
     ],
 )
 def test_student_is_denied_everything_else(guarded_client, method, path):
@@ -507,9 +531,13 @@ def test_other_accounts_keep_their_access(guarded_client, student_app):
         "/api/calendar/events",
         "/api/task-board",
         "/api/question-notebook/entries",
+        "/api/settings/display",
+        "/api/settings/page-customization",
     ):
         assert client.get(path).status_code == 200
     assert client.post("/api/voice/stt").status_code == 200
+    assert client.put("/api/settings/ui").status_code == 200
+    assert client.put("/api/settings/draft").status_code == 200
     assert tokens["admin-token"].role == "admin"
 
 
@@ -724,17 +752,11 @@ _STUDENT_REACHABLE: set[tuple[str, str]] = {
     ("GET", "/api/question-notebook/entries/lookup/by-question"),
     ("POST", "/api/question-notebook/entries/upsert"),
     ("PATCH", "/api/question-notebook/entries/{entry_id}"),
-    # 聊天页自己要读的：模式、附件限制、套餐额度、模型选项、界面偏好。
+    # 聊天页自己要读的：模式、附件限制、模型选项、套餐额度。设置里只剩这两条读接口：
+    # 界面偏好、设置草稿、页面布局、字号行距学生都没有页面去改，见 ``_SETTINGS_CHAT_PAGE_ROUTES``。
     ("GET", "/api/capabilities/registered"),
     ("GET", "/api/settings/chat-attachments"),
     ("GET", "/api/settings/llm-options"),
-    ("GET", "/api/settings/display"),
-    ("GET", "/api/settings/page-customization"),
-    ("PUT", "/api/settings/page-customization/chat"),
-    ("PUT", "/api/settings/page-customization/learning"),
-    ("PUT", "/api/settings/ui"),
-    ("PUT", "/api/settings/draft"),
-    ("DELETE", "/api/settings/draft"),
     ("GET", "/api/plans/me"),
     ("GET", "/api/plans/operations/{operation_id}"),
     ("GET", "/api/plans/operations/{operation_id}/settlement"),
@@ -852,6 +874,61 @@ def test_the_learning_hub_stays_closed_to_a_student_as_mounted(student_payload):
     }
     # 上游把出题卡片用的路由改名或删掉时，这里要跟着改。
     assert kept == set(STUDENT_QUIZ_ANSWER_ROUTES)
+
+
+# 设置页自己的几条接口：官方放在学习账号的 "chat" 面里，学生没有设置页，聊天页也从不调用。
+_SETTINGS_PAGE_ROUTES: set[tuple[str, str]] = {
+    ("PUT", "/api/settings/ui"),
+    ("PUT", "/api/settings/draft"),
+    ("DELETE", "/api/settings/draft"),
+    ("GET", "/api/settings/display"),
+    ("GET", "/api/settings/page-customization"),
+    ("PUT", "/api/settings/page-customization/chat"),
+    ("PUT", "/api/settings/page-customization/learning"),
+}
+# 聊天页自己要读的两条设置：模型选项（没有可用模型时给学生提示）和附件限制（照片张数与大小）。
+_SETTINGS_CHAT_PAGE_ROUTES: set[tuple[str, str]] = {
+    ("GET", "/api/settings/llm-options"),
+    ("GET", "/api/settings/chat-attachments"),
+}
+
+
+def test_the_settings_page_routes_are_closed_to_a_student_as_mounted(student_payload):
+    rows = _mounted_learning_routes()
+    # 官方改名或删掉其中一条时，这里要跟着改，而不是悄悄少测一条。
+    assert _SETTINGS_PAGE_ROUTES | _SETTINGS_CHAT_PAGE_ROUTES <= {
+        (method, template) for _auth, method, template in rows
+    }
+
+    settings_rows = [row for row in rows if row[2].startswith("/api/settings")]
+    reachable = {
+        (method, template)
+        for auth, method, template in settings_rows
+        if _student_passes(auth, method, template, student_payload)
+    }
+    # 学生在设置下面能打到的只有聊天页自己要读的两条。
+    assert reachable == _SETTINGS_CHAT_PAGE_ROUTES
+
+
+@pytest.mark.parametrize("preset", ["learner", "standard"])
+def test_other_accounts_keep_the_settings_page_routes(student_app, make_user, preset):
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+
+    _client, _admin, tokens, create_student = student_app
+    body = create_student("liming", preset=preset)
+    token = set_current_user(make_user(body["user_id"], username="liming"))
+    try:
+        rows = [
+            row for row in _mounted_learning_routes() if (row[1], row[2]) in _SETTINGS_PAGE_ROUTES
+        ]
+        assert len(rows) == len(_SETTINGS_PAGE_ROUTES)
+        for auth, method, template in rows:
+            assert _student_passes(auth, method, template, tokens["liming-token"]), (
+                method,
+                template,
+            )
+    finally:
+        reset_current_user(token)
 
 
 # ---------------------------------------------------------------------------

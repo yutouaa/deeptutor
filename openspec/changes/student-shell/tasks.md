@@ -41,6 +41,15 @@
   它们只读写账号自己的记录、不调用模型，手机切走再回来刷新时做到一半的练习不会丢。
   测试：合成路由逐条验证，另按真实挂载方式列出学生能打到的全部路由（`_STUDENT_REACHABLE`），官方新增一条就失败，
   逼人当场决定学生能不能用；`main.py` 自己挂的路由器也必须登记在案
+- [x] 1.12 设置里还有七条接口学生用不到，服务端却一直放行：`PUT /api/settings/ui`、`PUT` 和 `DELETE /api/settings/draft`、
+  `GET /api/settings/display`、`GET /api/settings/page-customization`、`PUT /api/settings/page-customization/chat`、
+  `PUT /api/settings/page-customization/learning`。学生没有设置页：界面语言建账号时就写好，页面布局固定（4.7），
+  字号行距没有入口，聊天页也从不调用它们。全部加进 `STUDENT_DENIED_ROUTES`；`auth.py` 的 `_assert_student_route`
+  原来对字号行距和页面布局那四条一律先放行、不看拒绝清单，这一步去掉，拒绝清单才对它们生效（学习账号和管理员走的分支不变）。
+  聊天页自己要读的两条保留：`GET /api/settings/llm-options`（没有可用模型时给学生提示）、`GET /api/settings/chat-attachments`
+  （照片张数与大小）。登录时读语言用的 `GET /api/settings/ui` 是公开路由，不经过这道守卫。学生能打到的路由由 35 条降到 28 条。
+  测试：`test_student_access.py` 的合成路由与真实挂载两种方式，另有一条断言学生在 `/api/settings` 下只能打到上面两条，
+  学习账号和普通账号照旧能用那七条
 
 ## 2. 拍照传题：中转站计量器放行图片（M1，后端）
 
@@ -90,6 +99,11 @@
   各要一个 403（只收紧服务端时实测 45 秒 34 个）。`useShellFeatures()` 新增 `calendarReminders`、`taskBoard`、`questionBank`
   三个开关，学生壳全关：`CalendarRuntime`、`TaskBoardRuntime` 不启动；出题卡片不请求错题本分类，也不画收藏星标和归类菜单。
   测试：`tests/student-shell-hub-requests.spec.tsx`、`tests/quiz/QuizViewer.student.spec.tsx`
+- [x] 4.12 服务端拒绝字号行距（`GET /api/settings/display`）之后，学生的浏览器不再去读：外壳启动时每个账号都会读一次，
+  不拦的话学生每打开一个页面就有一个 403。`useShellFeatures()` 新增 `savedTypography`，学生壳关闭，`AppShellProvider` 照此跳过，
+  字号行距用默认值。为了让第一次登录也不出 403，`fetchAuthStatus` 先记住外壳、再宣布账号变化（原来反过来，监听账号变化去发请求的代码
+  看到的还是登录前的外壳）。页面布局 `GET /api/settings/page-customization` 学生壳原本就不读（4.7）。
+  测试：`tests/student-shell-settings-requests.spec.tsx`
 
 ## 5. 管理员一键开学生账号（M1，前端）
 

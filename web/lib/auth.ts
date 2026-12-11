@@ -100,9 +100,13 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
       .then((status) => {
         if (generation !== authGeneration) return null;
         if (status !== null) setRuntimeAuthEnabled(Boolean(status.enabled));
-        updateRecoveryPrincipal(status);
         // Which shell this account gets (student or full) follows the answer.
+        // Remembered before the principal change is announced: what starts
+        // requests on that change (the app shell's typography read) must
+        // already see which shell this account has, or a student's first
+        // sign-in would ask for something the server refuses them.
         rememberShellProfile(status);
+        updateRecoveryPrincipal(status);
         cachedAuthStatus = {
           value: status,
           // Retry unavailable backends quickly; stable answers can be shared

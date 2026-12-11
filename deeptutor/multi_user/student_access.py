@@ -16,8 +16,10 @@ is not the boundary — this module is. It enforces, on the server:
   it for the pipelines that compose their own tool list.
 * **API surface.** Default-deny, reusing the learning-account "chat" surface
   plus the plan, settings and own-photo reads a chat page needs, minus voice
-  and workspace self-management, and minus the learning hub that shares that
-  surface (mastery paths, calendar, task board, question notebook).
+  and workspace self-management, minus the settings page's own routes (UI
+  preferences, drafts, page layout, typography) and minus the learning hub
+  that shares that surface (mastery paths, calendar, task board, question
+  notebook).
 
 Admins and every other preset are untouched: each helper answers "not a
 student" before doing anything.
@@ -70,6 +72,14 @@ STUDENT_ATTACHMENT_TYPES: frozenset[str] = frozenset({"image"})
 #: workspace self-management is the account owner's concern, and the
 #: predicted-next-message hint is a model call after every reply that a
 #: student's points should not pay for.
+#:
+#: 设置页自己的几条接口也在这里：界面偏好、设置草稿、页面布局、正文字号行距。
+#: 官方把它们和聊天一起放进学习账号的 "chat" 面，学生却没有设置页：界面语言在建账号时
+#: 就写好了（``seed_student_defaults``），页面布局固定（前端的 ``STUDENT_PAGE_CUSTOMIZATION``），
+#: 字号行距没有入口。这几条留着只会让学生能往自己的账号目录里写东西，读出来的也永远是默认值。
+#: 聊天页自己要读的两条设置（模型选项 ``/api/settings/llm-options``、附件限制
+#: ``/api/settings/chat-attachments``）不在此列。登录时读语言用的 ``GET /api/settings/ui``
+#: 是公开路由，不经过这道守卫，也不受影响。
 STUDENT_DENIED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/api/voice/stt"),
@@ -79,6 +89,13 @@ STUDENT_DENIED_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/settings/workspace/validate"),
         ("POST", "/api/settings/workspace/registrations"),
         ("PATCH", "/api/settings/workspace/registrations/{workspace_id}"),
+        ("PUT", "/api/settings/ui"),
+        ("PUT", "/api/settings/draft"),
+        ("DELETE", "/api/settings/draft"),
+        ("GET", "/api/settings/display"),
+        ("GET", "/api/settings/page-customization"),
+        ("PUT", "/api/settings/page-customization/chat"),
+        ("PUT", "/api/settings/page-customization/learning"),
     }
 )
 

@@ -66,6 +66,8 @@ import {
   type LearningDisplay,
 } from "@/lib/learning-display";
 import { isAppLanguage } from "@/i18n/languages";
+import { shellFeaturesFor } from "@/features/student-shell/features";
+import { getShellProfile } from "@/lib/shell-profile";
 
 interface AppShellContextValue {
   theme: Theme;
@@ -121,6 +123,9 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       // The existing auth boundary is authoritative, including cross-tab logout.
       const owner = recoveryPrincipal();
       if (!owner) return;
+      // 学生壳不读：学生没有页面去改字号和行距，服务端也拒绝这个接口，读出来只会是默认值。
+      // 这里读的是此刻的外壳，而不是渲染时捕获的值：登录后第一次读取发生在外壳刚确定的同一刻。
+      if (!shellFeaturesFor(getShellProfile()).savedTypography) return;
       try {
         const response = await apiFetch(apiUrl("/api/settings/display"), {
           skipAuthRedirect: true,
