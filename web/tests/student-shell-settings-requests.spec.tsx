@@ -111,6 +111,27 @@ describe("the app shell's typography read", () => {
     await waitFor(() => expect(scale()).toBe("1.5"));
     expect(requested()).toContain("/api/settings/display");
   });
+
+  it("is made again when someone else signs in on the same page after a student", async () => {
+    serveAccount("student");
+    mountShell();
+    await waitFor(() => expect(getShellProfile()).toBe("student"));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(requested()).not.toContain("/api/settings/display");
+
+    // The student signs out and an ordinary account signs in, without a reload.
+    serveAccount("learner");
+    invalidateAuthStatusCache();
+    await act(async () => {
+      await fetchAuthStatus();
+    });
+
+    await waitFor(() => expect(scale()).toBe("1.5"));
+    expect(requested()).toContain("/api/settings/display");
+  });
 });
 
 describe("the sign-in status answer", () => {
