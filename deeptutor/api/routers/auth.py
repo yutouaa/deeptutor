@@ -814,13 +814,14 @@ def _assert_student_route(request: Request, route_path: str | None) -> None:
 
     The route map is the learning-account one (chat, sessions, question,
     plan reads, UI preferences, model choices), so the student chat page and
-    the learner chat page ask the server for the same things.
+    the learner chat page ask the server for the same things. Nothing is
+    waved through ahead of ``student_route_allowed``: the personal-page routes
+    (typography, page layout) are a learner's own, and a student has no such
+    page, so they are refused there like the rest of the settings routes.
     """
     from deeptutor.multi_user.student_access import student_route_allowed
 
     method = request.method.upper()
-    if (method, route_path) in _PERSONAL_PAGE_ROUTES:
-        return
     surface = _learning_surface_for_path(request.url.path, method, route_path=route_path)
     if not student_route_allowed(surface, method, route_path):
         raise HTTPException(

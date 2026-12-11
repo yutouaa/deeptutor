@@ -36,6 +36,8 @@ export interface ShellFeatures {
   activityPanel: boolean;
   /** "Customize this page" and the per-page layout editor. */
   pageCustomize: boolean;
+  /** 正文字号和行距：外壳启动时读取账号保存的偏好。学生没有页面去改它，服务端也拒绝这个接口，读出来永远是默认值。 */
+  savedTypography: boolean;
   /** Saving a conversation to a notebook. */
   notebookSave: boolean;
   /** 出题卡片上的收藏星标和归入错题本分类；错题本本身对学生是关的。 */
@@ -67,6 +69,7 @@ export const DEFAULT_SHELL_FEATURES: ShellFeatures = {
   contextBudget: true,
   activityPanel: true,
   pageCustomize: true,
+  savedTypography: true,
   notebookSave: true,
   questionBank: true,
   calendarReminders: true,
@@ -88,6 +91,7 @@ export const STUDENT_SHELL_FEATURES: ShellFeatures = {
   contextBudget: false,
   activityPanel: false,
   pageCustomize: false,
+  savedTypography: false,
   notebookSave: false,
   questionBank: false,
   calendarReminders: false,
