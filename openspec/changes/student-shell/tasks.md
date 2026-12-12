@@ -145,3 +145,20 @@
 - [ ] 6.6 Gate A：yu 用真实中转站密钥跑 `scripts/relay_smoke.py`（带 `RELAY_IMAGES=1`），确认真实调用的结算和扣点正确，预算 50 元以内。
   本变更的所有验证用的是模拟中转站，这一步没有替代品
 - [ ] 6.7 yu 过目学生看到的 AI 内容提示文案（`AiNotice.tsx` 与 locale），按合规要求调整
+
+## 7. 上线运维（部署手册与脚本）
+
+- [x] 7.1 `openspec/student-deploy-runbook.md`：单台服务器、Docker、Caddy 的上线手册——启动前先写好 `auth.json`
+  （全新服务器认证是关的，第一个访问者会成为管理员）、走 SSH 隧道先建管理员再对外开放、验收清单、备份与恢复、升级与回滚、救场步骤。
+  Docker 构建、容器启动、HTTPS 证书这几步开发环境跑不了，手册里标了 ⚠️，首次部署逐条核对预期结果
+- [x] 7.2 `docker-compose.student.yml`：覆盖文件，把 8001 / 3782 收回 127.0.0.1、不发布 PocketBase 端口、日志加滚动上限。
+  `docker-compose.yml` 默认把三个端口发布到所有网卡，Docker 写 iptables，宿主机防火墙拦不住。
+  用 `docker compose config` 验过合并结果；`tests/scripts/test_docker_compose.py` 守住"上游新增发布端口的服务必须在覆盖文件里处理"
+- [x] 7.3 `scripts/backup_data.py`（backup / verify / restore，只用标准库）：SQLite 库用在线备份接口取一致快照并做完整性检查，
+  日志、缓存、Redis、锁文件不进包；备份包权限 600；按份数保留；restore 只解到新位置，目标非空就拒绝。
+  测试 `tests/scripts/test_backup_data.py`（含"写连接开着、最新事务还在 -wal 里"的快照用例；把快照换成直接复制会让它失败）
+- [x] 7.4 `scripts/relay_latency_probe.py`：从真服务器量中转站，100 次小调用（间隔忽长忽短）的卡顿统计，加一次长流式检查
+  （逐步到达还是被缓冲、关思考是否生效）；密钥只走环境变量，不进输出和结果文件。测试用本地假中转站
+- [x] 7.5 `scripts/reset_admin_password.py`：管理员忘了密码时，在容器里以应用账号重置，旧登录同时作废；拒绝用 root 运行
+  （root 写出的账号文件应用读不了）。测试 `tests/multi_user/test_reset_admin_password_script.py`
+- [ ] 7.6 yu 在真服务器上按手册走一遍（含 ⚠️ 步骤）、做一次备份恢复演练，并完成手册末尾的三项人工检查

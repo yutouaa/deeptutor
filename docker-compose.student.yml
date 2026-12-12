@@ -1,0 +1,33 @@
+# ============================================
+# DeepTutor Docker Compose - 学生版上线覆盖文件
+# ============================================
+# 用法（在仓库根目录，先读 openspec/student-deploy-runbook.md）：
+#   python scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d --build
+#
+# 它只改三件事，其余沿用 docker-compose.yml：
+#   1. 端口只绑回环地址 127.0.0.1。docker-compose.yml 默认把 8001、3782、8090 发布在
+#      所有网卡上，而 Docker 自己写 iptables，ufw 之类的防火墙拦不住；
+#      学生版必须只让反向代理（Caddy / nginx）能碰到应用，所以这里全部收回到本机。
+#   2. 不发布 PocketBase 端口。学生版用本地 JSON/SQLite 多用户存储，PocketBase 是单用户的
+#      可选边车（integrations.pocketbase_url 留空即不用它），没有理由对外开着。
+#   3. 给应用容器的日志加滚动上限。Docker 默认的 json-file 日志不限大小，
+#      会话多了会把系统盘写满。
+#
+# 需要 Docker Compose 2.24.4 及以上（`!override` / `!reset` 标签）：docker compose version
+# 反向代理只需指向 127.0.0.1:3782；浏览器只和前端同源通信，/api 与 /ws 由前端转发到容器内的后端。
+# 8001 也留在本机回环上，只为宿主机上的探活脚本（curl 127.0.0.1:8001/health/ready）。
+# ============================================
+
+services:
+  pocketbase:
+    ports: !reset []
+
+  deeptutor:
+    ports: !override
+      - "127.0.0.1:${DEEPTUTOR_DOCKER_BACKEND_PORT:-8001}:${DEEPTUTOR_DOCKER_BACKEND_PORT:-8001}"
+      - "127.0.0.1:${DEEPTUTOR_DOCKER_FRONTEND_PORT:-3782}:${DEEPTUTOR_DOCKER_FRONTEND_PORT:-3782}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
