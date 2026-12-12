@@ -145,6 +145,7 @@
     "/api/auth/users/batch-delete",
     "/api/auth/users/import",
     "/api/auth/users/{username}",
+    "/api/auth/users/{username}/disabled",
     "/api/auth/users/{username}/learner-profile",
     "/api/auth/users/{username}/password",
     "/api/auth/users/{username}/role",

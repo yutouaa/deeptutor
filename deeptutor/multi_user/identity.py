@@ -91,11 +91,24 @@ def _canonical_record(
         "preset": preset,
         "must_change_password": bool(value.get("must_change_password", False)),
     }
+    # Only a positive counter is stored, so records that never had a login revoked
+    # stay byte-identical and are not rewritten on load.
+    token_version = _token_version(value)
+    if token_version:
+        record["token_version"] = token_version
     if "book_permission" in value:
         record["book_permission"] = canonical_book_permission(value.get("book_permission"))
     if "learner_profile" in value:
         record["learner_profile"] = normalize_profile(value.get("learner_profile"))
     return record
+
+
+def _token_version(record: Any) -> int:
+    """How many times this account's earlier logins were revoked (0 when never)."""
+    value = record.get("token_version") if isinstance(record, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -408,6 +421,9 @@ def save_user(
             "book_permission": canonical_book_permission(existing.get("book_permission")),
             "learner_profile": normalize_profile(existing.get("learner_profile")),
         }
+        # Re-saving an account must never make its revoked logins valid again.
+        if _token_version(existing):
+            record["token_version"] = _token_version(existing)
         users[username] = record
         _write_users(users)
     return record
@@ -546,7 +562,14 @@ def delete_user(username: str) -> bool:
 
 
 def set_password(username: str, hashed_password: str) -> dict[str, Any] | None:
-    """Replace one account's password hash without changing its identity fields."""
+    """Replace one account's password hash without changing its identity fields.
+
+    Every password change also revokes the logins issued before it: the counter
+    is stamped into each token (``tv``) and compared on every request, so a
+    cookie that was stolen, shared or simply left on a friend's phone stops
+    working the moment the password changes. The caller that changes its own
+    password must hand the browser a fresh token.
+    """
     if not USERS_FILE.exists():
         return None
     with _USERS_WRITE_LOCK:
@@ -555,8 +578,30 @@ def set_password(username: str, hashed_password: str) -> dict[str, Any] | None:
         if record is None:
             return None
         record["hash"] = hashed_password
+        record["token_version"] = _token_version(record) + 1
         _write_users(users)
         return deepcopy(record)
+
+
+def set_disabled(username: str, disabled: bool) -> bool:
+    """Suspend or restore one ordinary account; the administrator cannot be suspended.
+
+    A suspended account can neither sign in nor use a login it already holds
+    (``decode_token`` checks the flag on every request). Its data, plan and
+    history are kept, so restoring the account is a single switch.
+    """
+    if not USERS_FILE.exists():
+        return False
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        record = users.get(username)
+        if record is None:
+            return False
+        if normalize_role(str(record.get("role") or "user")) == "admin":
+            raise ValueError("The administrator account cannot be disabled")
+        record["disabled"] = bool(disabled)
+        _write_users(users)
+    return True
 
 
 def set_must_change_password(username: str, required: bool) -> bool:

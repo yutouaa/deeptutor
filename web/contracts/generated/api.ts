@@ -344,9 +344,9 @@ export interface paths {
      * @description Change the current user's own password.
      *
      *     The current password is required so that a stolen session alone cannot
-     *     take the account over. Existing JWTs remain valid until they expire —
-     *     tokens are stateless, which is the same trade-off the rest of the app
-     *     already makes.
+     *     take the account over. Changing it also ends every earlier login of this
+     *     account (a stolen or shared cookie stops working at once); the response
+     *     carries a fresh cookie so the browser that made the change stays signed in.
      */
     readonly put: operations["change_password_api_auth_profile_password_put"];
     readonly post?: never;
@@ -506,6 +506,31 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/auth/users/{username}/disabled": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Set User Disabled
+     * @description Suspend or restore an ordinary account (admin only).
+     *
+     *     A suspended account is refused at sign-in and loses the logins it already
+     *     holds on its next request; its history, plan and balance are kept, so
+     *     restoring it is the same switch. Use it for a lapsed payment or a shared
+     *     password, where deleting the account would throw the student's work away.
+     */
+    readonly put: operations["set_user_disabled_api_auth_users__username__disabled_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/auth/users/{username}/learner-profile": {
     readonly parameters: {
       readonly query?: never;
@@ -539,8 +564,10 @@ export interface paths {
      * Admin Reset Password
      * @description Reset another account's password (admin only).
      *
-     *     Intended for colleagues who forgot theirs. An admin changing their own
+     *     Intended for people who forgot theirs. An admin changing their own
      *     password should use PUT /profile/password, which also checks the old one.
+     *     The reset ends every earlier login of that account and lifts a sign-in
+     *     lockout, and the owner must pick a new password at the next sign-in.
      */
     readonly put: operations["admin_reset_password_api_auth_users__username__password_put"];
     readonly post?: never;
@@ -18471,6 +18498,14 @@ export interface components {
       readonly workspace_id: string;
     };
     /**
+     * SetDisabledRequest
+     * @description Payload for the admin PUT /users/{username}/disabled endpoint.
+     */
+    readonly SetDisabledRequest: {
+      /** Disabled */
+      readonly disabled: boolean;
+    };
+    /**
      * SetRoleRequest
      * @description Payload for the PUT /users/{username}/role endpoint.
      */
@@ -20915,6 +20950,8 @@ export type SchemaSessionStoreCapabilities =
   components["schemas"]["SessionStoreCapabilities"];
 export type SchemaSessionSummary = components["schemas"]["SessionSummary"];
 export type SchemaSessionTaskLinks = components["schemas"]["SessionTaskLinks"];
+export type SchemaSetDisabledRequest =
+  components["schemas"]["SetDisabledRequest"];
 export type SchemaSetRoleRequest = components["schemas"]["SetRoleRequest"];
 export type SchemaSetSessionModeRequest =
   components["schemas"]["SetSessionModeRequest"];
@@ -22018,6 +22055,47 @@ export interface operations {
       };
     };
     readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly set_user_disabled_api_auth_users__username__disabled_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly username: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SetDisabledRequest"];
+      };
+    };
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

@@ -51,6 +51,12 @@ def _handoff_client(
         )
         bearer = "pb-bearer-token-that-must-not-persist"
     else:
+        # A token only works for an account that still exists, so alice has to be real.
+        monkeypatch.setattr(
+            auth_service,
+            "_load_users",
+            lambda: {"alice": {"id": "u-alice", "hash": "unused", "role": "user"}},
+        )
         bearer = auth_service.create_token("alice", "user", "u-alice")
 
     app = FastAPI()
