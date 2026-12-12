@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 仓库概览
 
-这是 DeepTutor 学习伴侣的一个 fork（`origin` = yutouaa/deeptutor，`upstream` = HKUDS/DeepTutor）：Python 3.11–3.14 的 FastAPI 后端（`deeptutor/`）、Typer 命令行（`deeptutor_cli/`）、Next.js 16 / React 19 的 Web 前端（`web/`）。该 fork 增加了完整中文本地化、多用户管理，以及（在 `feature/plan-based-model-access-and-quotas` 分支上）套餐与额度计费；并定期合并上游发布（`sync/upstream-*` 分支、`openspec/changes/sync-upstream-*`）。
+这是 DeepTutor 学习伴侣的一个 fork（`origin` = yutouaa/deeptutor，`upstream` = HKUDS/DeepTutor）：Python 3.11–3.14 的 FastAPI 后端（`deeptutor/`）、Typer 命令行（`deeptutor_cli/`）、Next.js 16 / React 19 的 Web 前端（`web/`）。该 fork 增加了完整中文本地化、多用户管理、套餐与额度计费，以及面向邀请制付费内测的学生版（账号类型 `student`）；这些都已在 `develop` 上。并定期合并上游发布（`sync/upstream-*` 分支、`openspec/changes/sync-upstream-*`）。
 
 `AGENTS.md` 里有 capability / tool 清单和 CLI 用法，可以读，但已有偏差：SDK 门面是 `deeptutor/app/facade.py`（不存在 `deeptutor/app.py`）；`emit_capability_result()` 在 `deeptutor/agents/_shared/capability_result.py`；`audio_overview` 是已注册的 capability，但 AGENTS.md 没列（见 `deeptutor/runtime/bootstrap/builtin_capabilities.py`）。
 
@@ -32,6 +32,14 @@ pre-commit run --all-files
 - `tests/services/test_suggestions.py` 在 `865ddd1e3`（合并官方 v1.7.2）上就会挂住：前 10 来个用例失败，之后无限等待。没装 `pytest-timeout`，整片 `tests/services` 会因此一直卡到外层超时，且得不到失败汇总。回归时用 `--ignore=tests/services/test_suggestions.py`，或按子目录拆成多组、每组外面套 `timeout`。
 - 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍，并可能让上面那类挂起用例更难定位。
 - `scripts/check_architecture.py` 目前在 HEAD 上就是失败的：`deeptutor/core/tool_protocol.py` 导入了 `deeptutor.i18n`，而 `core` 不允许这样做。这与未提交的改动无关。
+
+### 持续集成（进 `develop` 的 PR）
+
+`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
+
+下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：`ruff check` / `ruff format --check`、`scripts/check_architecture.py` 与 `tests/architecture`、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`、`tests/api/test_reading_quiz_help.py`。
+
+`npm run lint` 里 `react-hooks/set-state-in-effect` 是错误：effect 里调用一个在第一个 `await` 之前就设置状态的函数会让 CI 挂。先取数、在 `.then(...)` 里设状态；读地址参数用 `useSearchParams` 加 `<Suspense>`。
 
 ### 前端（`web/`）
 
@@ -77,6 +85,12 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 - 货币只用人民币（CNY）。未知成本就是未知，不能当成 `0`，也不能用未换算的美元数字。
 - 规格与设计依据：`openspec/changes/plan-based-model-access-and-quotas/`（`design.md`、`tasks.md`，以及各 capability 的 `specs/`）。上线顺序和取舍见 `openspec/launch-plan.md`。
 
+### 学生版（邀请制付费内测）
+
+账号类型 `student`（`deeptutor/multi_user/student_access.py`）：只有问答、解题、出题和图片附件，其余一律由**服务端**拒绝，不靠前端隐藏。聊天以外的路由默认拒绝，所以每新增一条路由（包括合并上游新增的）都要决定学生能不能用：`tests/multi_user/test_student_access.py` 里固定了学生能进的路由清单（`_STUDENT_REACHABLE`）和 auth 路由器里「登录即可进」的清单（`_AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT`），新增路由会让它们失败，到那一刻再决定，列进清单或加进 `STUDENT_DENIED_ROUTES` / `STUDENT_DENIED_PREFIXES`。浏览器端的学生外壳在 `web/features/student-shell/`，管理员后台在 `web/app/(admin)/admin/`（总览按紧急程度列出每位学生的套餐，手机上能用）。账号被删、停用或改密码后旧登录立即失效（`token_version`，见 `services/auth.py`），登录有尝试次数限制（`services/login_throttle.py`，进程内存，单 worker）。
+
+上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/backup_data.py`。
+
 ### 前端
 
 Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (workspace)`。`web/proxy.ts` 在请求时把 `/api/*` 和 `/ws/*` 重写到后端，浏览器只和前端同源通信。业务代码按 `web/features/<name>/{model,store,transport}` 组织；API、WebSocket 与流式客户端的公共封装在 `web/lib/`（`api.ts`、`reconnecting-websocket.ts`、`stream.ts`）。
@@ -90,7 +104,8 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 - 远端：`upstream` = HKUDS/DeepTutor，只用来拉取官方更新；`origin` = yutouaa/deeptutor（私有），保存二开代码与发布历史。不要把产品改动推到 upstream。
 - 长期分支：`main` 是官方同步基线，不写产品业务，只用 `git fetch upstream main:main`（只允许快进）更新；`develop` 是产品集成分支；`production` 是验收后的稳定发布分支。
 - 做功能：从最新 `develop` 建 `feature/*`、`fix/*` 任务分支，验收后合入 `develop`。不自行合入 `production`，不自行部署。
-- 官方约 4–5 天发一版，不要每版都跟：上线前冻结在 v1.7.2，之后按月同步，或只在有安全修复时同步。
+- 官方约 4–5 天发一版，不要每版都跟：现在的基线是 v1.7.6 加官方尚未发版的 `dev`（2026-12-12 合入 `develop`），之后按月同步，或只在有安全修复时同步。
+- `production` 还停在 v1.5.11，落后 `develop` 很多个提交：切它是上线动作，由 yu 授权后再做，线程和自动化都不合入。
 - 吸收官方更新：先更新 `main`；再从 `develop` 建 `sync/upstream-vX.Y.Z`，**放在独立 worktree 里**（主工作区可能有大量未提交改动）；在其中合并 `main`，解决冲突，重新生成契约并回归；验收后才合入 `develop`。官方更新靠合并进入，绝不用 `reset --hard` 覆盖二开分支。
 - 安全：默认保留本地修改；未经明确授权不执行强制重置、强制推送或清理未跟踪文件，不推送任何分支。
 - 解冲突要点：保留 `localized_prompt` 的中英双语文案，官方新增的英文串要补 zh；`web/locales/*/app.json` 常见冲突是双方都在文件末尾追加键，取并集并校验 JSON 与重复键；合并后必须重新执行 `npm run contracts:generate`，随后跑 `export_frontend_contracts.py --check`、`contracts:check`、`i18n:parity`、`typecheck`、`lint`、vitest 与 node 测试。官方依赖有变化时（如 v1.6.15 新增 `tzdata`、`bm25s>=0.3.14`、`pywin32`），要同步更新本机 venv。
