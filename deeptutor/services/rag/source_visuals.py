@@ -314,6 +314,7 @@ def retrieve_visual(
             page=page,
             region=region,
             source_hash=source_hash,
+            language=language,
         )
 
 
@@ -328,6 +329,7 @@ def _retrieve_visual(
     page: int | None,
     region: list[float] | None,
     source_hash: str,
+    language: str = "en",
 ) -> VisualEvidence:
     store = VisualAssetStore(kb_dir)
     records = store._read_manifest()
