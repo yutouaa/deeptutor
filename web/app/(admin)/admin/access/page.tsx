@@ -10,6 +10,7 @@ import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
+import { StudentAccessNote } from "@/features/student-shell/StudentAccessNote";
 
 type LeaveAction =
   | { kind: "select"; userId: string }
@@ -116,6 +117,17 @@ function AccessWorkspace() {
   }, [dirty, t]);
 
   const selected = users.find((user) => user.id === selectedId) ?? null;
+  // 账号类型的叫法与学生用户页一致；没有 preset 的老账号按普通账号算。
+  const presetLabel = (preset: UserRecord["preset"]) =>
+    t(
+      preset === "student"
+        ? "Student"
+        : preset === "learner"
+          ? "Learner"
+          : preset === "custom"
+            ? "Custom"
+            : "Standard",
+    );
   function selectUser(userId: string) {
     if (userId === selectedId) return;
     if (dirty) {
@@ -150,11 +162,11 @@ function AccessWorkspace() {
 
   return (
     <div>
-      <header className="mb-8 flex items-start justify-between gap-4">
-        <div>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4 md:mb-8">
+        <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">{t("Authorization")}</p>
           <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight">{t("Authorization")}</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Edit access by student account.")}</p>
+          <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Edit access by account. A student's access is fixed by the account type.")}</p>
         </div>
         <button type="button" onClick={requestRefresh} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--card)] disabled:opacity-50">
           <RefreshCw size={15} className={loading ? "animate-spin" : ""} />{t("Refresh")}
@@ -162,7 +174,58 @@ function AccessWorkspace() {
       </header>
 
       {error ? <div className="mb-6 flex items-center justify-between rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert"><span>{t("Failed to load users")}</span><button type="button" onClick={requestRefresh} className="font-medium underline">{t("Retry")}</button></div> : null}
-      {loading ? <div role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-12 text-center text-sm text-[var(--muted-foreground)]">{t("Loading users…")}</div> : users.length === 0 ? <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] px-6 py-16 text-center"><UserRound className="mx-auto mb-4 text-[var(--muted-foreground)]" size={28} /><p className="font-serif text-xl font-semibold">{t("No student users yet")}</p><p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Create a student account before editing authorization.")}</p></div> : <div className="grid min-h-[560px] grid-cols-[240px_minmax(0,1fr)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]"><aside className="border-r border-[var(--border)] bg-[var(--background)]/40 p-3"><h2 className="px-2 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[var(--muted-foreground)]">{t("Student users")}</h2><div className="mt-2 space-y-1">{users.map((user) => <button type="button" key={user.id} onClick={() => selectUser(user.id)} className={`w-full rounded-lg px-3 py-3 text-left text-sm transition-colors ${user.id === selectedId ? "bg-[var(--accent)] font-medium" : "text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"}`}><span className="block truncate">{user.username}</span><span className="mt-1 block text-xs opacity-70">{t("Student user")}</span></button>)}</div></aside><section className="min-w-0 overflow-y-auto p-6">{selected ? <><div className="mb-6 flex items-start justify-between gap-4"><div><h2 className="font-serif text-2xl font-semibold">{selected.username}</h2><p className="mt-1 text-sm text-[var(--muted-foreground)]">{t("Student user")}</p></div><span className="rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs">{selected.disabled ? t("Disabled") : t("Active")}</span></div><div className="space-y-4"><GrantEditor key={`grant-${selected.id}`} userId={selected.id} lockLearningPolicy={selected.preset === "learner"} onDirtyChange={onGrantDirty} /><BookPermissionEditor key={`books-${selected.id}`} userId={selected.id} onDirtyChange={onBooksDirty} /><GuardianRelationshipsEditor key={`guardians-${selected.id}`} learnerId={selected.id} learnerUsername={selected.username} users={users} onDirtyChange={onGuardiansDirty} /><LearnerProfileEditor key={`profile-${selected.id}`} username={selected.username} onDirtyChange={onProfileDirty} /></div></> : <p className="py-16 text-center text-sm text-[var(--muted-foreground)]">{t("User not found")}</p>}</section></div>}
+      {loading ? (
+        <div role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-12 text-center text-sm text-[var(--muted-foreground)]">{t("Loading users…")}</div>
+      ) : users.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] px-6 py-16 text-center"><UserRound className="mx-auto mb-4 text-[var(--muted-foreground)]" size={28} /><p className="font-serif text-xl font-semibold">{t("No student users yet")}</p><p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Create a student account before editing authorization.")}</p></div>
+      ) : (
+        // 手机上名单在上、详情在下；从 md 起才是左 240px 名单、右详情，不然右栏被挤成一条缝。
+        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] md:min-h-[560px] md:grid-cols-[240px_minmax(0,1fr)]">
+          <aside className="min-w-0 border-b border-[var(--border)] bg-[var(--background)]/40 p-3 md:border-b-0 md:border-r">
+            <h2 className="px-2 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[var(--muted-foreground)]">{t("Student users")}</h2>
+            <div className="mt-2 flex gap-2 overflow-x-auto pb-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
+              {users.map((user) => (
+                <button
+                  type="button"
+                  key={user.id}
+                  onClick={() => selectUser(user.id)}
+                  aria-current={user.id === selectedId ? "true" : undefined}
+                  className={`shrink-0 rounded-lg px-3 py-2.5 text-left text-sm transition-colors md:w-full md:py-3 ${user.id === selectedId ? "bg-[var(--accent)] font-medium" : "text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"}`}
+                >
+                  <span className="block max-w-[9rem] truncate md:max-w-none">{user.username}</span>
+                  <span className="mt-1 block text-xs opacity-70">{presetLabel(user.preset)}</span>
+                </button>
+              ))}
+            </div>
+          </aside>
+          <section className="min-w-0 overflow-y-auto p-4 md:p-6">
+            {selected ? (
+              <>
+                <div className="mb-6 flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 className="truncate font-serif text-2xl font-semibold">{selected.username}</h2>
+                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">{presetLabel(selected.preset)}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs">{selected.disabled ? t("Disabled") : t("Active")}</span>
+                </div>
+                {selected.preset === "student" ? (
+                  // 学生能用什么由账号类型在服务端定死，没有可分配的东西；这里只说清楚并给出去处。
+                  <StudentAccessNote userId={selected.id} />
+                ) : (
+                  <div className="space-y-4">
+                    <GrantEditor key={`grant-${selected.id}`} userId={selected.id} lockLearningPolicy={selected.preset === "learner"} onDirtyChange={onGrantDirty} />
+                    <BookPermissionEditor key={`books-${selected.id}`} userId={selected.id} onDirtyChange={onBooksDirty} />
+                    <GuardianRelationshipsEditor key={`guardians-${selected.id}`} learnerId={selected.id} learnerUsername={selected.username} users={users} onDirtyChange={onGuardiansDirty} />
+                    <LearnerProfileEditor key={`profile-${selected.id}`} username={selected.username} onDirtyChange={onProfileDirty} />
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="py-16 text-center text-sm text-[var(--muted-foreground)]">{t("User not found")}</p>
+            )}
+          </section>
+        </div>
+      )}
 
       <ConfirmDialog open={pendingLeave !== null} title={t("Unsaved changes")} tone="danger" confirmLabel={t("Discard")} busyLabel={t("Discard")} onCancel={() => setPendingLeave(null)} onConfirm={confirmLeave}>
         <p>{t("You may have unsaved authorization changes. Leave this student?")}</p>

@@ -20,7 +20,7 @@ export function PlanBalances({ snapshot }: { snapshot: PlanSnapshot }) {
   }).format(new Date(value)) + ` (${zone})` : "—";
   const points = (value: string | undefined | null) => formatPoints(value, locale);
   return <div className="space-y-4">
-    <div className="flex flex-wrap justify-between gap-2 text-sm"><span>{snapshot.plan ? `${snapshot.plan.name} · ${t("Level")} ${snapshot.plan.level} · v${snapshot.plan.version}` : t("No active plan")}</span><span>{t("Expires")}: {when(snapshot.expires_at)}</span></div>
+    <div className="flex flex-wrap justify-between gap-2 text-sm"><span>{snapshot.plan ? `${snapshot.plan.name} · ${t("Plan level")} ${snapshot.plan.level} · v${snapshot.plan.version}` : t("No active plan")}</span><span>{t("Expires")}: {when(snapshot.expires_at)}</span></div>
     <dl className="grid gap-4 text-sm xl:grid-cols-3">
       <div><dt>{t("Plan total balance")}</dt><dd className="mt-1 break-all text-xl font-semibold tabular-nums">{points(snapshot.base.available_units)}</dd></div>
       <div><dt>{t("Weekly plan allowance")}</dt><dd className="mt-1 break-all text-xl font-semibold tabular-nums">{points(snapshot.week?.remaining_units)} / {points(snapshot.week?.limit_units)}</dd><dd className="mt-1 text-xs text-muted-foreground">{t("Consumed")}: {points(snapshot.week?.consumed_units)}</dd><dd className="mt-1 text-xs text-muted-foreground">{snapshot.status === "active" ? snapshot.next_reset_at ? `${t("Next reset")}: ${when(snapshot.next_reset_at)}` : t("No further reset before this period expires.") : t("No future reset")}</dd></div>

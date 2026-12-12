@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/ui";
 import { MetersPanel, PendingPanel, UsagePanel } from "./AdminOps";
@@ -15,10 +16,13 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 /** Panels stay mounted once opened, so an unsaved plan draft survives switching tabs. */
-export default function AdminPlansTabs() {
+function PlansTabs() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<Tab>("plans");
-  const [opened, setOpened] = useState<Set<Tab>>(() => new Set(["plans"]));
+  // 后台首页的提醒会带 ?tab=pending / meters 直接跳到对应的页签；没带或不认识就停在「套餐与加包」。
+  const wanted = useSearchParams()?.get("tab");
+  const initial: Tab = TABS.find(([id]) => id === wanted)?.[0] ?? "plans";
+  const [tab, setTab] = useState<Tab>(initial);
+  const [opened, setOpened] = useState<Set<Tab>>(() => new Set<Tab>([initial]));
   const open = (next: Tab) => { setTab(next); setOpened(current => new Set(current).add(next)); };
   const panels: Record<Tab, () => ReactNode> = {
     plans: () => <PlansWorkspace />, pending: () => <PendingPanel />, meters: () => <MetersPanel />, usage: () => <UsagePanel />,
@@ -31,4 +35,14 @@ export default function AdminPlansTabs() {
     </div>
     {TABS.map(([id]) => opened.has(id) && <div key={id} id={`plans-panel-${id}`} role="tabpanel" aria-labelledby={`plans-tab-${id}`} hidden={tab !== id}>{panels[id]()}</div>)}
   </div>;
+}
+
+/** 读地址里的 ?tab= 要放在 Suspense 里，否则整页没法预渲染（Next 的要求）。 */
+export default function AdminPlansTabs() {
+  const { t } = useTranslation();
+  return (
+    <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">{t("Loading admin workspace")}</p>}>
+      <PlansTabs />
+    </Suspense>
+  );
 }

@@ -118,7 +118,7 @@ it("dirty switching uses the shared dialog with Keep editing and Discard", async
   fireEvent.click(screen.getByRole("button", { name: "New add-on template" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Fixed add-on points")).toBeInTheDocument();
-  expect(screen.queryByLabelText("Level")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Plan level")).not.toBeInTheDocument();
 });
 
 async function beginUnknownAddon() {

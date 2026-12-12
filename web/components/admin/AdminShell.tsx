@@ -60,31 +60,33 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
+  // 手机上侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是可横向滑动的导航；
+  // 平板及以上还是左侧固定栏。DOM 只有一套，靠 grid / flex 在两种宽度间换位置。
   return (
-    <div className="flex min-h-screen min-w-0 bg-[var(--background)] text-[var(--foreground)]">
-      <aside className="flex w-[232px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--secondary)] px-3 py-4">
-        <Link href="/admin" className="mb-8 flex items-center gap-2 px-2" aria-label="DeepTutor">
+    <div className="flex min-h-screen min-w-0 flex-col bg-[var(--background)] text-[var(--foreground)] md:flex-row">
+      <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:flex md:w-[232px] md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-4">
+        <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 md:mb-8" aria-label="DeepTutor">
           <Image src="/logo.png" alt="DeepTutor" width={24} height={24} className="h-6 w-6 rounded-md" />
           <span className="font-serif text-base font-semibold tracking-tight">DeepTutor</span>
         </Link>
-        <p className="mb-2 px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">{t("Administrator")}</p>
-        <nav className="space-y-1" aria-label={t("Admin navigation")}>
+        <p className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)] md:block">{t("Administrator")}</p>
+        <nav className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:block md:space-y-1 md:overflow-visible md:p-0" aria-label={t("Admin navigation")}>
           {nav.map(({ href, key, icon: Icon }) => {
             const active = href === "/admin" ? pathname === href : pathname.startsWith(href);
             return (
-              <Link key={href} href={href} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/70 hover:text-[var(--foreground)]"}`}>
+              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors md:gap-3 md:py-2.5 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/70 hover:text-[var(--foreground)]"}`}>
                 <Icon size={17} strokeWidth={active ? 2 : 1.7} />
                 <span>{t(key)}</span>
               </Link>
             );
           })}
         </nav>
-        <div className="mt-auto border-t border-[var(--border)] px-2 pt-3">
-          <Link href="/" className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">{t("Back to learning")}</Link>
+        <div className="col-start-2 row-start-1 px-2 md:mt-auto md:border-t md:border-[var(--border)] md:pt-3">
+          <Link href="/" className="whitespace-nowrap text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">{t("Back to learning")}</Link>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1280px] px-8 py-8">{children}</div>
+      <main className="min-w-0 flex-1 md:overflow-y-auto">
+        <div className="mx-auto w-full max-w-[1280px] px-4 py-5 md:px-8 md:py-8">{children}</div>
       </main>
     </div>
   );

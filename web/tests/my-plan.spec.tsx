@@ -19,7 +19,7 @@ vi.mock("@/features/plans/api", async original => ({ ...(await original<typeof i
 beforeEach(() => { mocks.zh = false; mocks.me.mockResolvedValue(snapshot); mocks.settlement.mockResolvedValue({ state: "settled", consumed_units: "1", held_units: "0", attempts: [] }); });
 it("shows one authoritative balance snapshot, separate weekly limit, pending, timezone and no future reset", async () => {
   render(<MyPlanSection />);
-  await screen.findByText("Starter · Level 1 · v1");
+  await screen.findByText("Starter · Plan level 1 · v1");
   expect(screen.getByText("Available for admission: 5")).toBeInTheDocument();
   expect(screen.getByText("No further reset before this period expires.")).toBeInTheDocument();
   expect(screen.getByText(/Snapshot updated:/)).toHaveTextContent(Intl.DateTimeFormat().resolvedOptions().timeZone);
