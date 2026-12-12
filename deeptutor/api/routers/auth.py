@@ -1474,10 +1474,13 @@ async def get_profile(
     return UserInfo(**info, can_change_password=not POCKETBASE_ENABLED)
 
 
+# The three avatar routes (this one, PUT/DELETE /profile/avatar) use
+# ``require_non_student``: a student account has no avatar editor, so the server
+# refuses what the browser never offers. The rest of the profile routes stay open.
 @router.put("/profile")
 async def update_profile(
     body: UpdateProfileRequest,
-    payload: TokenPayload | None = Depends(require_auth),
+    payload: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Update the current user's own avatar marker (icon choice or reset).
 
@@ -1498,7 +1501,7 @@ async def update_profile(
 @router.put("/profile/avatar")
 async def upload_avatar(
     file: UploadFile = File(...),
-    payload: TokenPayload | None = Depends(require_auth),
+    payload: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Upload an avatar image for the current user.
 
@@ -1555,7 +1558,7 @@ async def upload_avatar(
 
 @router.delete("/profile/avatar")
 async def remove_avatar(
-    payload: TokenPayload | None = Depends(require_auth),
+    payload: TokenPayload | None = Depends(require_non_student),
 ) -> dict:
     """Remove the current user's uploaded avatar image and reset the marker."""
     current = _require_profile_identity(payload)
