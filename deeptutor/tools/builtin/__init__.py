@@ -213,7 +213,7 @@ def _rag_selector_error(message: str) -> ToolResult:
     )
 
 
-def _semantic_tool_result(
+async def _semantic_tool_result(
     result: dict[str, Any],
     *,
     query: str,
@@ -245,7 +245,9 @@ def _semantic_tool_result(
             visual_sources.append(source)
     model_message = None
     if visual_sources and vision_supported:
-        model_message = _rag_visual_model_message(kb_name, visual_sources, language=language)
+        model_message = await asyncio.to_thread(
+            _rag_visual_model_message, kb_name, visual_sources, language=language
+        )
         if model_message is None:
             content += (
                 "\n检索到的来源图片当前不可用于像素检查。"
@@ -645,8 +647,12 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        return _semantic_tool_result(
-            result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
+        return await _semantic_tool_result(
+            result,
+            query=query,
+            kb_name=kb_name,
+            vision_supported=vision_supported,
+            language=language,
         )
 
     async def _scoped_text_search(
@@ -708,8 +714,12 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             document_keys=[source_path],
         )
         if result.get("error_type") or result.get("needs_reindex"):
-            return _semantic_tool_result(
-                result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
+            return await _semantic_tool_result(
+                result,
+                query=query,
+                kb_name=kb_name,
+                vision_supported=vision_supported,
+                language=language,
             )
         matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
         if foreign:
@@ -755,8 +765,12 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             )
         result["sources"] = matching
         result["source_scope"] = source_path
-        return _semantic_tool_result(
-            result, query=query, kb_name=kb_name, vision_supported=vision_supported, language=language
+        return await _semantic_tool_result(
+            result,
+            query=query,
+            kb_name=kb_name,
+            vision_supported=vision_supported,
+            language=language,
         )
 
 
@@ -785,11 +799,15 @@ def _rag_visual_model_message(
         if asset_id in seen:
             continue
         seen.add(asset_id)
-        loaded = store.read(asset_id)
-        if loaded is None:
-            continue
-        record, data = loaded
-        if source_state(store.kb_dir, record) in {"changed", "missing"}:
+        try:
+            with store.transaction():
+                loaded = store.read(asset_id)
+                if loaded is None:
+                    continue
+                record, data = loaded
+                if source_state(store.kb_dir, record) in {"changed", "missing"}:
+                    continue
+        except OSError:
             continue
         parts.append(
             {

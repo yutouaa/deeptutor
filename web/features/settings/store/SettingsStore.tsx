@@ -42,7 +42,11 @@ import { fetchAuthStatus } from "@/lib/auth";
 import { asJsonOrThrow } from "@/shared/api/client";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { setModelReasoningEffort } from "@/lib/reasoning-effort";
-import { applyExtensionPayload } from "@/lib/settings-extensions";
+import {
+  applyExtensionPayload,
+  normalizeSettingsExtensionPayload,
+  settingsExtensionValidationError,
+} from "@/lib/settings-extensions";
 import {
   getStoredThemePreference,
   setTheme as applyThemePreference,
@@ -1781,9 +1785,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const draftEnvelope = useCallback(
     () => ({
       catalog: catalogEditable ? draft : null,
-      extensions: Object.fromEntries(pendingRef.current.entries()),
+      extensions: Object.fromEntries(Array.from(pendingRef.current, ([key, payload]) => {
+        const error = settingsExtensionValidationError(key, payload);
+        if (error) throw new Error(t(error));
+        return [key, normalizeSettingsExtensionPayload(key, payload)];
+      })),
     }),
-    [catalogEditable, draft],
+    [catalogEditable, draft, t],
   );
 
   /**

@@ -2,7 +2,7 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
@@ -39,7 +39,7 @@ export default function WorkspaceSidebar() {
   const {
     newSession,
     configureSession,
-    cancelStreamingTurn,
+    cancelSessionTurn,
     selectedSessionId,
     sessionStatuses,
     sidebarRefreshToken,
@@ -54,8 +54,15 @@ export default function WorkspaceSidebar() {
   >([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
+  const refreshRequestRef = useRef(0);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  useLayoutEffect(() => {
+    selectedSessionIdRef.current = selectedSessionId;
+    return () => { selectedSessionIdRef.current = null; };
+  }, [selectedSessionId]);
 
   const refreshSessions = useCallback(async () => {
+    const request = ++refreshRequestRef.current;
     if (!hasLoadedSessionsRef.current) {
       setLoadingSessions(true);
     }
@@ -73,6 +80,7 @@ export default function WorkspaceSidebar() {
             ? Promise.resolve([] as ReadingCollectionLabel[])
             : fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
+      if (request !== refreshRequestRef.current) return;
       setSessions(nextSessions);
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
@@ -80,7 +88,7 @@ export default function WorkspaceSidebar() {
     } catch (error) {
       console.error("Failed to load sessions", error);
     } finally {
-      setLoadingSessions(false);
+      if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
   }, [student]);
 
@@ -205,8 +213,8 @@ export default function WorkspaceSidebar() {
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
-      if (selectedSessionId === sessionId) {
-        cancelStreamingTurn();
+      if (selectedSessionIdRef.current === sessionId) {
+        cancelSessionTurn(sessionId);
         newSession({ workspaceId: activeWorkspaceId() || null });
         // A reading conversation was open beside its material; deleting it
         // should leave the reader on that material, not throw them to /chat.
@@ -219,7 +227,7 @@ export default function WorkspaceSidebar() {
         );
       }
     },
-    [cancelStreamingTurn, newSession, router, selectedSessionId, t, sessions],
+    [cancelSessionTurn, newSession, router, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
