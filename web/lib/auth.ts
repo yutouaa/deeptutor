@@ -124,13 +124,23 @@ export function fetchAuthStatus(): Promise<AuthStatus | null> {
   return authStatusRequest;
 }
 
+export interface LoginResult {
+  ok: boolean;
+  error?: string;
+  mustChangePassword?: boolean;
+  /** HTTP status of a refused sign-in: 401 wrong password, 403 disabled, 429 locked. */
+  status?: number;
+  /** For a 429: how long until this account may try again, from `Retry-After`. */
+  retryAfterSeconds?: number;
+}
+
 /**
  * POST credentials to the backend. Returns true on success.
  */
 export async function login(
   username: string,
   password: string,
-): Promise<{ ok: boolean; error?: string; mustChangePassword?: boolean }> {
+): Promise<LoginResult> {
   try {
     const res = await apiFetch(apiUrl("/api/auth/login"), {
       method: "POST",
@@ -154,7 +164,13 @@ export async function login(
     }
 
     const data = await res.json().catch(() => ({}));
-    return { ok: false, error: extractDetail(data.detail) ?? "Login failed" };
+    const retryAfter = Number.parseInt(res.headers?.get("Retry-After") ?? "", 10);
+    return {
+      ok: false,
+      error: extractDetail(data.detail) ?? "Login failed",
+      status: res.status,
+      ...(retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+    };
   } catch {
     return { ok: false, error: "Could not reach the server" };
   }

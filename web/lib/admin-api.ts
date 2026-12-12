@@ -141,6 +141,56 @@ export async function deleteUsers(
   return (await res.json()) as UserBatchDeleteResult;
 }
 
+/** The server's own words for a refused request, or `fallback` when it gave none. */
+async function refusalMessage(res: Response, fallback: string): Promise<string> {
+  const data = (await res.json().catch(() => ({}))) as { detail?: unknown };
+  const detail = data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0 && detail[0]?.msg) {
+    return String(detail[0].msg);
+  }
+  return fallback;
+}
+
+/**
+ * Give an account a new password (administrator only). Every login the account
+ * holds ends at once, and its owner must choose their own password at the next
+ * sign-in.
+ */
+export async function resetUserPassword(
+  username: string,
+  newPassword: string,
+): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/password`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ new_password: newPassword }),
+    },
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to reset password"));
+}
+
+/**
+ * Suspend or restore an account. A suspended account cannot sign in and loses
+ * the logins it holds; its data and plan are kept.
+ */
+export async function setUserDisabled(
+  username: string,
+  disabled: boolean,
+): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/disabled`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ disabled }),
+    },
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to update the account"));
+}
+
 export async function setUserRole(
   username: string,
   role: AccountRole,

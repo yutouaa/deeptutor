@@ -267,8 +267,8 @@ def create_token(
     """Create a signed JWT for the given username and role."""
     from jose import jwt
 
+    record = _load_users().get(username) or {}
     if not user_id:
-        record = _load_users().get(username) or {}
         user_id = str(record.get("id") or "")
 
     payload = {
@@ -277,10 +277,43 @@ def create_token(
         "uid": user_id,
         "dcid": device_credential_id,
         "dcs": device_session_nonce,
+        # How many times this account's earlier logins were revoked (a password
+        # change); ``decode_token`` refuses a token whose number is out of date.
+        "tv": _record_token_version(record),
         "exp": datetime.now(timezone.utc) + timedelta(hours=TOKEN_EXPIRE_HOURS),
         "iat": datetime.now(timezone.utc),
     }
     return jwt.encode(payload, AUTH_SECRET, algorithm=_ALGORITHM)
+
+
+def _record_token_version(record: Any) -> int:
+    value = record.get("token_version") if isinstance(record, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def _account_accepts_token(username: str, user_id: str, token_version: int) -> bool:
+    """Whether the account a token was issued to still exists and still trusts it.
+
+    A JWT is stateless, so without this check a login outlives everything that
+    happens to the account: deleting a student left their cookie working (and,
+    because an unknown account reads as an ordinary user, no longer limited to
+    the student surface), and a reset password did not end the old sessions.
+    The account store is read on every request anyway, so this adds no new I/O
+    pattern. An unreadable store reads as empty, which refuses every token:
+    failing closed is the right answer for authentication.
+    """
+    record = _load_users().get(username)
+    if not isinstance(record, dict):
+        return False
+    if bool(record.get("disabled", False)):
+        return False
+    stored_id = str(record.get("id") or "")
+    if user_id and stored_id and user_id != stored_id:
+        # The username was deleted and later given to someone else.
+        return False
+    return token_version == _record_token_version(record)
 
 
 def decode_token(token: str) -> TokenPayload | None:
@@ -323,6 +356,11 @@ def decode_token(token: str) -> TokenPayload | None:
         if not user_id:
             record = _load_users().get(str(username)) or {}
             user_id = str(record.get("id") or "")
+        claimed_version = payload.get("tv", 0)
+        if isinstance(claimed_version, bool) or not isinstance(claimed_version, int):
+            return None
+        if not _account_accepts_token(str(username), user_id, claimed_version):
+            return None
         device_credential_id = str(payload.get("dcid") or "")
         device_session_nonce = str(payload.get("dcs") or "")
         if device_credential_id:
@@ -414,9 +452,17 @@ def register_pb(username: str, email: str, password: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
+class AccountDisabledError(Exception):
+    """The credentials are right, but the administrator has suspended the account."""
+
+
 def authenticate(username: str, password: str) -> TokenPayload | None:
     """
     Validate credentials. Returns a TokenPayload on success, None on failure.
+
+    Raises :class:`AccountDisabledError` when the password is right but the
+    account is suspended, so the person is told why instead of seeing a plain
+    "wrong password" for a password that is correct.
 
     When auth is disabled, always returns a dummy admin payload so that
     callers don't need to special-case the disabled state.
@@ -439,6 +485,8 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
     hashed = record.get("hash", "") if isinstance(record, dict) else record
     if not verify_password(password, hashed):
         return None
+    if isinstance(record, dict) and bool(record.get("disabled", False)):
+        raise AccountDisabledError(username)
 
     role = normalize_role(str(record.get("role", "user"))) if isinstance(record, dict) else "user"
     user_id = str(record.get("id") or "") if isinstance(record, dict) else ""
