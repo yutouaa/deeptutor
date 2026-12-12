@@ -33,7 +33,6 @@ import {
   Search,
   Trash2,
   RefreshCw,
-  ArrowLeft,
   SlidersHorizontal,
   Upload,
   UserCheck,
@@ -337,19 +336,12 @@ export default function AdminUsersPage() {
     );
 
   return (
-    <div className="h-screen overflow-y-auto bg-[var(--background)] px-4 py-10 [scrollbar-gutter:stable]">
-      <div className="mx-auto max-w-3xl">
+    <div className="bg-[var(--background)]">
+      <div className="mx-auto max-w-5xl">
         {/* Header */}
-        <div className="mb-8">
-          <Link
-            href="/"
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-          >
-            <ArrowLeft size={16} />
-            {t("Back")}
-          </Link>
-          <div className="flex items-start justify-between gap-4">
-            <div>
+        <div className="mb-6 md:mb-8">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div className="min-w-0">
               <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">
                 {t("User Management")}
               </h1>
@@ -357,7 +349,7 @@ export default function AdminUsersPage() {
                 {t("Manage registered accounts")}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={openCreateDialog}
                 className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm
@@ -519,8 +511,8 @@ export default function AdminUsersPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
+            <table className="w-full text-sm max-md:block md:min-w-[640px]">
+              <thead className="max-md:hidden">
                 <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted-foreground)] uppercase tracking-wider">
                   <th className="w-12 px-5 py-3">
                     <input
@@ -555,7 +547,7 @@ export default function AdminUsersPage() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border)]">
+              <tbody className="divide-y divide-[var(--border)] max-md:block">
                 {filteredUsers.map((user) => {
                   const isSelf = user.username === currentUser;
                   // A student's access is fixed by the account type; there is nothing to assign.
@@ -564,9 +556,9 @@ export default function AdminUsersPage() {
                   return (
                     <Fragment key={user.username}>
                       <tr
-                        className={`group hover:bg-[var(--background)]/50 transition-colors ${user.disabled ? "opacity-60" : ""}`}
+                        className={`group hover:bg-[var(--background)]/50 transition-colors max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-4 max-md:py-3 ${user.disabled ? "opacity-60" : ""}`}
                       >
-                        <td className="px-5 py-3.5">
+                        <td className="px-5 py-3.5 max-md:p-0">
                           <input
                             type="checkbox"
                             checked={selectedUsernameSet.has(user.username)}
@@ -578,7 +570,7 @@ export default function AdminUsersPage() {
                             className="h-4 w-4 rounded border-[var(--border)] accent-[var(--foreground)] disabled:opacity-30"
                           />
                         </td>
-                        <td className="px-5 py-3">
+                        <td className="px-5 py-3 max-md:min-w-0 max-md:p-0">
                           <div className="flex items-center gap-3">
                             <UserAvatar
                               username={user.username}
@@ -597,12 +589,12 @@ export default function AdminUsersPage() {
                             </span>
                           </div>
                         </td>
-                        <td className="px-5 py-3">
-                          <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${user.disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)]" : "bg-[var(--accent)] text-[var(--foreground)]"}`}>
+                        <td className="px-5 py-3 max-md:p-0">
+                          <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${user.disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)]" : "bg-[var(--accent)] text-[var(--foreground)]"}`}>
                             {user.disabled ? t("Account disabled") : t("Active")}
                           </span>
                         </td>
-                        <td className="px-5 py-3">
+                        <td className={`px-5 py-3 max-md:col-span-3 max-md:p-0 ${isStudent ? "max-md:hidden" : ""}`}>
                           <span className="inline-flex rounded-full bg-[var(--muted)]/50 px-2.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
                             {isStudent
                               ? t("Fixed by account type")
@@ -626,21 +618,23 @@ export default function AdminUsersPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-5 py-3.5 text-[var(--muted-foreground)]">
+                        <td className="px-5 py-3.5 text-[var(--muted-foreground)] max-md:col-span-3 max-md:p-0 max-md:text-xs">
+                          <span className="md:hidden">{t("Joined")}: </span>
                           {formatDate(user.created_at, lang)}
                         </td>
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td className="px-5 py-3.5 max-md:col-span-3 max-md:p-0">
+                          <div className="flex items-center justify-end gap-1.5 max-md:flex-wrap max-md:justify-start max-md:gap-2">
                             {isStudent && (
                               <Tooltip label={t("Set up a plan")} side="top">
                                 <Link
                                   href={studentPlanPath(user.id)}
                                   aria-label={t("Set up a plan")}
-                                  className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                  className="rounded-lg p-1.5 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:border max-md:border-[var(--border)] max-md:px-3 max-md:py-2 max-md:text-sm text-[var(--muted-foreground)]
                                            hover:bg-[var(--background)] hover:text-[var(--foreground)]
                                            transition-colors"
                                 >
                                   <CreditCard size={15} />
+                                  <span className="md:hidden">{t("Set up a plan")}</span>
                                 </Link>
                               </Tooltip>
                             )}
@@ -653,11 +647,12 @@ export default function AdminUsersPage() {
                                     )
                                   }
                                   aria-label={t("Manage assignments")}
-                                  className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                  className="rounded-lg p-1.5 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:border max-md:border-[var(--border)] max-md:px-3 max-md:py-2 max-md:text-sm text-[var(--muted-foreground)]
                                            hover:bg-[var(--background)] hover:text-[var(--foreground)]
                                            transition-colors"
                                 >
                                   <SlidersHorizontal size={15} />
+                                  <span className="md:hidden">{t("Manage assignments")}</span>
                                 </button>
                               </Tooltip>
                             )}
@@ -672,11 +667,12 @@ export default function AdminUsersPage() {
                                 aria-label={t("Reset password for {{username}}", {
                                   username: user.username,
                                 })}
-                                className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                className="rounded-lg p-1.5 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:border max-md:border-[var(--border)] max-md:px-3 max-md:py-2 max-md:text-sm text-[var(--muted-foreground)]
                                          hover:bg-[var(--background)] hover:text-[var(--foreground)]
                                          transition-colors"
                               >
                                 <KeyRound size={15} />
+                                <span className="md:hidden">{t("Reset password")}</span>
                               </button>
                             </Tooltip>
                             {!isSelf && (
@@ -699,11 +695,12 @@ export default function AdminUsersPage() {
                                       ? t("Enable {{username}}", { username: user.username })
                                       : t("Disable {{username}}", { username: user.username })
                                   }
-                                  className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                  className="rounded-lg p-1.5 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:border max-md:border-[var(--border)] max-md:px-3 max-md:py-2 max-md:text-sm text-[var(--muted-foreground)]
                                            hover:bg-[var(--background)] hover:text-[var(--foreground)]
                                            transition-colors"
                                 >
                                   {user.disabled ? <UserCheck size={15} /> : <UserX size={15} />}
+                                  <span className="md:hidden">{user.disabled ? t("Enable") : t("Disable")}</span>
                                 </button>
                               </Tooltip>
                             )}
@@ -726,19 +723,20 @@ export default function AdminUsersPage() {
                                         username: user.username,
                                       })
                                 }
-                                className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                className="rounded-lg p-1.5 max-md:inline-flex max-md:items-center max-md:gap-1.5 max-md:border max-md:border-[var(--border)] max-md:px-3 max-md:py-2 max-md:text-sm text-[var(--muted-foreground)]
                                          hover:bg-red-500/10 hover:text-red-500
                                          disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                               >
                                 <Trash2 size={15} />
+                                <span className="md:hidden">{t("Delete")}</span>
                               </button>
                             </Tooltip>
                           </div>
                         </td>
                       </tr>
                       {canManageAssignments && expandedUserId === user.id && (
-                        <tr>
-                          <td colSpan={6} className="p-0">
+                        <tr className="max-md:block">
+                          <td colSpan={6} className="p-0 max-md:block">
                             <GrantEditor
                               key={user.id}
                               userId={user.id}
