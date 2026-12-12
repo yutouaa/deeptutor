@@ -3,6 +3,7 @@
 import asyncio
 from copy import deepcopy
 import json
+from pathlib import Path
 import sys
 from types import SimpleNamespace
 
@@ -948,3 +949,74 @@ def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(recei
     detail = case.client.get("/plans/admin/usage/attempts", params={"limit": 1}).json()
     assert detail["total"] == 1 and detail["items"][0]["username"] == "student"
     assert isinstance(case.client.get("/plans/admin/relays").json(), list)
+
+
+def test_admin_says_why_a_catalog_model_cannot_be_sold(api, monkeypatch):
+    """目录里有、却没有可信计量器的模型不再被悄悄丢掉：连同原因一起交给管理员页面。"""
+    from deeptutor.services.llm.config import LLMConfig
+    from tests.services.plans.conftest import install_price_catalog
+
+    client, *_ = api
+
+    def relay(model_id, **overrides):
+        values = {
+            "profile_id": "relay",
+            "model_id": model_id,
+            "model": model_id,
+            "api_key": "offline-fixture-key",
+            "provider_name": "deepseek",
+            "binding": "deepseek",
+            "base_url": "https://relay.example.com/v1",
+            "reasoning_effort": "none",
+            "context_window": 128000,
+        }
+        return LLMConfig(**{**values, **overrides})
+
+    configs = {
+        "ok": relay("ok"),
+        "no-window": relay("no-window", context_window=None),
+        "plain-http": relay("plain-http", base_url="http://relay.example.com/v1"),
+        "thinking": relay("thinking", reasoning_effort="high"),
+        "deepseek-default": relay("deepseek-default", reasoning_effort=None),
+        "responses-api": relay("responses-api", wire_api="responses"),
+        "odd-header": relay("odd-header", extra_headers={"x-tenant": "a"}),
+    }
+    install_price_catalog(monkeypatch, configs)
+    options = [
+        {"profile_id": "relay", "model_id": name, "model": name, "profile_name": "Relay"}
+        for name in configs
+    ]
+    monkeypatch.setattr(plans, "list_llm_options", lambda _: {"options": options})
+
+    body = client.get("/plans/admin").json()
+
+    assert [row["model_id"] for row in body["models"]] == ["ok"]
+    assert body["models"][0]["available_meter_ids"] == ["relay_chat_v1"]
+    assert "reason" not in body["models"][0]
+    reasons = {row["model_id"]: row["reason"] for row in body["unavailable_models"]}
+    assert reasons == {
+        "no-window": "Declare this model's context window to sell it",
+        "plain-http": "The endpoint is outside the fixed meter contract",
+        "thinking": "Thinking requires a separate reliable meter",
+        "deepseek-default": "Set this DeepSeek model's reasoning effort to none to sell it",
+        "responses-api": "The relay meter needs an OpenAI-compatible chat API",
+        "odd-header": "Unknown header semantics are not metered",
+    }
+    # 原样带回目录里的名字，页面才能指出是哪一个。
+    assert {row["profile_name"] for row in body["unavailable_models"]} == {"Relay"}
+    # 页面按这句英文原话去查译文：计量器改了措辞，这里要跟着失败，而不是让中文界面悄悄退回英文。
+    zh = json.loads(
+        (Path(__file__).resolve().parents[2] / "web/locales/zh/app.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert all(reason in zh and zh[reason] != reason for reason in reasons.values())
+
+
+def test_admin_plans_has_no_unavailable_models_when_the_catalog_is_empty(api):
+    client, *_ = api
+
+    body = client.get("/plans/admin").json()
+
+    assert body["models"] == []
+    assert body["unavailable_models"] == []

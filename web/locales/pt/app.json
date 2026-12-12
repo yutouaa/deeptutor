@@ -7078,5 +7078,19 @@
   "The models a student can use, and how many points they have, come from their plan.": "Os modelos que um aluno pode usar, e quantos pontos ele tem, vêm do plano dele.",
   "1 point deduction is waiting to be reconciled.": "1 débito de pontos aguarda conciliação.",
   "1 meter was switched off automatically. Students cannot use the model behind it until it is restored.": "1 medidor foi desativado automaticamente. Os alunos não podem usar o modelo associado até que seja restaurado.",
-  "No point deductions are waiting and no meters are switched off.": "Nenhum débito de pontos pendente e nenhum medidor desativado."
+  "No point deductions are waiting and no meters are switched off.": "Nenhum débito de pontos pendente e nenhum medidor desativado.",
+  "{{count}} catalog models cannot be sold to students yet": "{{count}} modelos do catálogo ainda não podem ser vendidos aos alunos",
+  "1 catalog model cannot be sold to students yet": "1 modelo do catálogo ainda não pode ser vendido aos alunos",
+  "None of the catalog models can be sold to students yet": "Nenhum modelo do catálogo pode ser vendido aos alunos ainda",
+  "No model is set up in the model catalog yet.": "Ainda não há nenhum modelo configurado no catálogo.",
+  "Fix the cause in the model settings, then reload this page.": "Corrija a causa nas configurações de modelos e recarregue esta página.",
+  "No reliable meter is available for this model.": "Não há medidor confiável disponível para este modelo.",
+  "A private subscription profile cannot be sold to students": "Um perfil de assinatura pessoal não pode ser vendido aos alunos.",
+  "The relay meter needs an OpenAI-compatible chat API": "O medidor de relay exige uma API de chat compatível com OpenAI (não Azure nem a API Responses).",
+  "Declare this model's context window to sell it": "Informe a janela de contexto deste modelo para poder vendê-lo.",
+  "The endpoint is outside the fixed meter contract": "O endereço do endpoint está fora do contrato de medição: precisa ser https, sem credenciais, parâmetros de consulta ou fragmento.",
+  "Thinking requires a separate reliable meter": "O raciocínio está ativado neste modelo: só se medem requisições sem raciocínio; defina o esforço de raciocínio como none.",
+  "Set this DeepSeek model's reasoning effort to none to sell it": "O DeepSeek raciocina por padrão: defina explicitamente o esforço de raciocínio deste modelo como none para vendê-lo.",
+  "Unknown header semantics are not metered": "A configuração tem cabeçalhos personalizados que o medidor não conhece; remova-os para poder vender o modelo.",
+  "The catalog model is unavailable": "Este modelo não foi encontrado no catálogo."
 }

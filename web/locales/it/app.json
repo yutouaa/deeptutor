@@ -7402,5 +7402,19 @@
   "The models a student can use, and how many points they have, come from their plan.": "The models a student can use, and how many points they have, come from their plan.",
   "1 point deduction is waiting to be reconciled.": "1 point deduction is waiting to be reconciled.",
   "1 meter was switched off automatically. Students cannot use the model behind it until it is restored.": "1 meter was switched off automatically. Students cannot use the model behind it until it is restored.",
-  "No point deductions are waiting and no meters are switched off.": "No point deductions are waiting and no meters are switched off."
+  "No point deductions are waiting and no meters are switched off.": "No point deductions are waiting and no meters are switched off.",
+  "{{count}} catalog models cannot be sold to students yet": "{{count}} catalog models cannot be sold to students yet",
+  "1 catalog model cannot be sold to students yet": "1 catalog model cannot be sold to students yet",
+  "None of the catalog models can be sold to students yet": "None of the catalog models can be sold to students yet",
+  "No model is set up in the model catalog yet.": "No model is set up in the model catalog yet.",
+  "Fix the cause in the model settings, then reload this page.": "Fix the cause in the model settings, then reload this page.",
+  "No reliable meter is available for this model.": "No reliable meter is available for this model.",
+  "A private subscription profile cannot be sold to students": "A private subscription profile cannot be sold to students",
+  "The relay meter needs an OpenAI-compatible chat API": "The relay meter needs an OpenAI-compatible chat API",
+  "Declare this model's context window to sell it": "Declare this model's context window to sell it",
+  "The endpoint is outside the fixed meter contract": "The endpoint is outside the fixed meter contract",
+  "Thinking requires a separate reliable meter": "Thinking requires a separate reliable meter",
+  "Set this DeepSeek model's reasoning effort to none to sell it": "Set this DeepSeek model's reasoning effort to none to sell it",
+  "Unknown header semantics are not metered": "Unknown header semantics are not metered",
+  "The catalog model is unavailable": "The catalog model is unavailable"
 }

@@ -12,6 +12,7 @@ import { ApiError } from "@/shared/api/errors";
 import { applyPlanAction, fetchAdminPlans, fetchPlanOperation, fetchPricing, formatPoints, operationIsUnknown, planErrorKey, previewModelRates, previewPlanAction, saveTemplate } from "./api";
 import { PlanBalances } from "./MyPlanSection";
 import PricingWorkspace from "./PricingWorkspace";
+import { UnsellableModels } from "./UnsellableModels";
 import type { ActionPreview, AdminPlans, ModelIdentity, PlanAction, PricingIndex, PricingReference, RatesPreview, TemplateVersion } from "./types";
 
 type Draft = {
@@ -279,6 +280,7 @@ export default function PlansWorkspace() {
             <div className="grid min-w-0 gap-4 lg:grid-cols-2"><Field label={t("Saved price version")}><select className={selectClass} value={pricingRef?.price_version ?? ""} onChange={event => setPricingVersion("price", event.target.value)}><option value="">{t("Select current ready price version")}</option>{pricing?.price_versions.filter(version => version.status === "ready").map(version => <option key={version.version} value={version.version}>{version.version}{version.version !== pricing.current_price_version ? ` · ${t("Historical version")}` : ""}</option>)}</select></Field><Field label={t("Saved conversion version")}><select className={selectClass} value={pricingRef?.conversion_version ?? ""} onChange={event => setPricingVersion("conversion", event.target.value)}><option value="">{t("Select current conversion version")}</option>{pricing?.conversion_versions.map(version => <option key={version.version} value={version.version}>{version.version} · {t("Points per CNY yuan (N)")}: {version.points_per_cny}{version.version !== pricing.current_conversion_version ? ` · ${t("Historical version")}` : ""}</option>)}</select></Field></div>
             {!pricing?.current_conversion_version && <p className="text-sm">{t("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")}</p>}
             {!ratesCurrent && <p className="text-sm text-muted-foreground">{t("Select current saved price and conversion versions, then review server-generated rates.")}</p>}
+            <UnsellableModels models={data?.unavailable_models ?? []} anySellable={!!data?.models.length} />
             {data?.models.map(option => {
             const selectedModel = draft.models.find(model => model.profile_id === option.profile_id && model.model_id === option.model_id);
             return <div key={`${option.profile_id}:${option.model_id}`} className="space-y-3 rounded-lg border border-border p-3">

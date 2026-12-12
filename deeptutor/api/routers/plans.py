@@ -83,27 +83,44 @@ def my_plan():
     return _call(_store().snapshot, get_current_user().id)
 
 
+def _refusal_text(exc: Exception) -> str:
+    detail = getattr(exc, "detail", None)
+    if isinstance(detail, dict) and detail.get("message"):
+        return str(detail["message"])
+    return str(exc)
+
+
 @router.get("/admin", dependencies=[Depends(require_admin)])
 def administration():
     from deeptutor.services.llm.metrics import public_plan_meters, validate_plan_meter
 
     store = _store()
     models = []
+    unavailable = []
     for model in list_llm_options(admin_catalog()).get("options", []):
         meters = []
+        reason = ""
         for meter in public_plan_meters():
             try:
                 validate_plan_meter(
                     str(model["profile_id"]), str(model["model_id"]), meter["meter_id"]
                 )
                 meters.append(meter["meter_id"])
-            except (PlanAccessError, ValueError):
-                continue
+            except (PlanAccessError, ValueError) as exc:
+                # 通用的中转站计量器（任意 https 的 OpenAI 兼容对话接口）的拒绝理由最能说明
+                # 这个模型哪里不合格；写死型号的固定计量器只会说「不在合同内」，对管理员没有帮助。
+                if meter["provider"] == "openai_compatible":
+                    reason = _refusal_text(exc)
         if meters:
             models.append({**model, "available_meter_ids": meters})
+        else:
+            # 没有可信计量器的模型不能卖给学生。以前直接丢掉，管理员只看到「选不到这个模型」，
+            # 不知道是缺 context_window、地址不是 https 还是推理没关；现在连同原因一起返回。
+            unavailable.append({**model, "reason": reason})
     return {
         "templates": store.templates(),
         "models": models,
+        "unavailable_models": unavailable,
         "accounts": [
             {
                 "account_id": user["id"],
