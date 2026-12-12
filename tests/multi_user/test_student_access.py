@@ -932,6 +932,149 @@ def test_other_accounts_keep_the_settings_page_routes(student_app, make_user, pr
 
 
 # ---------------------------------------------------------------------------
+# 学生自己的账号页（auth 路由器里只要登录就能进的那几条）
+# ---------------------------------------------------------------------------
+
+# auth 路由器里只靠 ``require_auth`` 把门的路由：任何登录的账号都进得去，学生也一样。
+# 学生的账号页只用到读资料和改密码；其余几条要么进了处理函数再看账号类型（学习者资料），
+# 要么缺前提就用不了（设备心跳要设备凭据，会话交接要配置私有登录域名），要么只读
+# （看头像图片，没有头像就是 404）。改头像的三条（改标记、传图、删图）学生没有入口，
+# 已经换成 ``require_non_student``，不在这里。
+# 官方在 auth 路由器里新增一条只用 ``require_auth`` 的路由时，下面的比较会失败：到那一刻
+# 决定学生能不能用，能用就列进来，不能用就把它的依赖换成 ``require_non_student``。
+_AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
+    ("GET", "/api/auth/profile"),
+    ("PUT", "/api/auth/profile/password"),
+    ("GET", "/api/auth/avatar/{user_id}"),
+    ("GET", "/api/auth/profile/learner-profile"),
+    ("PUT", "/api/auth/profile/learner-profile"),
+    ("POST", "/api/auth/device/heartbeat"),
+    ("POST", "/api/auth/session-handoff"),
+}
+# 学生没有入口、服务端也拒绝的三条：改头像标记、上传头像图片、删除头像图片。
+_AVATAR_ROUTES: tuple[tuple[str, str], ...] = (
+    ("PUT", "/api/auth/profile"),
+    ("PUT", "/api/auth/profile/avatar"),
+    ("DELETE", "/api/auth/profile/avatar"),
+)
+_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def _signed_in_only_auth_routes() -> set[tuple[str, str]]:
+    """auth 路由器里依赖了 ``require_auth``、却没有任何更严的守卫的路由。"""
+    from fastapi.routing import APIRoute
+
+    from deeptutor.api.routers import auth as auth_router
+
+    def calls(dependant):
+        for sub in dependant.dependencies:
+            yield sub.call
+            yield from calls(sub)
+
+    stricter = {
+        auth_router.require_admin,
+        auth_router.require_learning_surface,
+        auth_router.require_non_student,
+    }
+    rows: set[tuple[str, str]] = set()
+    for route in auth_router.router.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        used = set(calls(route.dependant))
+        if auth_router.require_auth in used and not used & stricter:
+            rows |= {
+                (method, f"/api/auth{route.path}") for method in route.methods - {"HEAD", "OPTIONS"}
+            }
+    return rows
+
+
+def test_the_auth_routes_any_signed_in_account_reaches_are_the_ones_listed():
+    found = _signed_in_only_auth_routes()
+
+    # 比较不能靠什么都没找到而通过。
+    assert found
+    assert found - _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT == set(), (
+        "An auth route any signed-in account (a student too) can now call: decide whether a "
+        "student may use it, then list it in _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT or switch "
+        "its dependency to require_non_student."
+    )
+    assert _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT - found == set(), "Listed but no longer open."
+    assert not set(_AVATAR_ROUTES) & found
+
+
+def _try_every_avatar_route(client: TestClient, headers: dict[str, str]):
+    return [
+        client.put("/api/auth/profile", headers=headers, json={"avatar": "icon:leaf:teal"}),
+        client.put(
+            "/api/auth/profile/avatar",
+            headers=headers,
+            files={"file": ("photo.png", _PNG_BYTES, "image/png")},
+        ),
+        client.delete("/api/auth/profile/avatar", headers=headers),
+    ]
+
+
+def test_a_student_keeps_the_account_page_and_cannot_touch_the_avatar(student_app):
+    from deeptutor.multi_user.identity import get_avatar_file, load_users
+
+    client, _admin, _tokens, create_student = student_app
+    body = create_student()
+    headers = _bearer("xiaoming")
+
+    # 账号页用到的：读自己的资料，改自己的密码。
+    profile = client.get("/api/auth/profile", headers=headers)
+    assert profile.status_code == 200
+    assert profile.json()["username"] == "xiaoming"
+    changed = client.put(
+        "/api/auth/profile/password",
+        headers=headers,
+        json={"current_password": STUDENT_PASSWORD, "new_password": "student-password-2"},
+    )
+    assert changed.status_code == 200, changed.text
+
+    # 头像没有入口：三条都在处理函数之前被拒，标记和图片文件都没有被写。
+    refused = _try_every_avatar_route(client, headers)
+    assert [response.status_code for response in refused] == [403, 403, 403]
+    assert {response.json()["detail"] for response in refused} == {
+        "This account cannot use this feature."
+    }
+    assert load_users()["xiaoming"]["avatar"] == ""
+    assert get_avatar_file(body["user_id"]) is None
+
+
+def test_the_other_open_auth_routes_give_a_student_nothing(student_app):
+    client, _admin, _tokens, create_student = student_app
+    create_student()
+    headers = _bearer("xiaoming")
+
+    # 学习者资料：进了处理函数，按账号类型拒绝。
+    url = "/api/auth/profile/learner-profile"
+    assert client.get(url, headers=headers).status_code == 403
+    assert client.put(url, headers=headers, json={"age": 9}).status_code == 403
+    # 设备心跳只服务设备凭据登录的会话，学生的登录没有。
+    assert client.post("/api/auth/device/heartbeat", headers=headers).status_code == 400
+
+
+@pytest.mark.parametrize(("name", "preset"), [("admin", None), ("liming", "standard")])
+def test_other_accounts_still_change_their_avatar(student_app, name, preset):
+    from deeptutor.multi_user.identity import get_avatar_file, load_users
+
+    client, admin, tokens, create_student = student_app
+    user_id = admin["id"] if name == "admin" else create_student(name, preset=preset)["user_id"]
+    headers = _bearer(name)
+
+    marker, upload, removal = _try_every_avatar_route(client, headers)
+
+    assert marker.status_code == 200, marker.text
+    assert upload.status_code == 200, upload.text
+    assert removal.status_code == 200, removal.text
+    # 最后一步删了图片，标记回到空。
+    assert get_avatar_file(user_id) is None
+    assert load_users()[name]["avatar"] == ""
+    assert tokens[f"{name}-token"].user_id == user_id
+
+
+# ---------------------------------------------------------------------------
 # Tool surface of a student turn
 # ---------------------------------------------------------------------------
 
