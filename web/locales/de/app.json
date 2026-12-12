@@ -7305,5 +7305,7 @@
   "partners.invocationDeclined": "Abgelehnt",
   "Edit materials": "Materialien bearbeiten",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Änderungen gelten ab der nächsten Runde. Module und Fortschritt bleiben unverändert.",
-  "Some attached materials are no longer available and will be removed when you save:": "Einige angehängte Materialien sind nicht mehr verfügbar und werden beim Speichern entfernt:"
+  "Some attached materials are no longer available and will be removed when you save:": "Einige angehängte Materialien sind nicht mehr verfügbar und werden beim Speichern entfernt:",
+  "Too many failed sign-in attempts. Try again in {{minutes}} min.": "Too many failed sign-in attempts. Try again in {{minutes}} min.",
+  "This account has been disabled. Please contact the administrator.": "This account has been disabled. Please contact the administrator."
 }

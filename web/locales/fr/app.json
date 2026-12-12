@@ -7323,5 +7323,7 @@
   "partners.invocationDeclined": "Refusé",
   "Edit materials": "Modifier les documents",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Les modifications s'appliquent dès le prochain tour. Les modules et la progression restent inchangés.",
-  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :"
+  "Some attached materials are no longer available and will be removed when you save:": "Certains documents associés ne sont plus disponibles et seront supprimés lors de l'enregistrement :",
+  "Too many failed sign-in attempts. Try again in {{minutes}} min.": "Trop de tentatives de connexion échouées. Réessayez dans {{minutes}} min.",
+  "This account has been disabled. Please contact the administrator.": "Ce compte a été désactivé. Veuillez contacter l'administrateur."
 }

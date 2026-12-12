@@ -7341,5 +7341,7 @@
   "partners.invocationDeclined": "Відхилено",
   "Edit materials": "Редагувати матеріали",
   "Changes apply from the next turn. Modules and progress are unchanged.": "Зміни застосуються з наступного ходу. Модулі та прогрес не зміняться.",
-  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:"
+  "Some attached materials are no longer available and will be removed when you save:": "Деякі прикріплені матеріали більше недоступні й будуть видалені після збереження:",
+  "Too many failed sign-in attempts. Try again in {{minutes}} min.": "Забагато невдалих спроб входу. Спробуйте ще раз через {{minutes}} хв.",
+  "This account has been disabled. Please contact the administrator.": "Цей обліковий запис вимкнено. Зверніться до адміністратора."
 }
