@@ -7416,5 +7416,13 @@
   "Thinking requires a separate reliable meter": "La réflexion est activée sur ce modèle : seules les requêtes sans réflexion sont comptées, mettez l'effort de raisonnement sur none.",
   "Set this DeepSeek model's reasoning effort to none to sell it": "DeepSeek réfléchit par défaut : réglez explicitement l'effort de raisonnement de ce modèle sur none pour pouvoir le vendre.",
   "Unknown header semantics are not metered": "La configuration contient des en-têtes personnalisés que le compteur ne connaît pas ; retirez-les pour pouvoir vendre ce modèle.",
-  "The catalog model is unavailable": "Ce modèle est introuvable dans le catalogue."
+  "The catalog model is unavailable": "Ce modèle est introuvable dans le catalogue.",
+  "Get ready for your first students": "Préparez l'arrivée de vos premiers élèves",
+  "Add a model that can be sold to students": "Ajouter un modèle vendable aux élèves",
+  "Create a plan template": "Créer un modèle de forfait",
+  "Create a student account": "Créer un compte élève",
+  "Give a student a plan": "Attribuer un forfait à un élève",
+  "See why models cannot be sold": "Voir pourquoi les modèles ne peuvent pas être vendus",
+  "Open students": "Ouvrir les élèves",
+  "Open plans": "Ouvrir les forfaits"
 }

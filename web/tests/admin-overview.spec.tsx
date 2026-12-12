@@ -88,10 +88,15 @@ const USERS = [
   { id: "u4", username: "student2", role: "user", created_at: "2026-12-04T00:00:00Z", preset: "student", disabled: true },
 ];
 
+// 默认就是「上线前清单」已经做完的状态：有能卖的模型、有启用的套餐模板，清单不出现。
+const READY_SETUP = {
+  templates: [{ template_id: "base", version: 1, revision: 1, kind: "plan", name: "月卡", enabled: true }],
+  models: [{ profile_id: "p", model_id: "m", model: "m", available_meter_ids: ["relay_chat_v1"] }],
+};
+
 function plans() {
   return {
-    templates: [],
-    models: [],
+    ...READY_SETUP,
     accounts: [
       { account_id: "u1", username: "xiaoming", snapshot: snapshot() },
       { account_id: "u2", username: "chenjie", snapshot: snapshot({ status: "none" }) },
@@ -216,5 +221,48 @@ describe("the admin overview", () => {
     await mount();
 
     expect(screen.getByRole("alert").textContent).toContain("Failed to load users");
+  });
+
+  it("shows no getting-started checklist once the setup is done", async () => {
+    await mount();
+
+    expect(screen.queryByRole("region", { name: "Get ready for your first students" })).toBeNull();
+  });
+
+  it("walks a new admin through the setup when nothing is set up yet", async () => {
+    mocks.listUsers.mockResolvedValue([USERS[0]]);
+    mocks.fetchAdminPlans.mockResolvedValue({ templates: [], models: [], accounts: [] });
+    await mount();
+
+    const checklist = screen.getByRole("region", { name: "Get ready for your first students" });
+    const steps = within(checklist).getAllByRole("listitem");
+    expect(steps.map((step) => step.getAttribute("data-done"))).toEqual(["false", "false", "false", "false"]);
+    expect(steps[0].textContent).toContain("1. Add a model that can be sold to students");
+    expect(within(steps[0]).getByRole("link", { name: "Open model settings" }).getAttribute("href")).toBe("/settings/llm");
+    expect(within(steps[1]).getByRole("link", { name: "Open plans" }).getAttribute("href")).toBe("/admin/plans");
+    expect(within(steps[2]).getByRole("link", { name: "Open students" }).getAttribute("href")).toBe("/admin/users");
+  });
+
+  it("ticks off what is done and points at the plans page when models exist but cannot be sold", async () => {
+    mocks.fetchAdminPlans.mockResolvedValue({
+      ...plans(),
+      models: [],
+      unavailable_models: [{ profile_id: "p", model_id: "m", model: "m", reason: "Declare this model's context window to sell it" }],
+    });
+    await mount();
+
+    const checklist = screen.getByRole("region", { name: "Get ready for your first students" });
+    const steps = within(checklist).getAllByRole("listitem");
+    expect(steps.map((step) => step.getAttribute("data-done"))).toEqual(["false", "true", "true", "true"]);
+    expect(within(steps[0]).getByRole("link", { name: "See why models cannot be sold" }).getAttribute("href")).toBe("/admin/plans");
+    // A finished step has nothing left to open.
+    expect(within(steps[1]).queryByRole("link")).toBeNull();
+  });
+
+  it("leaves the checklist out when the plan data cannot be read, rather than guessing", async () => {
+    mocks.fetchAdminPlans.mockRejectedValue(new Error("boom"));
+    await mount();
+
+    expect(screen.queryByRole("region", { name: "Get ready for your first students" })).toBeNull();
   });
 });

@@ -7398,5 +7398,13 @@
   "Thinking requires a separate reliable meter": "Thinking requires a separate reliable meter",
   "Set this DeepSeek model's reasoning effort to none to sell it": "Set this DeepSeek model's reasoning effort to none to sell it",
   "Unknown header semantics are not metered": "Unknown header semantics are not metered",
-  "The catalog model is unavailable": "The catalog model is unavailable"
+  "The catalog model is unavailable": "The catalog model is unavailable",
+  "Get ready for your first students": "Get ready for your first students",
+  "Add a model that can be sold to students": "Add a model that can be sold to students",
+  "Create a plan template": "Create a plan template",
+  "Create a student account": "Create a student account",
+  "Give a student a plan": "Give a student a plan",
+  "See why models cannot be sold": "See why models cannot be sold",
+  "Open students": "Open students",
+  "Open plans": "Open plans"
 }
