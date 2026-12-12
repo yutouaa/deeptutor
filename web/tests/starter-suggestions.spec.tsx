@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import StarterSuggestions from '@/components/chat/home/StarterSuggestions'
+import { browserStorage } from '@/shared/storage'
 
 const fetcher = vi.hoisted(() => vi.fn())
 const query = vi.hoisted(() => vi.fn())
@@ -65,6 +66,25 @@ it('retains prior suggestions and restores unknown requests through GET before a
   fireEvent.click(screen.getByRole('button', { name: 'Suggest what to explore next' }))
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
   expect(JSON.parse(fetcher.mock.calls[2][1].body).operation_id).not.toBe(original.operation_id)
+})
+
+it('asks the server about a leftover operation once, then waits for the button', async () => {
+  // 上次没等到结果就关了页面：会话里留着操作 id，服务器那边还是 unknown。
+  browserStorage.writeRaw('session', 'dt:suggestions:operation:student:ws_a', 'op-left-over')
+  fetcher.mockResolvedValue(response({ suggestions: [{ label: 'Original idea', prompt: 'Original question' }], stale: false }))
+  query.mockResolvedValue({ operation_id: 'op-left-over', status: 'unknown', result: null })
+  render(<StarterSuggestions onPick={vi.fn()} workspaceId="ws_a" />)
+  await waitFor(() => expect(query).toHaveBeenCalledTimes(1))
+  // 查不到时不能自己一直重查：等一会儿，次数不变。
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)) })
+  expect(query).toHaveBeenCalledTimes(1)
+  expect(query).toHaveBeenCalledWith('op-left-over')
+  expect(screen.getByRole('button', { name: 'Suggest something else' })).toBeDisabled()
+  // 按钮还在，按一次就多查一次。
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm original result' }))
+  await waitFor(() => expect(query).toHaveBeenCalledTimes(2))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)) })
+  expect(query).toHaveBeenCalledTimes(2)
 })
 
 it('cancels a stale response when the task workspace changes', async () => {

@@ -256,8 +256,14 @@ export default function StarterSuggestions({
     finally { setManualBusy(false); }
   };
 
+  // 这个操作 id 第一次出现（刷新页面后找回的，或刚才没收到回应的）时自动查一次；
+  // 查不到就留给「确认原结果」按钮。不能每次 manualBusy 翻转都重查，否则结果
+  // 一直是 unknown 时会不停地向服务器发请求。
+  const autoConfirmedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (pendingId && !manualBusy) void confirmOriginal();
+    if (!pendingId || manualBusy || autoConfirmedRef.current === pendingId) return;
+    autoConfirmedRef.current = pendingId;
+    void confirmOriginal();
   }, [pendingId, manualBusy]);
 
   const suggestion = view.kind === "ready" ? view.item : null;
@@ -400,7 +406,24 @@ export default function StarterSuggestions({
         )}
       </div>
       {/* Always laid out, so the page does not shift when advice arrives. */}
-      <div className="dt-starter-advice">{advice}</div>
+      <div className="dt-starter-advice">
+        {advice}
+        {pendingId && (
+          <>
+            <span role="status" className="dt-starter-advice-status">
+              {t("The result is still being confirmed. Query the original operation.")}
+            </span>
+            <button
+              type="button"
+              onClick={() => void confirmOriginal()}
+              disabled={manualBusy}
+              className="dt-starter-advice-action"
+            >
+              {t("Confirm original result")}
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }

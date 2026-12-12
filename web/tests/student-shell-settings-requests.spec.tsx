@@ -123,9 +123,11 @@ describe("the app shell's typography read", () => {
     expect(requested()).not.toContain("/api/settings/display");
 
     // The student signs out and an ordinary account signs in, without a reload.
-    serveAccount("learner");
-    invalidateAuthStatusCache();
+    // invalidateAuthStatusCache() announces "no account" and so already sets
+    // state in the provider: it belongs inside act with the status read.
     await act(async () => {
+      serveAccount("learner");
+      invalidateAuthStatusCache();
       await fetchAuthStatus();
     });
 

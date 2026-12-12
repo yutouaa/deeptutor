@@ -5,6 +5,20 @@ import { ensureLanguage, initI18n } from "@/i18n/init";
 import ConnectedAgents from "@/components/agents/ConnectedAgents";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/agents" }));
+// ConnectedAgents 只给管理员（或没开登录的本机）看；这里按「没开登录」处理。
+vi.mock("@/hooks/useAuthStatus", () => {
+  const status = {
+    enabled: false,
+    authenticated: false,
+    isAdmin: false,
+    userId: null,
+    statusAvailable: true,
+    loading: false,
+    learningPolicy: null,
+    preset: null,
+  };
+  return { useAuthStatus: () => status };
+});
 vi.mock("@/lib/subagents-api", () => ({
   detectSubagents: vi.fn(async () => [
     { kind: "codex", display_name: "Codex", available: true, version: "", detail: "" },

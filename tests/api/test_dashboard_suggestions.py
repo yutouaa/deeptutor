@@ -53,7 +53,10 @@ def test_refresh_returns_a_fresh_set(client: TestClient, monkeypatch: pytest.Mon
     import deeptutor.services.suggestions as service
     from deeptutor.services.suggestions import Suggestion, SuggestionSet
 
-    async def _refresh() -> SuggestionSet:
+    seen: list[str | None] = []
+
+    async def _refresh(operation_id: str | None = None) -> SuggestionSet:
+        seen.append(operation_id)
         return SuggestionSet(
             suggestions=(Suggestion(label="Practise eigenvalues", prompt="Give me five"),),
             language="en",
@@ -63,12 +66,15 @@ def test_refresh_returns_a_fresh_set(client: TestClient, monkeypatch: pytest.Mon
 
     monkeypatch.setattr(service, "refresh_suggestions", _refresh)
 
-    response = client.post("/api/dashboard/suggestions/refresh")
+    # 每次手动刷新都带一个操作 id：丢了回应时，浏览器能凭它回头查原结果，而不是再扣一次点数。
+    response = client.post("/api/dashboard/suggestions/refresh", json={"operation_id": "op-1"})
 
     assert response.status_code == 200
     body = response.json()
     assert body["stale"] is False
+    assert body["operation_id"] == "op-1"
     assert body["suggestions"][0]["prompt"] == "Give me five"
+    assert seen == ["op-1"]
 
 
 def test_an_actual_entry_id_still_reaches_the_entry_route(

@@ -10,6 +10,21 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+// 真实的 useAuthStatus 会在测试结束后才回来改状态，触发 act 警告；这里固定成「没开登录」。
+vi.mock("@/hooks/useAuthStatus", () => {
+  const status = {
+    enabled: false,
+    authenticated: false,
+    isAdmin: false,
+    userId: null,
+    statusAvailable: true,
+    loading: false,
+    learningPolicy: null,
+    preset: null,
+  };
+  return { useAuthStatus: () => status };
+});
+
 vi.mock("@/lib/workspace-drafts", () => ({
   currentWorkspaceDraftLocation: () => ({ workspaceId: "", pathname: "/chat" }),
   readWorkspaceDraft: vi.fn().mockResolvedValue(null),
