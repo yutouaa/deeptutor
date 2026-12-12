@@ -1012,6 +1012,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/auth/users/batch-delete` |
 | `PUT` | `/api/auth/users/{username}/role` |
 | `PUT` | `/api/auth/users/{username}/password` |
+| `PUT` | `/api/auth/users/{username}/disabled` |
 
 #### `capabilities:router` — `/api/capabilities` · learning
 
