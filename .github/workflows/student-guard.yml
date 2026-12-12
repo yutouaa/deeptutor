@@ -1,0 +1,184 @@
+name: Student Guard
+
+# 学生版的门槛：每个进 develop 的 PR、每个合并后的提交都要过这一道。
+#
+# 为什么单独写一个：上游自带的 tests.yml、docs-surface.yml、repository-hygiene.yml 只盯
+# main / dev / preview 三个分支，本 fork 的集成分支叫 develop，它们一个都不会触发；
+# modules.yml 和 docs.yml 只在改了 deeptutor/ 或 docs/ 时才跑。所以以前只改网页的 PR
+# 什么检查都没有，学生权限的测试也从没在 CI 里跑过。
+#
+# 这里只放「现在能稳定通过、又和学生版直接相关」的部分，不去碰上游文件里本来就有的红。
+# 已知仍是红的、因此没有放进来的检查：
+#   - ruff check / ruff format --check（上游文件里有 12 处导入顺序、29 个文件格式不符）
+#   - scripts/check_architecture.py 与 tests/architecture（core 与运行时之间有一条循环依赖）
+#   - npm run i18n:audit（pt 缺约 246 条，16 个文件有写死的文案）
+#   - npm run perf:check（/chat 路由 1242KB，超出 1120KB 的预算）
+#   - tests/i18n（pt、fr、hu、tr 的语言包覆盖率，同样是翻译欠账）
+#   - tests/api/test_reading_quiz_help.py（学习者阅读提示：测试还按旧的「不计量也放行」写）
+# 修好其中一项，就把对应的检查加进来。
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一个 PR 或分支上有新提交时，取消还在跑的旧一轮。
+concurrency:
+  group: student-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements/**/*.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/full.txt -r requirements/partners.txt
+          pip install pytest pytest-asyncio pytest-timeout import-linter==2.11
+
+      # 与上游 tests.yml 相同：测试要读的最小运行时配置。
+      - name: Create minimal runtime config
+        run: |
+          mkdir -p data/user/settings
+          cat > data/user/settings/main.yaml <<'YAML'
+          system:
+            language: en
+          logging:
+            level: WARNING
+          YAML
+          cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
+
+      - name: Layer boundaries (import-linter)
+        run: lint-imports
+
+      # 改了路由、契约或命令行之后，这几份生成文件必须一起重新生成：
+      #   scripts/build_router_index.py、scripts/export_docs_surface.py、
+      #   docs/scripts/generate_reference.py、scripts/export_frontend_contracts.py + npm run contracts:generate
+      # 路由索引的新旧由 tests/api/test_router_loader.py 在下面的测试里检查。
+      - name: Generated files have not drifted
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python scripts/export_docs_surface.py --check
+          python docs/scripts/generate_reference.py
+          git diff --exit-code -- docs || {
+            echo "::error::docs 里的 http-api 参考页过期了：运行 python docs/scripts/generate_reference.py 后提交"
+            exit 1
+          }
+          # OpenAPI 里 "format": "binary" 这一行会随 FastAPI 的版本出现或消失，和我们的改动无关，比较时略过。
+          python scripts/export_frontend_contracts.py --output-dir "$RUNNER_TEMP/contracts"
+          for name in openapi.json turn-protocol.json; do
+            diff <(grep -v '"format": "binary"' "web/contracts/schema/$name") \
+                 <(grep -v '"format": "binary"' "$RUNNER_TEMP/contracts/$name") || {
+              echo "::error::web/contracts/schema/$name 与后端不一致：运行 python scripts/export_frontend_contracts.py，再在 web/ 下运行 npm run contracts:generate"
+              exit 1
+            }
+          done
+
+      # 学生能调用哪些接口、登录何时失效、套餐点数与计量、中转站路由、会话与对话主流程、
+      # 以及部署脚本（备份、重置密码、探测）。
+      - name: Student, account, plan and chat tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          pytest -q -p no:cacheprovider --timeout=300 \
+            tests/multi_user \
+            tests/services/plans \
+            tests/services/llm \
+            tests/services/model_selection \
+            tests/services/test_login_throttle.py \
+            tests/services/session \
+            tests/app \
+            tests/runtime \
+            tests/core \
+            tests/events \
+            tests/config \
+            tests/api --ignore=tests/api/test_reading_quiz_help.py \
+            tests/scripts \
+            tests/test_packaging_metadata.py
+
+  web:
+    name: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Generated contracts match the schema files
+        run: npm run contracts:check
+
+      - name: Dependency boundaries
+        run: npm run architecture:check
+
+      - name: Types
+        run: npm run typecheck
+
+      - name: Locale files line up
+        run: npm run i18n:parity
+
+      - name: eslint
+        run: npm run lint
+
+      - name: Node tests
+        run: npm run test:node
+
+      # 默认并发在两核的机器上会让一部分用例随机超时；限制并发，再各让失败的用例重试一次。
+      - name: Unit tests
+        run: npx vitest run --maxWorkers=2 --retry=1
+
+  web-build:
+    name: web-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      # Dockerfile 部署时跑的也是这一步；构建坏了要在合并前知道，而不是在服务器上。
+      - name: Production build
+        run: npm run build
