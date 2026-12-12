@@ -10,7 +10,8 @@ test("ChatStateAdapter implements resendLastMessage preserving snapshot", () => 
   const adapter = source("features/chat/ChatStateAdapter.tsx");
   assert.match(adapter, /resendLastMessage/);
   assert.match(adapter, /requestSnapshotOverride/);
-  assert.match(adapter, /displayUserMessage: false/);
+  // 重发时保留原来的用户气泡；只有旧记录需要原子替换时才重新显示。
+  assert.match(adapter, /displayUserMessage: needsReplacement/);
   assert.match(adapter, /POP_LAST_ASSISTANT/);
 });
 

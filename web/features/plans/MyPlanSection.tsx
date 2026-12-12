@@ -5,13 +5,15 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
+import { normalizeLanguage } from "@/i18n/languages";
+import { getLocale } from "@/lib/datetime";
 import { fetchMyPlan, fetchSettlement, formatPoints } from "./api";
 import { PLAN_REFRESH_EVENT } from "./plan-events";
 import type { PlanSnapshot, Settlement } from "./types";
 
 export function PlanBalances({ snapshot }: { snapshot: PlanSnapshot }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.language?.startsWith("zh") ? "zh-CN" : "en-US";
+  const locale = getLocale(normalizeLanguage(i18n.language));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (value: string | null) => value ? new Intl.DateTimeFormat(locale, {
     dateStyle: "medium", timeStyle: "short", timeZone: zone,

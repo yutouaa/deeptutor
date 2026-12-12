@@ -137,14 +137,16 @@ async def test_reply_accepted_after_local_queue_dropped_is_never_delivered(
     # the event itself before asserting the complete terminal stream.
     for _ in range(100):
         events = await store_b.get_turn_events(turn["id"])
-        if events and events[-1]["type"] == "done":
+        if any(event["type"] == "done" for event in events):
             break
         await asyncio.sleep(0.02)
     event_types = [event["type"] for event in events]
     assert "error" in event_types
     assert event_types.count("done") == 1
     assert event_types.index("error") < event_types.index("done")
-    assert event_types[-1] == "done"
+    # 计费的回合会在 DONE 之后再发一条结算用的 session_meta；除它以外，DONE 之后不该再有东西。
+    # （以前断言 DONE 是最后一条，结算事件一到就看 Python 版本的调度快慢，3.11 上稳定失败。）
+    assert set(event_types[event_types.index("done") + 1 :]) <= {"session_meta"}
 
     _fresh_session, following = await app_b.start_turn(_payload())
     assert following["id"] != turn["id"]

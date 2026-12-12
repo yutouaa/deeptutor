@@ -48,20 +48,33 @@ def _catalog(*, active: tuple[str, str], profiles: list[dict]) -> dict:
     }
 
 
-def _grant(*pairs: tuple[str, list[str]]):
-    return lambda _user_id=None: {
-        "models": {
-            "llm": [
-                {"profile_id": profile_id, "model_ids": list(model_ids)}
-                for profile_id, model_ids in pairs
-            ]
-        }
+def _plan_rows(*pairs: tuple[str, list[str]]) -> dict:
+    """套餐里的模型，按 redacted_model_access 对学生给出的样子：不带服务商和真实模型名。"""
+    return {
+        "llm": [
+            {
+                "profile_id": profile_id,
+                "model_id": model_id,
+                "label": model_id,
+                "name": model_id,
+                "model": model_id,
+                "provider": "",
+                "profile_name": profile_id,
+                "source": "plan",
+                "available": True,
+                "supports_vision": False,
+            }
+            for profile_id, model_ids in pairs
+            for model_id in model_ids
+        ]
     }
 
 
-def _run(tmp_path, monkeypatch, catalog, grant):
+def _run(tmp_path, monkeypatch, catalog, rows):
+    # 旧的逐用户授权（load_grant）已被套餐取代；这里只替换「套餐给了哪些模型」这一步，
+    # 默认模型的挑选（allowed_llm_options）照常真实执行。
     monkeypatch.setattr(model_access, "admin_catalog", lambda: catalog)
-    monkeypatch.setattr(model_access, "load_grant", grant)
+    monkeypatch.setattr(model_access, "redacted_model_access", lambda user_id=None: rows)
     token = set_current_user(make_user(tmp_path))
     try:
         return model_access.allowed_llm_options()
@@ -80,7 +93,7 @@ def test_granted_model_becomes_the_default_when_the_active_one_is_not_granted(
             active=(SHARED_PROFILE, "m-other"),
             profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-one"])],
         ),
-        _grant((LOCAL_PROFILE, ["m-one"])),
+        _plan_rows((LOCAL_PROFILE, ["m-one"])),
     )
 
     assert [(option["model_id"], option["is_active_default"]) for option in allowed["options"]] == [
@@ -98,7 +111,7 @@ def test_the_active_model_still_wins_when_the_account_holds_it(tmp_path, monkeyp
             active=(SHARED_PROFILE, "m-second"),
             profiles=[_profile(SHARED_PROFILE, ["m-first", "m-second"])],
         ),
-        _grant((SHARED_PROFILE, ["m-first", "m-second"])),
+        _plan_rows((SHARED_PROFILE, ["m-first", "m-second"])),
     )
 
     assert [(option["model_id"], option["is_active_default"]) for option in allowed["options"]] == [
@@ -110,6 +123,7 @@ def test_the_active_model_still_wins_when_the_account_holds_it(tmp_path, monkeyp
 
 def test_an_account_without_usable_models_keeps_no_default(tmp_path, monkeypatch):
     """The fallback only picks among usable options, so the lock still shows nothing."""
+    # 套餐里写着的模型在目录里已经不存在：redacted_model_access 会把它丢掉，一行都不剩。
     allowed = _run(
         tmp_path,
         monkeypatch,
@@ -117,66 +131,32 @@ def test_an_account_without_usable_models_keeps_no_default(tmp_path, monkeypatch
             active=(SHARED_PROFILE, "m-other"),
             profiles=[_profile(SHARED_PROFILE, ["m-other"]), _profile(LOCAL_PROFILE, ["m-gone"])],
         ),
-        _grant((LOCAL_PROFILE, ["m-missing"])),
+        _plan_rows(),
     )
 
     assert allowed["options"] == []
     assert allowed["active"] is None
 
 
-def test_non_admin_allowed_llm_options_includes_reasoning_control(tmp_path, monkeypatch):
-    """Non-admin /api/settings/llm-options options must carry backend reasoning_control too."""
+def test_student_options_carry_a_reasoning_control_but_never_a_toggle(tmp_path, monkeypatch):
+    """学生的选项里 reasoning_control 一定在，但服务商和真实模型名已被隐去，所以永远没有开关。
+
+    中转站套餐只计量关闭思考的请求，学生本来就不该看到思考开关；键缺省时前端会崩（#2845、#3053），
+    所以 reasoning_control 必须在，reasoning_effort 与 supported_reasoning_efforts 不能是 null。
+    """
     catalog = _catalog(
         active=(SHARED_PROFILE, "m-ds"),
-        profiles=[
-            {
-                "id": SHARED_PROFILE,
-                "name": "DeepSeek",
-                "binding": "deepseek",
-                "models": [
-                    {"id": "m-ds", "name": "DeepSeek Reasoner", "model": "deepseek-reasoner"},
-                    {
-                        "id": "m-chat",
-                        "name": "DeepSeek Chat",
-                        "model": "deepseek-chat",
-                        "reasoning_effort": "high",
-                    },
-                    {
-                        "id": "m-codex",
-                        "name": "Custom Levels",
-                        "model": "gpt-5.3-codex",
-                        "codex_supported_reasoning_levels": ["low", "high"],
-                    },
-                ],
-            }
-        ],
+        profiles=[_profile(SHARED_PROFILE, ["m-ds", "m-chat", "m-codex"])],
     )
     allowed = _run(
         tmp_path,
         monkeypatch,
         catalog,
-        _grant((SHARED_PROFILE, ["m-ds", "m-chat", "m-codex"])),
+        _plan_rows((SHARED_PROFILE, ["m-ds", "m-chat", "m-codex"])),
     )
-    by_id = {opt["model_id"]: opt for opt in allowed["options"]}
-    # No declared levels or unset effort → keys are omitted, never emitted as null (#2845, #3053).
-    assert "supported_reasoning_efforts" not in by_id["m-ds"]
-    assert "reasoning_effort" not in by_id["m-ds"]
-    assert "supported_reasoning_efforts" not in by_id["m-chat"]
-    assert by_id["m-chat"]["reasoning_effort"] == "high"
-    assert by_id["m-codex"]["supported_reasoning_efforts"] == ["low", "high"]
-    assert by_id["m-ds"]["reasoning_control"] == {
-        "mode": "toggle",
-        "off_value": "minimal",
-        "on_value": "high",
-        "default_on": True,
-    }
-    assert by_id["m-chat"]["reasoning_control"] == {
-        "mode": "toggle",
-        "off_value": "minimal",
-        "on_value": "high",
-        "default_on": True,
-    }
-    assert by_id["m-codex"]["reasoning_control"] == {
-        "mode": "levels",
-        "levels": ["low", "high"],
-    }
+    assert [option["model_id"] for option in allowed["options"]] == ["m-ds", "m-chat", "m-codex"]
+    for option in allowed["options"]:
+        assert option["reasoning_control"] == {"mode": "none"}
+        assert "supported_reasoning_efforts" not in option
+        assert "reasoning_effort" not in option
+        assert option["provider"] == ""

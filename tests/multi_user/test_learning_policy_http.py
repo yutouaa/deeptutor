@@ -19,6 +19,7 @@ from deeptutor.reading.extensions import (
     ReadingExtensionRegistry,
     ReadingExtensionResult,
 )
+from deeptutor.reading.read_aloud import ReadAloudExtension
 
 
 def _extension(extension_id: str):
@@ -46,7 +47,8 @@ def learner_client(mu_isolated_root, seed_user, make_user, monkeypatch, tmp_path
         finally:
             reset_current_user(token)
 
-    registry = ReadingExtensionRegistry([_extension("read_aloud"), _extension("quiz")])
+    # 朗读用真实的内置实现：路由只信任这个确切的类，其余扩展都当作未计量的模型路径。
+    registry = ReadingExtensionRegistry([ReadAloudExtension(), _extension("quiz")])
     monkeypatch.setattr(
         reading_extensions,
         "get_reading_extension_registry",
@@ -176,10 +178,11 @@ def test_reading_extensions_and_actions_follow_the_policy(learner_client, as_use
     assert [row["id"] for row in rows] == ["read_aloud"]
 
     allowed = client.post(
-        f"/api/reading/materials/{material.material_id}/extensions/read_aloud/actions/open",
+        f"/api/reading/materials/{material.material_id}/extensions/read_aloud/actions/read",
         json={"locator": 1},
     )
     assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["type"] == "browser_speech"
 
     denied = client.post(
         f"/api/reading/materials/{material.material_id}/extensions/quiz/actions/open",

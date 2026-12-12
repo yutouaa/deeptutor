@@ -649,7 +649,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-starter-row:hover .dt-starter-enter, .dt-starter-row:focus-visible .dt-starter-enter { opacity: 1; transform: none; }
 .dt-starter-item { display: block; }
 .dt-starter-advice {
-  display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; margin-top: 5px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; min-height: 32px; margin-top: 5px;
   font-size: 14px; color: var(--muted-foreground);
 }
 /* The offer is one strip: the label in the quiet tone of the ways above,

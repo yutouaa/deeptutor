@@ -24,7 +24,16 @@ def _identity(*, admin: bool) -> BillingIdentity:
 
 
 def test_student_without_plan_is_rejected_before_model_resolution(monkeypatch):
+    from deeptutor.multi_user import identity as accounts
+
     identity = _identity(admin=False)
+    # 付费账号必须真实存在且没被停用（require_billing_account_active）：这里放一个正常的学生账号，
+    # 让请求走到「没有可选的套餐模型」这一步，而不是先卡在账号不存在。
+    monkeypatch.setattr(
+        accounts,
+        "get_user_by_id",
+        lambda user_id: ("student", {"id": user_id, "role": "user", "disabled": False}),
+    )
     activated = []
     monkeypatch.setattr(gate, "capture_billing_identity", lambda *_args, **_kwargs: identity)
     monkeypatch.setattr(gate, "allowed_llm_options", lambda: {"active": None, "options": []})

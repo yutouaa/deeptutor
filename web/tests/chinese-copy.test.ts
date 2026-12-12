@@ -22,11 +22,17 @@ test("Chinese catalog translates product labels and preserves placeholders", () 
 test("Chinese UI routes language labels and usage units through i18n", () => {
   const partner = source("app/(workspace)/partners/new/page.tsx");
   const configure = source("components/partners/PartnerConfigure.tsx");
+  const replyLanguage = source("components/partners/PartnerReplyLanguageSelect.tsx");
   const usage = source("features/settings/sections/UsageSettingsSection.tsx");
   const gate = source("components/access/RequireCapability.tsx");
+  const zh = JSON.parse(source("locales/zh/app.json")) as Record<string, string>;
 
-  assert.match(partner, /t\("language\.english"\)/);
-  assert.match(configure, /t\("language\.english"\)/);
+  // 伙伴向导和配置页共用 PartnerReplyLanguageSelect：语言名用各自的母语写法，
+  // 「自动」那一项走目录，不再在页面里写死英文。
+  assert.match(partner, /<PartnerReplyLanguageSelect/);
+  assert.match(configure, /<PartnerReplyLanguageSelect/);
+  assert.match(replyLanguage, /t\("Auto \(\{\{value\}\}\)"/);
+  assert.equal(zh["Auto ({{value}})"], "自动（{{value}}）");
   assert.match(usage, /t\('tokens'\)/);
   assert.match(gate, /CAPABILITY_LABEL\[capability\]/);
   assert.doesNotMatch(partner, /<option value="en">English<\/option>/);

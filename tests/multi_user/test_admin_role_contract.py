@@ -73,6 +73,9 @@ def test_bootstrap_admin_blocks_student_promotion_without_writing(mu_isolated_ro
     monkeypatch.setattr(auth_service, "AUTH_USERNAME", "operator")
     monkeypatch.setattr(auth_service, "AUTH_PASSWORD_HASH", "bootstrap-fixture-hash")
     identity.save_user("student", "student-fixture-hash", role="user")
+    # save_user 写出的记录还没有 must_change_password，第一次读取会把文件整理成标准形状
+    # 并重写一次。这是正常的格式整理，不属于「拒绝晋升时不许写」要防的事：先整理，再记字节。
+    identity.load_users()
     before = identity.USERS_FILE.read_bytes()
     writes = []
     original_write = identity._write_users
