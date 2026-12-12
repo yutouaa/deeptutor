@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
@@ -17,6 +18,7 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -367,6 +369,7 @@ export default function ChatWorkspace() {
     queueMessage,
     withdrawQueuedMessage,
     cancelStreamingTurn,
+    cancelSessionTurn,
     submitUserReply,
     regenerateLastMessage,
     resendLastMessage,
@@ -665,6 +668,8 @@ export default function ChatWorkspace() {
   // separate from `sessionLoading` so the overlay can tell "still
   // arriving" apart from "never arrived".
   const [sessionLoadFailed, setSessionLoadFailed] = useState(false);
+  const [sendPreflight, setSendPreflight] = useState(false);
+  const sendInFlightRef = useRef(false);
   const loadAbortRef = useRef<AbortController | null>(null);
   // Bridge ref: ``ChatComposer`` writes a prefill function into this on
   // mount; ``ChatMessageList`` reads it via ``handlePrefillComposer`` so an
@@ -964,11 +969,18 @@ export default function ChatWorkspace() {
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
   }, [newSession, router, state.workspaceId]);
-  const handleSessionDeleted = useCallback(() => {
-    cancelStreamingTurn();
+  const sessionKeyRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    sessionKeyRef.current = state.sessionKey;
+    return () => { sessionKeyRef.current = null; };
+  }, [state.sessionKey]);
+  const handleSessionDeleted = useCallback((deletedSessionId: string) => {
+    // The DELETE can resolve after the learner opened another conversation.
+    if (sessionKeyRef.current !== deletedSessionId) return;
+    cancelSessionTurn(deletedSessionId);
     newSession({ workspaceId: state.workspaceId });
     navigateTask("/chat", router.push);
-  }, [cancelStreamingTurn, newSession, router, state.workspaceId]);
+  }, [cancelSessionTurn, newSession, router, state.workspaceId]);
 
   // What a side chat opened from the viewer is about: this
   // conversation up to the tip of the branch on screen. Optimistic rows have
@@ -1056,7 +1068,7 @@ export default function ChatWorkspace() {
   );
   /** Delete a turn and release any side-chat tab the server detached from it. */
   const handleDeleteTurn = useCallback(
-    async (messageId: number) => {
+    async (messageId: number | string) => {
       const { detachedThreadIds, deletedMessageIds } = await deleteTurn(messageId);
       for (const threadSessionId of detachedThreadIds) {
         // A turn delete removes a user row and its assistant row. Only forget
@@ -1264,10 +1276,11 @@ export default function ChatWorkspace() {
      the wider predicate for the pin and the pause-only one for routing. */
   const awaitingUserCard = hasPendingUserCard(lastMessage?.events);
   const awaitingUserReply = hasPendingAskUser(lastMessage?.events);
-  // Read inside ``handleSend`` without adding a dependency that would rebuild
-  // the callback (and so the composer) on every streamed event.
-  const awaitingUserReplyRef = useRef(awaitingUserReply);
-  awaitingUserReplyRef.current = awaitingUserReply;
+  const displayedKeyRef = useRef<string | null>(state.sessionKey);
+  useEffect(() => {
+    displayedKeyRef.current = state.sessionKey;
+    return () => { displayedKeyRef.current = null; };
+  }, [state.sessionKey]);
   useEffect(() => {
     if (!awaitingUserCard) return;
     shouldAutoScrollRef.current = true;
@@ -1384,9 +1397,8 @@ export default function ChatWorkspace() {
   // Initial mount — load the session from the URL.
   // Uses a ref-based flag so Strict Mode double-mount doesn't break the flow:
   // when React tears down + re-mounts in dev, we reset initialLoadRef in
-  // cleanup so the second mount restarts the load cleanly. The abort is
-  // deliberately OMITTED from cleanup — cancelSessionLoad handles
-  // user-initiated cancellation.
+  // cleanup so the second mount restarts the load cleanly. The shared
+  // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
@@ -1397,6 +1409,8 @@ export default function ChatWorkspace() {
     }
     return () => {
       initialLoadRef.current = false;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2212,14 +2226,14 @@ export default function ChatWorkspace() {
   // composer holds now, edits and all.
   const [retryingTurn, setRetryingTurn] = useState<{
     sessionKey: string;
-    parentMessageId: number | null;
+    parentMessageId: MessageId | null;
   } | null>(null);
   const retrying =
     retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
-      parentMessageId?: number | null;
+      parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
       setRetryingTurn({
@@ -2241,52 +2255,45 @@ export default function ChatWorkspace() {
     [state.sessionKey],
   );
 
-  const handleSend = useCallback(
+  const prepareSend = useCallback(
     async (content: string) => {
+      const targetKey = state.sessionKey;
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
       if (!(await waitForReplyLanguageSave(
         replyLanguageSaveRef.current?.key === state.sessionKey
           ? replyLanguageSaveRef.current.pending
           : null,
-        content,
-        (draft) => prefillInputRef.current?.(draft),
-      ))) return;
+      ))) return false;
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
-        prefillInputRef.current?.(content);
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
-        return;
+        return false;
       }
       // A turn paused on a question: what the user typed is their answer, not
       // a new message. Routing it here means the card is one way to answer,
       // not the only one — and a card that never rendered no longer strands
       // the learner with a turn they can only cancel.
-      if (awaitingUserReplyRef.current) {
-        if (!content.trim()) return;
+      if (awaitingUserReply) {
+        if (!content.trim()) return false;
         try {
-          if (await submitUserReply({ text: content })) return;
+          if (await submitUserReply({ text: content }, targetKey)) return true;
         } catch {
           notify(t(COMMAND_CONFIRMATION_FAILED), { tone: "error" });
-          prefillInputRef.current?.(content);
-          return;
+          return false;
         }
-        // Refused: the turn that asked is gone. Do NOT stop here. The
-        // composer has already cleared the box, so returning discarded what
-        // they typed — while the error told them to "send a new message",
-        // which is exactly what this branch was preventing them from doing.
-        // Fall through and send it as one.
+        // The question is gone. Route this reply as a new message in the same session.
         notify(t(REPLY_SENT_AS_NEW_MESSAGE));
       }
       if (!admission.allowed || llmOptionsLoading || llmOptionsError || !state.llmSelection || !llmOptions.some(option => sameLLMSelection(option, state.llmSelection))) {
-        prefillInputRef.current?.(content);
+        // Returning false keeps the words in the composer; only say why.
         notify(
           shell.student
             ? t("Your message can't be sent right now. See the note under the message box.")
             : t("Select a current plan model and confirm available points before starting."),
           { tone: "error" },
         );
-        return;
+        return false;
       }
       if (
         (!content &&
@@ -2298,7 +2305,7 @@ export default function ChatWorkspace() {
           !selectedQuestionEntries.length &&
           !selectedMemoryFiles.length)
       )
-        return;
+        return false;
 
       // A student cannot edit the practice setup, so it is always the default
       // one (custom topic, a few questions); a stale saved setup never applies.
@@ -2332,11 +2339,10 @@ export default function ChatWorkspace() {
           ensureActivityPanelOpen();
         } else {
           // No Activity panel to show the form's error in: say it where the
-          // student is looking, and give their words back.
-          prefillInputRef.current?.(content);
+          // student is looking. Returning false keeps their words in the box.
           notify(topicMessage, { tone: "error" });
         }
-        return;
+        return false;
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
@@ -2361,7 +2367,7 @@ export default function ChatWorkspace() {
       }
       if (isVisualizeMode) config = buildVisualizeWSConfig(visualizeConfig);
       if (isResearchMode) {
-        if (!researchValidation.valid) return;
+        if (!researchValidation.valid) return false;
         config = buildResearchWSConfig(researchConfig);
       }
       // When a connected agent is selected, carry the per-turn consult budget
@@ -2404,6 +2410,7 @@ export default function ChatWorkspace() {
         notebookReferencesPayload,
         historyReferencesPayload,
         {
+          targetKey,
           bookReferences: bookReferencesPayload,
           readingReferences: readingReferencesPayload,
           ...(retrying && !state.isStreaming
@@ -2433,11 +2440,13 @@ export default function ChatWorkspace() {
           !isResearchMode &&
           !selectedPartner &&
           !selectedPartnerGroup;
-        queueMessage(messageContent, send, plainWords);
+        if (queueMessage(messageContent, send, plainWords, targetKey) === false) return false;
       } else {
-        sendMessage(...send);
-        setRetryingTurn(null);
+        if (await sendMessage(...send) === false) return false;
+        if (displayedKeyRef.current === targetKey) setRetryingTurn(null);
       }
+      // A different conversation may own the composer after an async save.
+      if (displayedKeyRef.current !== targetKey) return true;
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2455,8 +2464,10 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.my_agents) setSelectedAgentSessions([]);
       if (!resourceReuse.policy.question_bank) setSelectedQuestionEntries([]);
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
+      return true;
     },
     [
+      awaitingUserReply,
       admission.allowed, llmOptionsLoading, llmOptionsError, llmOptions, state.llmSelection,
       shell.student, shell.activityPanel,
       draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentRefSet, setKBs, setPersonaSelection, setResourceSelection,
@@ -2501,6 +2512,16 @@ export default function ChatWorkspace() {
       visualizeConfig,
     ],
   );
+
+  const handleSend = useCallback((content: string) => {
+    if (sessionLoading || sessionLoadFailed || sendInFlightRef.current) return false;
+    sendInFlightRef.current = true;
+    setSendPreflight(true);
+    return prepareSend(content).finally(() => {
+      sendInFlightRef.current = false;
+      setSendPreflight(false);
+    });
+  }, [prepareSend, sessionLoading, sessionLoadFailed]);
 
   const handleConfirmOutline = useCallback(
     (
@@ -3180,6 +3201,7 @@ export default function ChatWorkspace() {
               ) : null}
               <ChatComposer
                 customizable
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
