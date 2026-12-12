@@ -76,6 +76,9 @@ async def test_providers_bound_reads_with_resolved_timeout(monkeypatch, module, 
     monkeypatch.setattr(provider, "_build_body", lambda *a, **kw: {}, raising=False)
     monkeypatch.setattr(provider, "_should_use_responses_api", lambda *a: False, raising=False)
     provider._spec = None
+    # 本 fork：Azure 和 Anthropic 的流式调用先过套餐计量，要读端点；绕过 __init__ 的测试得自己补上。
+    provider._effective_base = "https://provider.example.test/v1"
+    provider.api_base = "https://provider.example.test/v1"
     stream = AsyncMock()
     stream.__aiter__ = lambda self: self
     stream.__anext__ = AsyncMock(side_effect=StopAsyncIteration)

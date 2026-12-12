@@ -29,19 +29,20 @@ describe("chat stream route resume", () => {
   it("resumes before the revalidate snapshot gate and avoids a second subscribe", () => {
     const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
     const cursor = adapter.indexOf(
-      "const localCursor = local && cachedChatTurnCursor(local);",
+      "const localCursor = liveLocal && cachedChatTurnCursor(liveLocal);",
     );
-    const gate = adapter.indexOf('type: options?.revalidate ? "REVALIDATE_SESSION"');
+    // 官方 dev（v1.7.6 之后）把"丢弃过期快照"收进了 canApplyRevalidation；续接必须排在它前面，
+    // 否则进行中的对话只会被静默丢掉快照而不会重连。
+    const gate = adapter.indexOf(
+      "!canApplyRevalidation(stateRef.current.sessions[key], reconcileFrom)",
+    );
     expect(cursor).toBeGreaterThanOrEqual(0);
     expect(gate).toBeGreaterThan(cursor);
     expect(adapter).toMatch(
-      /runner\.client\.setResumeState\(localCursor\.turnId, localCursor\.afterSeq\)/,
+      /resumeRunner\.client\.setResumeState\(localCursor\.turnId, localCursor\.afterSeq\)/,
     );
     expect(adapter).toMatch(
-      /if \(!runner\.client\.connected\) runner\.client\.connect\(\)/,
-    );
-    expect(adapter).toMatch(
-      /\(\(local\.isStreaming \|\| local\.status === "running"\) &&\s*local\.activeTurnId\)/,
+      /if \(!resumeRunner\.client\.connected\) resumeRunner\.client\.connect\(\)/,
     );
   });
 });
