@@ -278,3 +278,40 @@ def test_frontend_api_is_url_agnostic_passthrough() -> None:
     proxy_ts = (root / "web" / "proxy.ts").read_text(encoding="utf-8")
     assert "DEEPTUTOR_API_BASE_URL" in proxy_ts
     assert "NextResponse.rewrite" in proxy_ts
+
+
+def _load_compose_override(path: Path) -> dict:
+    """读 compose 覆盖文件：PyYAML 不认识 `!override` / `!reset` 标签，按普通值读。"""
+
+    class _Loader(yaml.SafeLoader):
+        pass
+
+    def _construct(loader, _suffix, node):
+        if isinstance(node, yaml.SequenceNode):
+            return loader.construct_sequence(node, deep=True)
+        if isinstance(node, yaml.MappingNode):
+            return loader.construct_mapping(node, deep=True)
+        return loader.construct_scalar(node)
+
+    _Loader.add_multi_constructor("!", _construct)
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)  # noqa: S506 自定义 SafeLoader
+
+
+def test_student_override_publishes_only_loopback_ports() -> None:
+    """学生版只能经反向代理访问：docker-compose.yml 发布的每个端口，覆盖文件都要收回到 127.0.0.1。
+
+    Docker 自己写 iptables，宿主机防火墙拦不住 `8001:8001` 这种全网卡发布；
+    上游以后若给别的服务加了发布端口，这个测试会提醒在覆盖文件里一并处理。
+    """
+    root = Path(__file__).resolve().parents[2]
+    base = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))
+    override = _load_compose_override(root / "docker-compose.student.yml")
+
+    published = {name for name, service in base["services"].items() if service.get("ports")}
+    assert published <= set(override["services"])
+
+    ports = override["services"]["deeptutor"]["ports"]
+    assert ports and all(str(port).startswith("127.0.0.1:") for port in ports)
+    assert override["services"]["pocketbase"]["ports"] == []
+    options = override["services"]["deeptutor"]["logging"]["options"]
+    assert options["max-size"] and options["max-file"]
