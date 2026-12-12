@@ -7434,5 +7434,13 @@
   "Thinking requires a separate reliable meter": "У цієї моделі ввімкнено міркування: враховуються лише запити без нього, встановіть рівень міркування none.",
   "Set this DeepSeek model's reasoning effort to none to sell it": "DeepSeek міркує за замовчуванням: явно встановіть для цієї моделі рівень міркування none, щоб її можна було продавати.",
   "Unknown header semantics are not metered": "У конфігурації є власні заголовки, яких лічильник не знає; приберіть їх, щоб модель можна було продавати.",
-  "The catalog model is unavailable": "Цієї моделі немає в каталозі."
+  "The catalog model is unavailable": "Цієї моделі немає в каталозі.",
+  "Get ready for your first students": "Підготуйтеся до перших учнів",
+  "Add a model that can be sold to students": "Додати модель, яку можна продавати учням",
+  "Create a plan template": "Створити шаблон плану",
+  "Create a student account": "Створити обліковий запис учня",
+  "Give a student a plan": "Призначити учневі план",
+  "See why models cannot be sold": "Дізнатися, чому моделі не можна продавати",
+  "Open students": "Відкрити учнів",
+  "Open plans": "Відкрити плани"
 }

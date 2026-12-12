@@ -7398,5 +7398,13 @@
   "Thinking requires a separate reliable meter": "这个模型开着推理：只计量关闭思考的请求，请把推理强度设为 none。",
   "Set this DeepSeek model's reasoning effort to none to sell it": "DeepSeek 默认开启思考，要把这个模型的推理强度明确设为 none 才能卖。",
   "Unknown header semantics are not metered": "模型配置里有计量器不认识的自定义请求头，去掉之后才能卖。",
-  "The catalog model is unavailable": "模型目录里找不到这个模型。"
+  "The catalog model is unavailable": "模型目录里找不到这个模型。",
+  "Get ready for your first students": "上线前先把这几件事做完",
+  "Add a model that can be sold to students": "添加一个能卖给学生的模型",
+  "Create a plan template": "建一个套餐模板",
+  "Create a student account": "建一个学生账号",
+  "Give a student a plan": "给一位学生开通套餐",
+  "See why models cannot be sold": "看看为什么模型卖不了",
+  "Open students": "打开学生用户",
+  "Open plans": "打开套餐页"
 }

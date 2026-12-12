@@ -136,14 +136,16 @@
 
 - [x] 6.1 后端：改动相关测试全绿；按 CLAUDE.md 对比改动前后失败集合：services、其余目录、agents 三组都与基线完全相同
   （本沙箱里基线就有大量失败：缺依赖、一个会卡住的伙伴子代理用例等）
-- [ ] 6.2 前端：失败集合不比基线多（`architecture`、`typecheck`、`lint`、`i18n` 同基线）；新增学生外壳的单测
+- [x] 6.2 前端：失败集合不比基线多（`architecture`、`typecheck`、`lint`、`i18n` 同基线）；新增学生外壳的单测
+  （现在由 `.github/workflows/student-guard.yml` 的 web 任务在每个进 `develop` 的 PR 上执行：`architecture:check`、`typecheck`、`i18n:parity`、`lint`、节点测试、整套 vitest）
 - [x] 6.3 本地起服务（真实后端 + 模拟中转站），用学生账号和管理员账号各走一遍：登录、首次登录、聊天、拍照、解题、额度卡、
   账号页、手机尺寸、被挡页面与接口；管理员加学生 → 邀请消息 → 开通套餐。走查结果写在 PR 描述里
 - [x] 6.4 `scripts/relay_smoke.py` 写清楚怎么用一次真实调用验收 Gate A（需要 yu 提供中转站密钥，不由本变更代跑）；
   加 `RELAY_IMAGES=1` 可顺带验证带图请求能结算
 - [x] 6.5 更新 `openspec/launch-plan.md` 的状态；提交、推送到 `claude/project-thread-u5gt0j`，开 PR 到 `develop`，不合并
-- [ ] 6.6 Gate A：yu 用真实中转站密钥跑 `scripts/relay_smoke.py`（带 `RELAY_IMAGES=1`），确认真实调用的结算和扣点正确，预算 50 元以内。
-  本变更的所有验证用的是模拟中转站，这一步没有替代品
+- [x] 6.6 Gate A：yu 用真实中转站密钥跑 `scripts/relay_smoke.py`（带 `RELAY_IMAGES=1`），确认真实调用的结算和扣点正确，预算 50 元以内。
+  本变更的所有验证用的是模拟中转站，这一步没有替代品。2026-12-10 已在 yu 的电脑上跑过：`deepseek-v4-flash` 的非流式、流式、工具调用、长提示、带图请求都按回执结算；
+  错误密钥或下线模型换下一家并释放预占，开着思考在发送前被拒，超出声明窗口的回复挂起待核对并停用该绑定，行为都符合设计
 - [ ] 6.7 yu 过目学生看到的 AI 内容提示文案（`AiNotice.tsx` 与 locale），按合规要求调整
 
 ## 7. 上线运维（部署手册与脚本）

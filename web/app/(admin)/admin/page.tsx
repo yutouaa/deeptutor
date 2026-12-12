@@ -6,6 +6,8 @@ import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listUsers, type UserRecord } from "@/lib/admin-api";
 import { fetchAdminPlans, fetchDisabledMeters, fetchPendingAttempts } from "@/features/plans/api";
+import { SetupChecklist } from "@/features/plans/SetupChecklist";
+import { buildSetupSteps, setupComplete, type SetupInput } from "@/features/plans/setup-checklist";
 import { AttentionPanel, StudentPlanList } from "@/features/plans/StudentPlansOverview";
 import { buildOverviewRows, countOverview } from "@/features/plans/student-plan-state";
 import type { PlanSnapshot } from "@/features/plans/types";
@@ -26,6 +28,8 @@ interface OverviewData {
   usersFailed: boolean;
   /** 套餐没读到为 null。 */
   snapshots: Map<string, PlanSnapshot> | null;
+  /** 上线前清单要用的几个数；套餐没读到为 null。 */
+  setup: Pick<SetupInput, "sellableModels" | "unsellableModels" | "templates"> | null;
   /** 待核对的扣点条数；没读到为 null。 */
   pending: number | null;
   /** 被自动停用的计量器数；没读到为 null。 */
@@ -45,6 +49,14 @@ async function fetchOverview(): Promise<OverviewData> {
     snapshots:
       plansResult.status === "fulfilled"
         ? new Map(plansResult.value.accounts.map((account) => [account.account_id, account.snapshot]))
+        : null,
+    setup:
+      plansResult.status === "fulfilled"
+        ? {
+            sellableModels: plansResult.value.models.length,
+            unsellableModels: plansResult.value.unavailable_models?.length ?? 0,
+            templates: plansResult.value.templates,
+          }
         : null,
     pending: pendingResult.status === "fulfilled" ? pendingResult.value.length : null,
     meters: metersResult.status === "fulfilled" ? metersResult.value.length : null,
@@ -84,6 +96,14 @@ export default function AdminOverviewPage() {
   );
   const counts = useMemo(() => countOverview(rows), [rows]);
   const plansKnown = snapshots !== null;
+  const setup = data?.setup ?? null;
+  const setupSteps = useMemo(
+    () =>
+      setup
+        ? buildSetupSteps({ ...setup, students: counts.students - counts.disabled, plansInForce: counts.plansInForce })
+        : null,
+    [setup, counts],
+  );
 
   return (
     <div>
@@ -126,6 +146,8 @@ export default function AdminOverviewPage() {
               note={t("No plan, expired, used up, or expiring within 7 days")}
             />
           </section>
+
+          {setupSteps && !setupComplete(setupSteps) ? <SetupChecklist steps={setupSteps} /> : null}
 
           <AttentionPanel pending={pending} meters={meters} unreadable={pending === null || meters === null} />
 
