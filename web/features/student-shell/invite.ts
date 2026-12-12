@@ -51,3 +51,17 @@ export function studentInviteMessage({ url, username, password }: StudentInvite,
     t("Then take a photo of a problem and send it to start asking."),
   ].join("\n");
 }
+
+/**
+ * The message after an administrator resets a password: the same address and
+ * username as the invite, the temporary password, and what happens at sign-in.
+ */
+export function studentResetMessage({ url, username, password }: StudentInvite, t: TFunction): string {
+  return [
+    t("Your DeepTutor password has been reset."),
+    t("Sign in at: {{url}}", { url }),
+    t("Username: {{username}}", { username }),
+    t("Temporary password: {{password}}", { password }),
+    t("You will be asked to set a new password when you sign in."),
+  ].join("\n");
+}
