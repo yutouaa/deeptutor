@@ -3945,7 +3945,8 @@ export function ChatStateAdapterProvider({
           ...(needsReplacement ? {
             replacesSubmissionId: liveLastUser.failedSubmissionId,
             replacementRootSubmissionId: snapshot.replacementRootSubmissionId ?? liveLastUser.failedSubmissionId,
-            replacedMessageId: liveLastUser.id,
+            // 本地失败行的 ID 是负数；服务端行（可能是字符串 ID）不会走到这里。
+            replacedMessageId: typeof liveLastUser.id === "number" ? liveLastUser.id : undefined,
           } : {}),
           parentMessageId:
             typeof liveLastUser.parentMessageId === "number" &&
