@@ -11,6 +11,7 @@ import {
   deleteUser,
   createUser,
   importUsers,
+  setUserDisabled,
   type UserRecord,
   type AccountPreset,
   type UserImportResult,
@@ -20,20 +21,26 @@ import { BookPermissionEditor } from "@/features/multi-user/components/BookPermi
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
 import { StudentInviteCard } from "@/features/student-shell/InviteCard";
+import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import { studentPlanPath } from "@/features/student-shell/invite";
+import { generatePassword } from "@/lib/random-password";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { filterUsersByQuery } from "@/lib/admin-users";
 import {
   CreditCard,
+  KeyRound,
   Search,
   Trash2,
   RefreshCw,
   ArrowLeft,
   SlidersHorizontal,
   Upload,
+  UserCheck,
   UserPlus,
+  UserX,
   Users,
+  Wand2,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -69,12 +76,15 @@ export default function AdminUsersPage() {
   const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
   const [batchDeleteBusy, setBatchDeleteBusy] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<{
-    kind: "delete";
+    kind: "delete" | "disable";
     user: UserRecord;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
   const [createUsername, setCreateUsername] = useState("");
   const [createPassword, setCreatePassword] = useState("");
+  // A generated password is shown in the clear so it can be read off and sent.
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   // Invited students are what this deployment hands out accounts for, so that
   // is what a new account is unless the administrator picks something else.
   const [createPreset, setCreatePreset] = useState<AccountPreset>("student");
@@ -121,6 +131,7 @@ export default function AdminUsersPage() {
   function openCreateDialog() {
     setCreateUsername("");
     setCreatePassword("");
+    setShowCreatePassword(false);
     setCreatePreset("student");
     setCreateError("");
     setCreatedStudent(null);
@@ -193,6 +204,9 @@ export default function AdminUsersPage() {
       if (kind === "delete") {
         await deleteUser(user.username);
         setUsers((prev) => prev.filter((u) => u.username !== user.username));
+      } else {
+        await setUserDisabled(user.username, true);
+        markDisabled(user.username, true);
       }
       setConfirmTarget(null);
     } catch (e) {
@@ -202,10 +216,29 @@ export default function AdminUsersPage() {
           ? e.message
           : confirmTarget.kind === "delete"
             ? t("Failed to delete user")
-            : t("Failed to delete user"),
+            : t("Failed to update the account"),
       );
     } finally {
       setConfirmBusy(false);
+    }
+  }
+
+  function markDisabled(username: string, disabled: boolean) {
+    setUsers((prev) =>
+      prev.map((u) => (u.username === username ? { ...u, disabled } : u)),
+    );
+  }
+
+  // Restoring an account loses nothing, so it needs no confirmation.
+  async function handleEnable(user: UserRecord) {
+    setActionError("");
+    try {
+      await setUserDisabled(user.username, false);
+      markDisabled(user.username, false);
+    } catch (e) {
+      setActionError(
+        e instanceof Error ? e.message : t("Failed to update the account"),
+      );
     }
   }
 
@@ -485,7 +518,8 @@ export default function AdminUsersPage() {
               </button>
             </div>
           ) : (
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--muted-foreground)] uppercase tracking-wider">
                   <th className="w-12 px-5 py-3">
@@ -529,7 +563,9 @@ export default function AdminUsersPage() {
                   const isStudent = user.preset === "student";
                   return (
                     <Fragment key={user.username}>
-                      <tr className="group hover:bg-[var(--background)]/50 transition-colors">
+                      <tr
+                        className={`group hover:bg-[var(--background)]/50 transition-colors ${user.disabled ? "opacity-60" : ""}`}
+                      >
                         <td className="px-5 py-3.5">
                           <input
                             type="checkbox"
@@ -563,12 +599,16 @@ export default function AdminUsersPage() {
                         </td>
                         <td className="px-5 py-3">
                           <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${user.disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)]" : "bg-[var(--accent)] text-[var(--foreground)]"}`}>
-                            {user.disabled ? t("Disabled") : t("Active")}
+                            {user.disabled ? t("Account disabled") : t("Active")}
                           </span>
                         </td>
                         <td className="px-5 py-3">
                           <span className="inline-flex rounded-full bg-[var(--muted)]/50 px-2.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
-                            {user.book_permission ? t("Configured") : t("Not configured")}
+                            {isStudent
+                              ? t("Fixed by account type")
+                              : user.book_permission
+                                ? t("Configured")
+                                : t("Not configured")}
                           </span>
                           {user.preset && (
                             <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
@@ -618,6 +658,52 @@ export default function AdminUsersPage() {
                                            transition-colors"
                                 >
                                   <SlidersHorizontal size={15} />
+                                </button>
+                              </Tooltip>
+                            )}
+                            <Tooltip
+                              label={t("Reset password for {{username}}", {
+                                username: user.username,
+                              })}
+                              side="top"
+                            >
+                              <button
+                                onClick={() => setResetTarget(user)}
+                                aria-label={t("Reset password for {{username}}", {
+                                  username: user.username,
+                                })}
+                                className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                         hover:bg-[var(--background)] hover:text-[var(--foreground)]
+                                         transition-colors"
+                              >
+                                <KeyRound size={15} />
+                              </button>
+                            </Tooltip>
+                            {!isSelf && (
+                              <Tooltip
+                                label={
+                                  user.disabled
+                                    ? t("Enable {{username}}", { username: user.username })
+                                    : t("Disable {{username}}", { username: user.username })
+                                }
+                                side="top"
+                              >
+                                <button
+                                  onClick={() =>
+                                    user.disabled
+                                      ? void handleEnable(user)
+                                      : setConfirmTarget({ kind: "disable", user })
+                                  }
+                                  aria-label={
+                                    user.disabled
+                                      ? t("Enable {{username}}", { username: user.username })
+                                      : t("Disable {{username}}", { username: user.username })
+                                  }
+                                  className="rounded-lg p-1.5 text-[var(--muted-foreground)]
+                                           hover:bg-[var(--background)] hover:text-[var(--foreground)]
+                                           transition-colors"
+                                >
+                                  {user.disabled ? <UserCheck size={15} /> : <UserX size={15} />}
                                 </button>
                               </Tooltip>
                             )}
@@ -679,6 +765,7 @@ export default function AdminUsersPage() {
                 })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
@@ -690,19 +777,19 @@ export default function AdminUsersPage() {
       <ConfirmDialog
         open={confirmTarget !== null}
         title={
-          confirmTarget?.kind === "delete"
-            ? t("Delete user")
-            : t("Delete student")
+          confirmTarget?.kind === "disable"
+            ? t("Disable account")
+            : t("Delete user")
         }
-        tone={confirmTarget?.kind === "delete" ? "danger" : "default"}
+        tone={confirmTarget?.kind === "disable" ? "default" : "danger"}
         confirmLabel={
-          confirmTarget?.kind === "delete"
-            ? t("Delete user")
-            : t("Delete")
+          confirmTarget?.kind === "disable"
+            ? t("Disable account")
+            : t("Delete user")
         }
         busyLabel={
-          confirmTarget?.kind === "delete"
-            ? t("Deleting…")
+          confirmTarget?.kind === "disable"
+            ? t("Disabling…")
             : t("Deleting…")
         }
         busy={confirmBusy}
@@ -729,11 +816,24 @@ export default function AdminUsersPage() {
               </div>
             </div>
             <p className="mt-3">
-              {t("This permanently removes the student account and its assignments. This cannot be undone.")}
+              {confirmTarget.kind === "disable"
+                ? t(
+                    "{{username}} will not be able to sign in, and devices that are signed in are signed out right away. Their data and plan are kept, and you can enable the account again at any time.",
+                    { username: confirmTarget.user.username },
+                  )
+                : t("This permanently removes the student account and its assignments. This cannot be undone.")}
             </p>
           </>
         )}
       </ConfirmDialog>
+
+      {resetTarget && (
+        <ResetPasswordDialog
+          key={resetTarget.username}
+          user={resetTarget}
+          onClose={() => setResetTarget(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={showBatchDeleteConfirm}
@@ -813,17 +913,37 @@ export default function AdminUsersPage() {
               />
             </label>
 
-            <label className="mb-4 block text-xs text-[var(--muted-foreground)]">
-              {t("Password (≥ 8 chars)")}
-              <input
-                type="password"
-                value={createPassword}
-                onChange={(e) => setCreatePassword(e.target.value)}
-                disabled={createSubmitting}
-                autoComplete="new-password"
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
-              />
-            </label>
+            <div className="mb-4">
+              <label
+                htmlFor="create-user-password"
+                className="block text-xs text-[var(--muted-foreground)]"
+              >
+                {t("Password (≥ 8 chars)")}
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id="create-user-password"
+                  type={showCreatePassword ? "text" : "password"}
+                  value={createPassword}
+                  onChange={(e) => setCreatePassword(e.target.value)}
+                  disabled={createSubmitting}
+                  autoComplete="new-password"
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatePassword(generatePassword());
+                    setShowCreatePassword(true);
+                  }}
+                  disabled={createSubmitting}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] hover:bg-[var(--background)] disabled:opacity-40"
+                >
+                  <Wand2 size={14} />
+                  {t("Generate")}
+                </button>
+              </div>
+            </div>
 
             <fieldset className="mb-4">
               <legend className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
