@@ -6997,5 +6997,7 @@
   "partners.invocationDeclined": "Recusado",
   "Edit materials": "Editar materiais",
   "Changes apply from the next turn. Modules and progress are unchanged.": "As alterações aplicam-se a partir do próximo turno. Módulos e progresso permanecem inalterados.",
-  "Some attached materials are no longer available and will be removed when you save:": "Alguns materiais anexados já não estão disponíveis e serão removidos ao guardar:"
+  "Some attached materials are no longer available and will be removed when you save:": "Alguns materiais anexados já não estão disponíveis e serão removidos ao guardar:",
+  "Too many failed sign-in attempts. Try again in {{minutes}} min.": "Muitas tentativas de login malsucedidas. Tente novamente em {{minutes}} min.",
+  "This account has been disabled. Please contact the administrator.": "Esta conta foi desativada. Entre em contato com o administrador."
 }

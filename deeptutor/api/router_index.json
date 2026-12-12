@@ -1,5 +1,5 @@
 {
-  "fingerprint": "93bc29212665e617cd912d8ebfb96c1fc91c452ff2e92c1452e4904ec034a4da",
+  "fingerprint": "203742cfe11e4ab18425755a97381f65d7950cd2de0510b6195e787548b42f6a",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -489,6 +489,14 @@
       {
         "path": "/users/{username}/password",
         "name": "admin_reset_password",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/users/{username}/disabled",
+        "name": "set_user_disabled",
         "kind": "http",
         "methods": [
           "PUT"

@@ -50,6 +50,17 @@
   （照片张数与大小）。登录时读语言用的 `GET /api/settings/ui` 是公开路由，不经过这道守卫。学生能打到的路由由 35 条降到 28 条。
   测试：`test_student_access.py` 的合成路由与真实挂载两种方式，另有一条断言学生在 `/api/settings` 下只能打到上面两条，
   学习账号和普通账号照旧能用那七条
+- [x] 1.13 账号登录的安全缺口（2026-12-12 在 develop 上实测发现）：管理员删掉学生之后旧登录照样能用到过期（24 小时），
+  还因为 `preset_for_user_id` 对不存在的账号答「标准」，学生守卫失效，旧登录能打到知识库接口；管理员重置密码后旧登录照样有效；
+  `disabled` 字段没人设置、没人检查；`POST /api/auth/login` 没有失败次数限制。修法：
+  每个账号一个 `token_version`（只在大于 0 时写进 `users.json`，没动过的账号文件不变），登录令牌里带 `tv`；
+  `decode_token` 要求账号还在、没停用、编号一致（删掉再建同名账号不算同一个人）、`tv` 一致。改密码（自己改或管理员重置）
+  都让该账号的旧登录立刻失效；自己改密码时响应换发新 cookie，当前浏览器不掉线。新增 `PUT /api/auth/users/{username}/disabled`
+  （管理员；不能停用自己，也不能停用管理员账号），停用账号用对密码登录返回 403。登录失败限制按用户名算：10 分钟内错 8 次锁 10 分钟，
+  返回 429 和 `Retry-After`；记在进程内存里，重启清零，只对单 worker 有效（`backend_workers` 默认 1），多 worker 需要换成共享存储。
+  管理员创建账号、删号、重置密码、停用/启用、改角色都写审计记录（不含密码）。登录页对锁定和停用各说一句人话（13 个语言）。
+  测试：`tests/multi_user/test_account_session_revocation.py`（15 条，用真实令牌走真实守卫）、`tests/services/test_login_throttle.py`、
+  `web/tests/login-refusals.spec.tsx`
 
 ## 2. 拍照传题：中转站计量器放行图片（M1，后端）
 

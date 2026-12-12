@@ -4,7 +4,7 @@ import { Suspense, useCallback, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { adoptStudentLanguage } from "@/features/student-shell/language";
-import { login, fetchAuthStatus, checkIsFirstUser } from "@/lib/auth";
+import { login, fetchAuthStatus, checkIsFirstUser, type LoginResult } from "@/lib/auth";
 import { shellProfileForStatus } from "@/lib/shell-profile";
 import {
   inheritLoginHash,
@@ -33,8 +33,19 @@ function LoginPageContent() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  function readableLoginError(message: string | undefined) {
+  function readableLoginError(result: LoginResult) {
+    const message = result.error;
     const value = (message ?? "").toLowerCase();
+    // Locked after too many wrong passwords: say how long to wait, in the page's language.
+    if (result.status === 429) {
+      // No Retry-After (a proxy dropped it): assume the full ten-minute lock.
+      const minutes = Math.max(1, Math.ceil((result.retryAfterSeconds ?? 600) / 60));
+      return t("Too many failed sign-in attempts. Try again in {{minutes}} min.", { minutes });
+    }
+    // An admin switched this account off. Other 403s (private-origin policy) keep the server's words.
+    if (result.status === 403 && value.includes("disabled")) {
+      return t("This account has been disabled. Please contact the administrator.");
+    }
     if (value.includes("reach") || value.includes("network") || value.includes("connect")) return t("Network error. Check your connection and try again.");
     if (value.includes("invalid") || value.includes("credential") || value.includes("password") || value.includes("not found") || value.includes("unauthorized") || value === "401") return t("Login failed");
     return message ?? t("Login failed");
@@ -77,7 +88,7 @@ function LoginPageContent() {
           : resolvedNext(),
       );
     } else {
-      setError(readableLoginError(result.error));
+      setError(readableLoginError(result));
       setLoading(false);
     }
   }

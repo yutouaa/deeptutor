@@ -70,6 +70,7 @@ from deeptutor.services.auth import (
     AUTH_ENABLED,
     POCKETBASE_ENABLED,
     TOKEN_EXPIRE_HOURS,
+    AccountDisabledError,
     TokenPayload,
     add_user,
     authenticate,
@@ -91,6 +92,7 @@ from deeptutor.services.auth import (
 )
 from deeptutor.services.codex_auth.contracts import CodexAuthError
 from deeptutor.services.codex_auth.service import deliver_codex_oauth_callback
+from deeptutor.services.login_throttle import LOGIN_THROTTLE
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +317,12 @@ class AdminCreateUserRequest(RegisterRequest):
     """
 
     preset: AccountPreset = "standard"
+
+
+class SetDisabledRequest(BaseModel):
+    """Payload for the admin PUT /users/{username}/disabled endpoint."""
+
+    disabled: bool
 
 
 class AdminBatchDeleteRequest(BaseModel):
@@ -1030,12 +1038,29 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
         }
 
     # Standard JWT + bcrypt mode
-    result = authenticate(body.username, body.password)
+    wait = LOGIN_THROTTLE.retry_after(body.username)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {max(1, -(-wait // 60))} min.",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        result = authenticate(body.username, body.password)
+    except AccountDisabledError:
+        # The password was right, so this is not a guess worth counting.
+        LOGIN_THROTTLE.record_success(body.username)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been disabled. Please contact the administrator.",
+        ) from None
     if not result:
+        LOGIN_THROTTLE.record_failure(body.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
         )
+    LOGIN_THROTTLE.record_success(body.username)
 
     token = create_token(result.username, result.role, result.user_id)
     response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
@@ -1584,14 +1609,15 @@ def _require_local_password_auth() -> None:
 @router.put("/profile/password", status_code=status.HTTP_200_OK)
 async def change_password(
     body: ChangePasswordRequest,
+    response: Response,
     payload: TokenPayload | None = Depends(require_auth),
 ) -> dict:
     """Change the current user's own password.
 
     The current password is required so that a stolen session alone cannot
-    take the account over. Existing JWTs remain valid until they expire —
-    tokens are stateless, which is the same trade-off the rest of the app
-    already makes.
+    take the account over. Changing it also ends every earlier login of this
+    account (a stolen or shared cookie stops working at once); the response
+    carries a fresh cookie so the browser that made the change stays signed in.
     """
     current = _require_profile_identity(payload)
     _require_local_password_auth()
@@ -1621,6 +1647,26 @@ async def change_password(
     from deeptutor.multi_user.identity import set_must_change_password
 
     set_must_change_password(current.username, False)
+    LOGIN_THROTTLE.record_success(current.username)
+    # The change just revoked this browser's own login too: issue the next one.
+    try:
+        response.set_cookie(
+            value=create_token(
+                current.username,
+                current.role,
+                current.user_id,
+                device_credential_id=current.device_credential_id,
+                device_session_nonce=current.device_session_nonce,
+            ),
+            max_age=_COOKIE_MAX_AGE,
+            **_cookie_attrs(),
+        )
+    except Exception:
+        logger.warning(
+            "Could not refresh the login cookie after '%s' changed their password",
+            current.username,
+            exc_info=True,
+        )
     logger.info(f"User '{current.username}' changed their password")
     return {"ok": True}
 
@@ -1925,6 +1971,7 @@ def _create_admin_user(
     from deeptutor.multi_user.identity import set_must_change_password
 
     set_must_change_password(body.username, True)
+    log_admin_action("user_create", target_user_id=user_id, summary={"preset": preset})
     logger.info(
         "Admin '%s' created user '%s' (role=%r, preset=%r)",
         actor,
@@ -2099,6 +2146,7 @@ def _delete_admin_user(username: str, current: TokenPayload | None) -> tuple[int
         from deeptutor.multi_user.identity import delete_avatar_file
 
         delete_avatar_file(user_id)
+    log_admin_action("user_delete", target_user_id=user_id)
 
     actor = current.username if current else "local"
     logger.info("Admin '%s' deleted user '%s'", actor, username)
@@ -2166,6 +2214,12 @@ async def update_user_role(
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    changed_info = get_user_info(username)
+    log_admin_action(
+        "user_role_change",
+        target_user_id=str(changed_info.get("id") or "") if changed_info else None,
+        summary={"role": body.role},
+    )
     logger.info(
         f"Admin '{current.username if current else 'local'}' set '{username}' role to {body.role!r}"
     )
@@ -2180,8 +2234,10 @@ async def admin_reset_password(
 ) -> dict:
     """Reset another account's password (admin only).
 
-    Intended for colleagues who forgot theirs. An admin changing their own
+    Intended for people who forgot theirs. An admin changing their own
     password should use PUT /profile/password, which also checks the old one.
+    The reset ends every earlier login of that account and lifts a sign-in
+    lockout, and the owner must pick a new password at the next sign-in.
     """
     _require_local_password_auth()
 
@@ -2189,11 +2245,56 @@ async def admin_reset_password(
     from deeptutor.multi_user.identity import set_password as _set_password
     from deeptutor.services.auth import hash_password
 
-    if _set_password(username, hash_password(body.new_password)) is None:
+    updated = _set_password(username, hash_password(body.new_password))
+    if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     set_must_change_password(username, True)
+    LOGIN_THROTTLE.record_success(username)
+    log_admin_action("user_password_reset", target_user_id=str(updated.get("id") or ""))
     logger.info(
         f"Admin '{current.username if current else 'local'}' reset the password for '{username}'"
     )
     return {"ok": True, "username": username}
+
+
+@router.put("/users/{username}/disabled", status_code=status.HTTP_200_OK)
+async def set_user_disabled(
+    username: str,
+    body: SetDisabledRequest,
+    current: TokenPayload = Depends(require_admin),
+) -> dict:
+    """Suspend or restore an ordinary account (admin only).
+
+    A suspended account is refused at sign-in and loses the logins it already
+    holds on its next request; its history, plan and balance are kept, so
+    restoring it is the same switch. Use it for a lapsed payment or a shared
+    password, where deleting the account would throw the student's work away.
+    """
+    if current and username == current.username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot disable your own account",
+        )
+    info = get_user_info(username)
+    if info is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    from deeptutor.multi_user.identity import set_disabled
+
+    try:
+        changed = set_disabled(username, body.disabled)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not changed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    log_admin_action(
+        "user_disable" if body.disabled else "user_enable",
+        target_user_id=str(info.get("id") or ""),
+    )
+    logger.info(
+        "Admin '%s' %s '%s'",
+        current.username if current else "local",
+        "disabled" if body.disabled else "re-enabled",
+        username,
+    )
+    return {"ok": True, "username": username, "disabled": body.disabled}

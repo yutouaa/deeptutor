@@ -12952,6 +12952,20 @@
         "title": "SessionTaskLinks",
         "type": "object"
       },
+      "SetDisabledRequest": {
+        "description": "Payload for the admin PUT /users/{username}/disabled endpoint.",
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disabled"
+        ],
+        "title": "SetDisabledRequest",
+        "type": "object"
+      },
       "SetRoleRequest": {
         "description": "Payload for the PUT /users/{username}/role endpoint.",
         "properties": {
@@ -18773,7 +18787,7 @@
     },
     "/api/auth/profile/password": {
       "put": {
-        "description": "Change the current user's own password.\n\nThe current password is required so that a stolen session alone cannot\ntake the account over. Existing JWTs remain valid until they expire —\ntokens are stateless, which is the same trade-off the rest of the app\nalready makes.",
+        "description": "Change the current user's own password.\n\nThe current password is required so that a stolen session alone cannot\ntake the account over. Changing it also ends every earlier login of this\naccount (a stolen or shared cookie stops working at once); the response\ncarries a fresh cookie so the browser that made the change stays signed in.",
         "operationId": "change_password_api_auth_profile_password_put",
         "parameters": [
           {
@@ -19504,6 +19518,93 @@
         ]
       }
     },
+    "/api/auth/users/{username}/disabled": {
+      "put": {
+        "description": "Suspend or restore an ordinary account (admin only).\n\nA suspended account is refused at sign-in and loses the logins it already\nholds on its next request; its history, plan and balance are kept, so\nrestoring it is the same switch. Use it for a lapsed payment or a shared\npassword, where deleting the account would throw the student's work away.",
+        "operationId": "set_user_disabled_api_auth_users__username__disabled_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDisabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Set User Disabled Api Auth Users  Username  Disabled Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set User Disabled",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/users/{username}/learner-profile": {
       "get": {
         "description": "Return the structured profile managed for an ordinary learner.",
@@ -19667,7 +19768,7 @@
     },
     "/api/auth/users/{username}/password": {
       "put": {
-        "description": "Reset another account's password (admin only).\n\nIntended for colleagues who forgot theirs. An admin changing their own\npassword should use PUT /profile/password, which also checks the old one.",
+        "description": "Reset another account's password (admin only).\n\nIntended for people who forgot theirs. An admin changing their own\npassword should use PUT /profile/password, which also checks the old one.\nThe reset ends every earlier login of that account and lifts a sign-in\nlockout, and the owner must pick a new password at the next sign-in.",
         "operationId": "admin_reset_password_api_auth_users__username__password_put",
         "parameters": [
           {

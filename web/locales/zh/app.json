@@ -7305,5 +7305,7 @@
   "partners.invocationDeclined": "已拒绝",
   "Edit materials": "编辑资料",
   "Changes apply from the next turn. Modules and progress are unchanged.": "修改从下一轮开始生效，已有模块和学习进度不受影响。",
-  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除："
+  "Some attached materials are no longer available and will be removed when you save:": "以下已挂资料当前不可用，保存后将被移除：",
+  "Too many failed sign-in attempts. Try again in {{minutes}} min.": "登录失败次数过多，请 {{minutes}} 分钟后再试。",
+  "This account has been disabled. Please contact the administrator.": "该账号已停用，请联系管理员。"
 }
