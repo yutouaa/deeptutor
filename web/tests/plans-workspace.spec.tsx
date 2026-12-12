@@ -533,3 +533,18 @@ it("ignores a linked student who is not on the list", async () => {
     window.history.pushState({}, "", "/");
   }
 });
+
+it("explains next to the model list why a catalog model cannot be put on a plan", async () => {
+  mocks.admin.mockResolvedValue({
+    templates: [snapshot.plan],
+    accounts: [{ account_id: "student", username: "Learner", snapshot }],
+    models: [{ profile_id: "profile", model_id: "tutor", model: "Tutor", available_meter_ids: ["trusted"] }],
+    unavailable_models: [{ profile_id: "relay", model_id: "flash", model: "flash", profile_name: "Relay", reason: "Declare this model's context window to sell it" }],
+  });
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  expect(screen.getByText("1 catalog model cannot be sold to students yet")).toBeInTheDocument();
+  expect(screen.getByText("Declare this model's context window to sell it")).toBeInTheDocument();
+  // The sellable model is still the only one that can be ticked.
+  expect(screen.getAllByRole("checkbox", { name: /Tutor/ })).toHaveLength(1);
+});

@@ -7402,5 +7402,19 @@
   "The models a student can use, and how many points they have, come from their plan.": "Les modèles qu'un élève peut utiliser, et son nombre de points, dépendent de son forfait.",
   "1 point deduction is waiting to be reconciled.": "1 débit de points attend d'être rapproché.",
   "1 meter was switched off automatically. Students cannot use the model behind it until it is restored.": "1 compteur a été désactivé automatiquement. Les élèves ne peuvent pas utiliser le modèle associé tant qu'il n'est pas rétabli.",
-  "No point deductions are waiting and no meters are switched off.": "Aucun débit de points en attente et aucun compteur désactivé."
+  "No point deductions are waiting and no meters are switched off.": "Aucun débit de points en attente et aucun compteur désactivé.",
+  "{{count}} catalog models cannot be sold to students yet": "{{count}} modèles du catalogue ne peuvent pas encore être vendus aux élèves",
+  "1 catalog model cannot be sold to students yet": "1 modèle du catalogue ne peut pas encore être vendu aux élèves",
+  "None of the catalog models can be sold to students yet": "Aucun modèle du catalogue ne peut encore être vendu aux élèves",
+  "No model is set up in the model catalog yet.": "Aucun modèle n'est encore configuré dans le catalogue.",
+  "Fix the cause in the model settings, then reload this page.": "Corrigez la cause dans les paramètres des modèles, puis rechargez cette page.",
+  "No reliable meter is available for this model.": "Aucun compteur fiable n'est disponible pour ce modèle.",
+  "A private subscription profile cannot be sold to students": "Un profil d'abonnement personnel ne peut pas être vendu aux élèves.",
+  "The relay meter needs an OpenAI-compatible chat API": "Le compteur de relais exige une API de chat compatible OpenAI (ni Azure ni l'API Responses).",
+  "Declare this model's context window to sell it": "Indiquez la fenêtre de contexte de ce modèle pour pouvoir le vendre.",
+  "The endpoint is outside the fixed meter contract": "L'adresse du point d'accès ne respecte pas le contrat de comptage : https obligatoire, sans identifiants, paramètres de requête ni fragment.",
+  "Thinking requires a separate reliable meter": "La réflexion est activée sur ce modèle : seules les requêtes sans réflexion sont comptées, mettez l'effort de raisonnement sur none.",
+  "Set this DeepSeek model's reasoning effort to none to sell it": "DeepSeek réfléchit par défaut : réglez explicitement l'effort de raisonnement de ce modèle sur none pour pouvoir le vendre.",
+  "Unknown header semantics are not metered": "La configuration contient des en-têtes personnalisés que le compteur ne connaît pas ; retirez-les pour pouvoir vendre ce modèle.",
+  "The catalog model is unavailable": "Ce modèle est introuvable dans le catalogue."
 }

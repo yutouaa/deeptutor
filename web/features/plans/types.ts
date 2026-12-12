@@ -47,6 +47,8 @@ export interface AdminPlans {
   templates: TemplateVersion[];
   accounts: Array<{ account_id: string; username: string; snapshot: PlanSnapshot }>;
   models: Array<{ profile_id: string; model_id: string; model: string; model_name?: string; available_meter_ids: string[] }>;
+  /** 目录里有、但没有可信计量器所以不能卖的模型，连同服务端给的原因；旧服务端没有这个字段。 */
+  unavailable_models?: Array<{ profile_id: string; model_id: string; model: string; model_name?: string; profile_name?: string; reason: string }>;
 }
 export type PlanAction = "activate" | "upgrade" | "addon";
 export interface ActionPreview {

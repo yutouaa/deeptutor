@@ -7420,5 +7420,19 @@
   "The models a student can use, and how many points they have, come from their plan.": "Які моделі може використовувати учень і скільки в нього балів, залежить від його плану.",
   "1 point deduction is waiting to be reconciled.": "1 списання балів очікує на звірку.",
   "1 meter was switched off automatically. Students cannot use the model behind it until it is restored.": "1 лічильник вимкнено автоматично. Учні не можуть користуватися відповідною моделлю, доки його не відновлять.",
-  "No point deductions are waiting and no meters are switched off.": "Немає списань балів, що очікують звірки, і немає вимкнених лічильників."
+  "No point deductions are waiting and no meters are switched off.": "Немає списань балів, що очікують звірки, і немає вимкнених лічильників.",
+  "{{count}} catalog models cannot be sold to students yet": "{{count}} моделей із каталогу поки що не можна продавати учням",
+  "1 catalog model cannot be sold to students yet": "1 модель із каталогу поки що не можна продавати учням",
+  "None of the catalog models can be sold to students yet": "Жодну модель із каталогу поки що не можна продавати учням",
+  "No model is set up in the model catalog yet.": "У каталозі ще не налаштовано жодної моделі.",
+  "Fix the cause in the model settings, then reload this page.": "Усуньте причину в налаштуваннях моделей і перезавантажте цю сторінку.",
+  "No reliable meter is available for this model.": "Для цієї моделі немає надійного лічильника.",
+  "A private subscription profile cannot be sold to students": "Профіль особистої підписки не можна продавати учням.",
+  "The relay meter needs an OpenAI-compatible chat API": "Лічильник ретранслятора потребує чат-API, сумісного з OpenAI (не Azure і не Responses).",
+  "Declare this model's context window to sell it": "Вкажіть розмір контекстного вікна цієї моделі, щоб її можна було продавати.",
+  "The endpoint is outside the fixed meter contract": "Адреса кінцевої точки не відповідає вимогам обліку: потрібен https, без облікових даних, параметрів запиту чи фрагмента.",
+  "Thinking requires a separate reliable meter": "У цієї моделі ввімкнено міркування: враховуються лише запити без нього, встановіть рівень міркування none.",
+  "Set this DeepSeek model's reasoning effort to none to sell it": "DeepSeek міркує за замовчуванням: явно встановіть для цієї моделі рівень міркування none, щоб її можна було продавати.",
+  "Unknown header semantics are not metered": "У конфігурації є власні заголовки, яких лічильник не знає; приберіть їх, щоб модель можна було продавати.",
+  "The catalog model is unavailable": "Цієї моделі немає в каталозі."
 }
