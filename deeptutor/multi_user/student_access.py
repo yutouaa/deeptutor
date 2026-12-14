@@ -133,6 +133,13 @@ STUDENT_EXTRA_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/capabilities/registered"),
         ("GET", "/api/settings/chat-attachments"),
         ("GET", "/files/attachments/{session_id}/{attachment_id}/{filename:path}"),
+        # 自己的微信机器人：绑定、状态、解绑。处理函数自己再确认是学生账号，管理员走 /admin。
+        ("GET", "/api/wechat/me"),
+        ("POST", "/api/wechat/bind"),
+        ("GET", "/api/wechat/bind/{session_id}"),
+        ("POST", "/api/wechat/bind/{session_id}/verify"),
+        ("DELETE", "/api/wechat/bind/{session_id}"),
+        ("DELETE", "/api/wechat/bots/{bot_id}"),
     }
 )
 

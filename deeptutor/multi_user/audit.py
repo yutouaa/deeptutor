@@ -86,6 +86,31 @@ def log_admin_action(
     _write(payload)
 
 
+def log_system_event(
+    action: str,
+    target_user_id: str | None = None,
+    summary: dict[str, Any] | None = None,
+) -> None:
+    """Record something the server did on its own, with no signed-in actor.
+
+    Background workers (the WeChat gateway, for one) have no current user; this
+    writes the same line shape with ``actor_id`` set to ``system``. ``summary``
+    must stay non-secret: no tokens, no message text.
+    """
+    payload: dict[str, Any] = {
+        "time": datetime.now(timezone.utc).isoformat(),
+        "actor_id": "system",
+        "actor_username": "system",
+        "actor_role": "system",
+        "action": action,
+    }
+    if target_user_id:
+        payload["target_user_id"] = target_user_id
+    if summary:
+        payload["summary"] = summary
+    _write(payload)
+
+
 def log_guardian_action(
     action: str,
     guardian_user_id: str,

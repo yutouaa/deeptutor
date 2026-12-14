@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3e0f906362b497d79a706a29e32acdc9151fbbcc75c88f3f2993d9067e6d96b0",
+  "fingerprint": "cc046bb58d0853636f21b103ad5729a157a51504eba3ddeef2e71c240b3d666b",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -239,6 +239,80 @@
       {
         "path": "/{course_id}",
         "name": "delete_course",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.wechat:router": [
+      {
+        "path": "/me",
+        "name": "my_wechat",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/bind",
+        "name": "start_binding",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/bind/{session_id}",
+        "name": "poll_binding",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/bind/{session_id}/verify",
+        "name": "verify_binding",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/bind/{session_id}",
+        "name": "cancel_binding",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/bots/{bot_id}",
+        "name": "unbind_my_bot",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/admin",
+        "name": "administration",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/enabled",
+        "name": "set_switch",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/admin/bots/{bot_id}",
+        "name": "unbind_any_bot",
         "kind": "http",
         "methods": [
           "DELETE"

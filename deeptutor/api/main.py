@@ -555,6 +555,12 @@ _router_loader.include(
     tags=["courses"],
     dependencies=_auth,
 )
+_router_loader.include(
+    "deeptutor.api.routers.wechat:router",
+    prefix="/api/wechat",
+    tags=["wechat"],
+    dependencies=_auth,
+)
 mount_module_routes(app, _router_loader)
 
 @app.get("/")

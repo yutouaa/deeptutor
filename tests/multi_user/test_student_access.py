@@ -725,6 +725,7 @@ def test_other_accounts_still_reach_those_routes(outside_policy_client, name, me
 _MOUNTED_BY_MAIN = {
     "deeptutor.api.routers.plans:router": {"prefix": "/api/plans", "tags": ["plans"]},
     "deeptutor.api.routers.courses:router": {"prefix": "/api/courses", "tags": ["courses"]},
+    "deeptutor.api.routers.wechat:router": {"prefix": "/api/wechat", "tags": ["wechat"]},
 }
 
 _STUDENT_REACHABLE: set[tuple[str, str]] = {
@@ -760,6 +761,13 @@ _STUDENT_REACHABLE: set[tuple[str, str]] = {
     ("GET", "/api/plans/me"),
     ("GET", "/api/plans/operations/{operation_id}"),
     ("GET", "/api/plans/operations/{operation_id}/settlement"),
+    # 自己的微信机器人：绑定、状态、解绑（只有学生账号用得了，见 test_wechat_routes）。
+    ("GET", "/api/wechat/me"),
+    ("POST", "/api/wechat/bind"),
+    ("GET", "/api/wechat/bind/{session_id}"),
+    ("POST", "/api/wechat/bind/{session_id}/verify"),
+    ("DELETE", "/api/wechat/bind/{session_id}"),
+    ("DELETE", "/api/wechat/bots/{bot_id}"),
 }
 
 

@@ -522,6 +522,7 @@ class ILinkClient:
         *,
         base_url: str = ILINK_BASE_URL,
         verify_code: str = "",
+        timeout_s: float = LONG_POLL_TIMEOUT_S,
     ) -> LoginPoll:
         """轮询一次登录状态（服务端会挂住约 35 秒）。
 
@@ -538,7 +539,7 @@ class ILinkClient:
                 "GET",
                 base_url,
                 endpoint,
-                timeout_s=LONG_POLL_TIMEOUT_S,
+                timeout_s=timeout_s,
                 authenticated=False,
             )
         except ILinkError as exc:
