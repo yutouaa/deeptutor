@@ -179,3 +179,33 @@ async def test_empty_text_sends_nothing():
     inbound(fake, fake_bot, out)
     assert (await out.say(OWNER, "  \n ")).sent == 0
     assert fake_bot.sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_may_not_be_kept_is_dropped_when_it_cannot_be_sent():
+    # 每周汇报、自我介绍这类话过了时就没意义：发不出去就丢掉，不存进队列
+    fake, fake_bot, out, _state, _clock = make()
+    report = await out.say(OWNER, "每周汇报", plain=True, stash=False)  # 从没收到过消息，没有凭证
+    assert report.sent == 0 and report.stashed == 0 and report.dropped == 1
+    assert not report.complete
+    assert out.pending(OWNER) == 0 and not out.dirty
+    assert fake_bot.sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_send_that_may_not_be_kept_is_dropped_not_stored():
+    fake, fake_bot, out, _state, _clock = make(reply_quota=1, max_replies=4, segment_chars=200)
+    inbound(fake, fake_bot, out)
+    long_text = "。".join(f"第{i}句话说的是一个比较长的内容" for i in range(14))
+    report = await out.say(OWNER, long_text, plain=True, stash=False)
+    assert report.sent == 1 and report.dropped >= 1 and report.stashed == 0
+    assert out.pending(OWNER) == 0  # 没有留到下一条消息再补发
+
+
+@pytest.mark.asyncio
+async def test_a_message_that_may_not_be_kept_is_still_sent_normally_when_it_can_be():
+    fake, fake_bot, out, _state, _clock = make()
+    inbound(fake, fake_bot, out)
+    report = await out.say(OWNER, "你好", plain=True, stash=False)
+    assert report.sent == 1 and report.complete
+    assert fake_bot.texts() == ["你好"]

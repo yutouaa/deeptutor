@@ -111,7 +111,7 @@ def date_of(iso_time: str | None) -> str:
     return moment.astimezone(LOCAL_TZ).strftime("%Y-%m-%d")
 
 
-def _percents(summary: QuotaSummary) -> str:
+def percent_phrase(summary: QuotaSummary) -> str:
     parts = []
     if summary.total_percent is not None:
         parts.append(f"整个套餐还剩约 {summary.total_percent}%")
@@ -138,7 +138,7 @@ def quota_text(summary: QuotaSummary | None) -> str:
     lines = []
     if summary.plan_name:
         lines.append(f"套餐：{summary.plan_name}")
-    detail = _percents(summary)
+    detail = percent_phrase(summary)
     if detail:
         lines.append(detail + "。")
     if summary.state == "tight":
@@ -156,5 +156,5 @@ def quota_reminder(summary: QuotaSummary | None) -> str:
     """回答之后顺带的额度提醒；额度不紧张（或不知道）就是空串。"""
     if summary is None or summary.state != "tight":
         return ""
-    detail = _percents(summary)
+    detail = percent_phrase(summary)
     return f"（额度提醒：{detail}。）" if detail else "（额度提醒：额度有点紧张了。）"

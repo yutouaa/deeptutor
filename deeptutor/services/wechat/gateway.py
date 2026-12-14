@@ -9,7 +9,8 @@
 * 工作协程自己退出了（微信连不上、登录态失效）：隔一阵再试，间隔越来越长，最长 10 分钟。
 
 每个机器人一个工作协程，一次只处理一条消息：模型回答要几十秒，这期间用户又发来的消息先留在微信
-那边的队列里（按游标取），回答完再取。这样一个学生同时最多只有一个回合在跑。
+那边的队列里（按游标取），回答完再取。这样一个学生同时最多只有一个回合在跑。家长机器人不问模型，
+只读使用情况；它多一个 ``tick``（每收完一轮消息调用一次），用来在周日晚上推周报。
 
 日志里只有机器人 id、学生 id 和结果，没有令牌，也没有消息正文。
 """
@@ -39,6 +40,8 @@ from .ilink import (
     message_id,
 )
 from .outbound import Outbound
+from .parent_bot import ParentBotHandler, ReportBuilder
+from .reports import build_report
 from .runtime import get_ilink_client
 from .student_bot import StudentBotHandler
 from .turns import TurnRunner
@@ -72,6 +75,12 @@ ERROR_UNREACHABLE = "unreachable"
 
 class Handler(Protocol):
     async def handle(self, message: Mapping[str, Any]) -> None: ...
+
+
+class Ticking(Protocol):
+    """有定时的事要做的处理器（家长机器人的周报）。返回状态有没有变，变了网关就落盘。"""
+
+    async def tick(self) -> bool: ...
 
 
 HandlerFactory = Callable[[ILinkClient, Bot, dict[str, Any], Outbound], Handler]
@@ -149,6 +158,7 @@ class BotWorker:
         failures = 0
         poll_timeout = LONG_POLL_TIMEOUT_S
         error_flagged = bot.error == ERROR_UNREACHABLE
+        tick = getattr(handler, "tick", None)
         while True:
             asked_at = time.monotonic()
             try:
@@ -192,6 +202,20 @@ class BotWorker:
                 cursor = batch.cursor
                 state["cursor"] = cursor
                 await self._save(state)
+            if tick is not None:
+                try:
+                    if await tick():
+                        await self._save(state)
+                except BotGone as gone:
+                    await self._save(state)
+                    return gone.reason
+                except ILinkSessionExpired:
+                    await self._mark_expired()
+                    return "session-expired"
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("wechat tick failed (bot %s)", bot.id)
 
     def _accepted(
         self, incoming: tuple[dict[str, Any], ...], seen_ids: set[str]
@@ -276,8 +300,10 @@ class WechatGateway:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         worker_sleep: Callable[[float], Awaitable[None]] | None = None,
         factories: Mapping[str, HandlerFactory] | None = None,
+        report_builder: ReportBuilder = build_report,
     ) -> None:
         self._runner = runner
+        self._report_builder = report_builder
         self._client_getter = client_getter
         self._interval_s = interval_s
         self._clock = clock
@@ -307,7 +333,18 @@ class WechatGateway:
                 clock=self._clock,
             )
 
-        return {store.ROLE_STUDENT: student}
+        def parent(
+            client: ILinkClient, bot: Bot, state: dict[str, Any], outbound: Outbound
+        ) -> Handler:
+            return ParentBotHandler(
+                bot=bot,
+                state=state,
+                outbound=outbound,
+                clock=self._clock,
+                report_builder=self._report_builder,
+            )
+
+        return {store.ROLE_STUDENT: student, store.ROLE_PARENT: parent}
 
     # -- 启停（给 BackgroundLeaderSupervisor 的回调用，不抛错、马上返回）--------
 
@@ -438,6 +475,7 @@ __all__ = [
     "BotWorker",
     "Handler",
     "HandlerFactory",
+    "Ticking",
     "WechatGateway",
     "student_is_usable",
 ]

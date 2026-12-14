@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -152,6 +153,28 @@ async def test_a_follow_up_continues_the_conversation(world):
     first = await world.runner.run(job(submission="wx-1"))
     second = await world.runner.run(job("再讲一遍", submission="wx-2", session=first.session_id))
     assert second.session_id == first.session_id
+    assert len(await world.store.get_messages(first.session_id)) == 4
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_right_after_an_answer_does_not_collide_with_the_finishing_turn(
+    world, monkeypatch
+):
+    """回答（DONE）发出之后，回合还要收尾、放掉这段对话的租约。学生连发两条消息时，
+    第二条紧接着在同一段对话里起回合，不能撞上还没放掉的租约（那样要白等好几秒，甚至失败）。"""
+    coordinator = world.service.coordinator
+    release = coordinator.release_turn
+
+    async def slow_release(lease):
+        await asyncio.sleep(0.4)  # 回答已经出去了，回合还在收尾
+        return await release(lease)
+
+    monkeypatch.setattr(coordinator, "release_turn", slow_release)
+    first = await world.runner.run(job(submission="wx-1"))
+    started = time.monotonic()
+    second = await world.runner.run(job("再讲一遍", submission="wx-2", session=first.session_id))
+    assert second.status == "ok" and second.session_id == first.session_id
+    assert time.monotonic() - started < 2.5
     assert len(await world.store.get_messages(first.session_id)) == 4
 
 

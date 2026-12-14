@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 TURN_TIMEOUT_S = 300.0
 #: 回复语言：微信入口只给国内学生用。
 REPLY_LANGUAGE = "zh"
+#: 回答（DONE）之后，回合还要收尾、释放这段对话的租约；最多等这么久（秒）。
+RELEASE_WAIT_S = 3.0
+RELEASE_POLL_S = 0.02
 
 
 def student_actor(student_id: str) -> CurrentUser | None:
@@ -158,6 +161,7 @@ class ApplicationTurnRunner:
                 done = event
                 break
 
+        await self._wait_for_release(turns, turn_id)
         answer = _assemble_persisted_answer(segments).strip()
         done_meta = dict((done or {}).get("metadata") or {})
         error_meta = dict((error or {}).get("metadata") or {})
@@ -184,6 +188,27 @@ class ApplicationTurnRunner:
             code=code,
             retryable=retryable,
         )
+
+    @staticmethod
+    async def _wait_for_release(turns: Any, turn_id: str) -> None:
+        """等回合真正收尾（释放这段对话的租约）再返回。
+
+        回答的 DONE 先发出，回合随后才收尾。学生连发两条消息时，第二条会紧接着在同一段对话里起回合；
+        租约还没放掉就会撞上「这段对话还有回合」，白白等上好几秒甚至失败。等放掉了再返回，
+        同一段对话的下一个回合就一定进得去。等不到也只等 ``RELEASE_WAIT_S``，不拖住回答。
+        """
+        coordinator = getattr(turns, "coordinator", None)
+        if coordinator is None or not turn_id:
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + RELEASE_WAIT_S
+        while loop.time() < deadline:
+            try:
+                if await coordinator.get_lease(turn_id) is None:
+                    return
+            except Exception:
+                return
+            await asyncio.sleep(RELEASE_POLL_S)
 
 
 __all__ = ["ApplicationTurnRunner", "REPLY_LANGUAGE", "TURN_TIMEOUT_S", "student_actor"]

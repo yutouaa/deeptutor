@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 import json
 import time
 
@@ -15,6 +16,7 @@ import pytest_asyncio
 from deeptutor.multi_user import wechat_bindings as store
 from deeptutor.multi_user.identity import save_user, set_disabled
 from deeptutor.services.wechat import messages
+from deeptutor.services.wechat import parent_messages as parent_texts
 from deeptutor.services.wechat.gateway import (
     COOLDOWN_BASE_S,
     MIN_POLL_GAP_S,
@@ -23,11 +25,22 @@ from deeptutor.services.wechat.gateway import (
     student_is_usable,
 )
 from deeptutor.services.wechat.ilink import ILinkClient
+from deeptutor.services.wechat.messages import LOCAL_TZ
+from deeptutor.services.wechat.quota import QuotaSummary
+from deeptutor.services.wechat.reports import UsageCounts, UsageReport, render
 from deeptutor.services.wechat.turns import TurnOutcome
 from tests.services.wechat.fake_ilink import FakeILink
 from tests.services.wechat.fake_runner import FakeRunner
 
 OWNER = "wx-owner-1"
+PARENT = "wx-parent-1"
+
+CANNED_REPORT = UsageReport(
+    student_name="stu",
+    now=datetime(2026, 12, 20, 20, 0, tzinfo=LOCAL_TZ),
+    counts=UsageCounts(week_days=3, week_questions=5, recent_days=5, recent_questions=7),
+    quota=QuotaSummary("ok", plan_name="基础版", total_percent=62, week_percent=40),
+)
 
 
 class Clock:
@@ -61,6 +74,8 @@ class World:
         self.client = ILinkClient(http=self.fake.client(), send_retry_delays_s=(0, 0))
         self.clock = Clock()
         self.runner = FakeRunner()
+        #: 家长问使用情况时，报告生成器被问了几次。
+        self.report_calls: list[str] = []
         store.set_enabled(True)
         self.gateway = WechatGateway(
             self.runner,
@@ -68,24 +83,39 @@ class World:
             interval_s=0.01,
             clock=self.clock,
             worker_sleep=no_sleep,
+            report_builder=self.build_report,
         )
         self.bots: dict[str, tuple] = {}
 
+    def build_report(self, student_id: str, now: float | None = None) -> UsageReport:
+        self.report_calls.append(student_id)
+        return CANNED_REPORT
+
     def add_bot(
-        self, *, owner: str = OWNER, active: bool = True, student: str = "", pair_code="4821"
+        self,
+        *,
+        owner: str = OWNER,
+        active: bool = True,
+        student: str = "",
+        pair_code="4821",
+        role: str = store.ROLE_STUDENT,
+        activated_at: float | None = None,
     ):
         remote = self.fake.new_bot(owner)
         bot = store.create_bot(
             student_id=student or self.student,
-            role=store.ROLE_STUDENT,
+            role=role,
             token=remote.token,
             ilink_bot_id=remote.bot_id,
             owner_id=owner,
             base_url="https://ilinkai.weixin.qq.com/",
             pair_code=pair_code,
+            label="妈妈" if role == store.ROLE_PARENT else "",
         )
         if active:
-            bot = store.activate_bot(bot.id)
+            if role == store.ROLE_PARENT:
+                store.update_bot(bot.id, consent_at=time.time())
+            bot = store.activate_bot(bot.id, now=activated_at)
         self.bots[bot.id] = (bot, remote)
         return bot, remote
 
@@ -596,3 +626,178 @@ async def test_there_is_no_heartbeat_while_the_feature_is_off(world, mu_isolated
     await world.gateway.reconcile_once()
     assert not (store.wechat_root() / "gateway.json").exists()
     assert store.read_gateway_beat()["alive"] is False
+
+
+# ---------------------------------------------------------------------------
+# 家长机器人：经过网关的整条路
+# ---------------------------------------------------------------------------
+
+
+def beijing_ts(year, month, day, hour=0, minute=0) -> float:
+    return datetime(year, month, day, hour, minute, tzinfo=LOCAL_TZ).timestamp()
+
+
+def next_sunday_evening(after: float) -> float:
+    """``after`` 之后第一个「周日 20:00（北京时间）」，Unix 秒。"""
+    from datetime import timedelta
+
+    local = datetime.fromtimestamp(after, LOCAL_TZ)
+    day = local + timedelta(days=(6 - local.weekday()) % 7)
+    moment = day.replace(hour=20, minute=0, second=0, microsecond=0)
+    if moment <= local:
+        moment += timedelta(days=7)
+    return moment.timestamp()
+
+
+@pytest.mark.asyncio
+async def test_a_parent_goes_from_hello_to_agreement_to_report_and_the_model_is_never_asked(
+    world, mu_isolated_root
+):
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT, active=False)
+    await world.start_worker(bot)
+
+    world.fake.inject_text(remote, "你好")
+    await wait_for(lambda: len(remote.texts()) == 1)
+    assert remote.texts()[0] == parent_texts.intro("stu")
+    assert store.get_bot(bot.id).state == store.STATE_PENDING
+
+    world.fake.inject_text(remote, "同意")
+    await wait_for(lambda: len(remote.texts()) == 3)
+    assert remote.texts()[1:] == [parent_texts.AGREED, render(CANNED_REPORT)]
+    assert store.get_bot(bot.id).state == store.STATE_ACTIVE
+    assert store.get_bot(bot.id).consent_at > 0
+
+    world.fake.inject_text(remote, "学习情况")
+    await wait_for(lambda: len(remote.texts()) == 4)
+    assert remote.texts()[3] == render(CANNED_REPORT)
+
+    assert world.runner.jobs == []  # 家长的话从来不问模型，也就不花学生的额度
+    assert world.report_calls == [world.student, world.student]
+    assert "wechat_parent_agreed" in audit_actions(mu_isolated_root)
+
+
+@pytest.mark.asyncio
+async def test_the_student_and_the_parent_of_one_account_run_side_by_side(world):
+    student_bot, student_remote = world.add_bot()
+    parent_bot, parent_remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.gateway.reconcile_once()
+    await wait_for(lambda: world.gateway.running_bot_ids == {student_bot.id, parent_bot.id})
+
+    world.fake.inject_text(parent_remote, "情况")
+    world.fake.inject_text(student_remote, "1+1 等于几？")
+    await wait_for(lambda: student_remote.texts() and parent_remote.texts())
+    assert parent_remote.texts() == [render(CANNED_REPORT)]
+    assert student_remote.texts() == ["答案是 4。"]
+    assert [job.text for job in world.runner.jobs] == ["1+1 等于几？"]  # 只有学生的问题进了模型
+
+
+@pytest.mark.asyncio
+async def test_a_stranger_cannot_read_a_report_through_a_parent_bot(world):
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "情况", from_user="wx-stranger")
+    world.fake.inject_text(remote, "情况")
+    await wait_for(lambda: remote.texts())
+    assert remote.texts(to_user="wx-stranger") == []
+    assert world.report_calls == [world.student]  # 只有主人那一条被答了
+
+
+@pytest.mark.asyncio
+async def test_declining_in_wechat_removes_the_bot_and_the_worker_goes_away(world):
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT, active=False)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "你好")
+    await wait_for(lambda: len(remote.texts()) == 1)
+    world.fake.inject_text(remote, "取消")
+    await wait_for(lambda: store.get_bot(bot.id) is None)
+    await wait_for(lambda: world.gateway._workers[bot.id].task.done())
+    await world.gateway.reconcile_once()
+    assert world.gateway.running_bot_ids == frozenset()
+    assert remote.texts()[-1] == parent_texts.DECLINED
+    assert remote.stopped == 1  # 机器人下线时告诉了微信
+    assert store.list_bots(student_id=world.student) == []
+
+
+@pytest.mark.asyncio
+async def test_unbinding_in_wechat_frees_the_slot_for_another_parent(world):
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "取消连接")
+    await wait_for(lambda: store.get_bot(bot.id) is None)
+    assert remote.texts() == [parent_texts.UNBOUND]
+    # 名额空出来了：还能再连两位家长
+    for owner in ("wx-parent-a", "wx-parent-b"):
+        world.add_bot(owner=owner, role=store.ROLE_PARENT, active=False)
+    assert len(store.list_bots(student_id=world.student)) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_disabled_student_stops_the_parents_bot_too(world):
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    set_disabled("stu", True)
+    await world.gateway.reconcile_once()
+    assert world.gateway.running_bot_ids == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_the_weekly_report_is_pushed_by_the_worker_on_sunday_evening(world):
+    due = next_sunday_evening(time.time() + 9 * 86400)  # 离连接时间远，不会被「刚连接」挡掉
+    world.clock.now = due - 3600
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "情况")
+    await wait_for(lambda: len(remote.texts()) == 1)
+
+    world.clock.now = due + 300  # 周日晚上 8 点过了
+    await wait_for(lambda: len(remote.texts()) == 2)
+    assert remote.texts()[1] == render(CANNED_REPORT, weekly=True)
+    assert remote.texts()[1].startswith(parent_texts.WEEKLY_HEADER)
+    await wait_for(lambda: store.load_runtime_state(bot.id)["extra"].get("weekly_for") == int(due))
+
+    await asyncio.sleep(0.15)  # 之后每一轮收消息都不会再推
+    assert len(remote.texts()) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_restart_does_not_send_the_weekly_report_a_second_time(world):
+    due = next_sunday_evening(time.time() + 9 * 86400)
+    world.clock.now = due - 3600
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "情况")
+    await wait_for(lambda: len(remote.texts()) == 1)
+    world.clock.now = due + 300
+    await wait_for(lambda: len(remote.texts()) == 2)
+    await wait_for(lambda: store.load_runtime_state(bot.id)["extra"].get("weekly_for") == int(due))
+    await world.gateway.stop()
+
+    world.gateway = WechatGateway(
+        world.runner,
+        client_getter=lambda: world.client,
+        interval_s=0.01,
+        clock=world.clock,
+        worker_sleep=no_sleep,
+        report_builder=world.build_report,
+    )
+    await world.start_worker(bot)
+    await asyncio.sleep(0.15)
+    assert len(remote.texts()) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_expired_login_found_while_pushing_marks_the_bot_for_a_new_scan(
+    world, mu_isolated_root
+):
+    due = next_sunday_evening(time.time() + 9 * 86400)
+    world.clock.now = due - 3600
+    bot, remote = world.add_bot(owner=PARENT, role=store.ROLE_PARENT)
+    await world.start_worker(bot)
+    world.fake.inject_text(remote, "情况")
+    await wait_for(lambda: len(remote.texts()) == 1)
+
+    world.fake.fail("sendmessage", "expired")
+    world.clock.now = due + 300
+    await wait_for(lambda: store.get_bot(bot.id).state == store.STATE_NEEDS_RESCAN)
+    await wait_for(lambda: world.gateway._workers[bot.id].task.done())
+    assert "wechat_session_expired" in audit_actions(mu_isolated_root)
