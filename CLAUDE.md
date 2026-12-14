@@ -89,6 +89,8 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 账号类型 `student`（`deeptutor/multi_user/student_access.py`）：只有问答、解题、出题和图片附件，其余一律由**服务端**拒绝，不靠前端隐藏。聊天以外的路由默认拒绝，所以每新增一条路由（包括合并上游新增的）都要决定学生能不能用：`tests/multi_user/test_student_access.py` 里固定了学生能进的路由清单（`_STUDENT_REACHABLE`）和 auth 路由器里「登录即可进」的清单（`_AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT`），新增路由会让它们失败，到那一刻再决定，列进清单或加进 `STUDENT_DENIED_ROUTES` / `STUDENT_DENIED_PREFIXES`。浏览器端的学生外壳在 `web/features/student-shell/`，管理员后台在 `web/app/(admin)/admin/`（总览按紧急程度列出每位学生的套餐，手机上能用）。账号被删、停用或改密码后旧登录立即失效（`token_version`，见 `services/auth.py`），登录有尝试次数限制（`services/login_throttle.py`，进程内存，单 worker）。删学生账号时先停用、再清掉他的个人数据（聊天库、照片、记忆、授权、密钥，见 `multi_user/purge.py`），最后才删账号；套餐流水和审计日志保留，清理没做完账号保持停用、再删一次可重试。Docker 部署（设了 `DEEPTUTOR_WORKSPACE_ROOT`）里照片在共用工作区的 `outputs/.deeptutor/chat/` 下，不在 `data/users/<uid>`；新增存放个人数据的位置时要同步 `purge.py`，`tests/multi_user/test_student_data_purge.py` 会拿应用自己写的路径去对照。
 
+微信入口（可选，管理员后台有总开关，默认关）在 `deeptutor/services/wechat/`：学生和家长各自用自己的微信扫码（微信 ClawBot / iLink 通道，管理员替别人扫不了），一个学生账号最多一个学生机器人和两个家长机器人。学生机器人以学生身份走一轮普通聊天（`app/wechat_turns.py`，套餐计量和学生规则都在回合里，不要在机器人这一层再做一遍）；家长机器人不问模型，只告诉家长次数和时间（`PlanStore.turn_history`，看不到问了什么），家长回复「同意」之后才开始，这个「同意」同时是学生绑定自己机器人时要的监护人确认。网关跑在后台领导进程里，连接记录和令牌在 `data/system/wechat/`，删学生时 `purge.py` 一并清掉。改 `partners/channels/weixin*.py`（上游的伙伴微信通道）不属于这里，两套代码互不依赖。部署和上线前的真机检查见 `openspec/student-deploy-runbook.md` 第 12 节，方案在 `openspec/changes/wechat-bots/`。
+
 上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/backup_data.py`。
 
 ### 前端
