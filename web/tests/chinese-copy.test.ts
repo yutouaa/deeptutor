@@ -14,7 +14,7 @@ test("Chinese catalog translates product labels and preserves placeholders", () 
   assert.equal(zh["language.french"], "法语");
   assert.equal(zh["Co-writer"], "协作写作");
   assert.equal(zh["User prompt"], "用户提示词");
-  assert.equal(zh["an LLM model"], "一个 LLM 模型");
+  assert.equal(zh["an LLM model"], "可用的 AI 模型");
   assert.match(zh["Your account doesn't have {{model}} assigned yet. Please contact your administrator to get access."], /\{\{model\}\}/);
   assert.match(en["Your account doesn't have {{model}} assigned yet. Please contact your administrator to get access."], /\{\{model\}\}/);
 });

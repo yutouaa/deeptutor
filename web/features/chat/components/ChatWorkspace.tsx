@@ -3028,7 +3028,7 @@ export default function ChatWorkspace() {
                       className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="font-serif text-[30px] font-medium leading-[1.15] tracking-[-0.015em] text-[var(--foreground)] [text-wrap:balance] sm:text-[40px] sm:leading-[1.1]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>

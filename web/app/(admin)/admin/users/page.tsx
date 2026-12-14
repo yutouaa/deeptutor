@@ -158,6 +158,23 @@ export default function AdminUsersPage() {
     setCreatePassword("");
   }
 
+  // Esc 关闭添加 / 导入用户的弹窗（请求进行中不关，和右上角的关闭按钮一致）。
+  useEffect(() => {
+    if (!showCreateDialog && !showImportDialog) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (showImportDialog) {
+        if (!importSubmitting) setShowImportDialog(false);
+      } else if (!createSubmitting) {
+        setShowCreateDialog(false);
+        setCreatedStudent(null);
+        setCreatePassword("");
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCreateDialog, showImportDialog, createSubmitting, importSubmitting]);
+
   async function handleCreateSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (createSubmitting) return;
@@ -870,6 +887,8 @@ export default function AdminUsersPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] px-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby={createdStudent ? undefined : "create-user-title"}
+          aria-label={createdStudent ? t("Add user") : undefined}
           onClick={closeCreateDialog}
         >
           {createdStudent ? (
@@ -891,7 +910,7 @@ export default function AdminUsersPage() {
             className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
           >
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[var(--foreground)]">
+              <h2 id="create-user-title" className="text-base font-semibold text-[var(--foreground)]">
                 {t("Add user")}
               </h2>
               <button
@@ -1034,6 +1053,7 @@ export default function AdminUsersPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] px-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="import-users-title"
           onClick={closeImportDialog}
         >
           <form
@@ -1042,7 +1062,7 @@ export default function AdminUsersPage() {
             className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
           >
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[var(--foreground)]">
+              <h2 id="import-users-title" className="text-base font-semibold text-[var(--foreground)]">
                 {t("Import users")}
               </h2>
               <button

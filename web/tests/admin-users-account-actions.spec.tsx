@@ -390,4 +390,23 @@ describe("creating an account", () => {
     expect(field.type).toBe("text");
     expect(field.value).toMatch(/^[a-z2-9]{10}$/);
   });
+
+  it("is named by its heading and closes on Esc", async () => {
+    await mount();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add user" })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Add user" });
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("closes the import dialog on Esc as well", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Import users" }));
+    expect(screen.getByRole("dialog", { name: "Import users" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
 });

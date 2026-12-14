@@ -571,6 +571,28 @@
     sans-serif;
 }
 
+/* ─── Simplified Chinese: one sans voice ───
+   `font-serif` is Lora for Latin and, for Chinese, a system 宋体 (Songti SC,
+   STSong, SimSun). Titles and assistant answers used it while every control
+   and paragraph around them is 黑体, so a Chinese page read as two different
+   fonts, and SimSun on Windows has no semibold (the bold is synthesized).
+   Under a Simplified Chinese interface the serif utility and the prose base
+   therefore resolve to the same sans stack as the rest of the UI. Replies
+   marked ja / ko / zh-Hant keep their own regional stacks above, and KaTeX
+   keeps its math faces. */
+:root:is([lang='zh'], [lang='zh-CN'], [lang='zh-Hans'])
+  :is(.font-serif, .prose):not(:lang(ja)):not(:lang(ko)):not(:lang(zh-Hant)):not(
+    :lang(zh-TW)
+  ):not(:lang(zh-HK)) {
+  font-family: theme('fontFamily.sans');
+}
+
+/* Wide letter-spacing on small caps labels spreads Chinese characters apart
+   ("管 理 员"); the spacing was drawn for Latin capitals. */
+:root:is([lang='zh'], [lang='zh-CN'], [lang='zh-Hans']) .uppercase {
+  letter-spacing: 0.02em;
+}
+
 .prose pre {
   @apply rounded-lg p-4 overflow-x-auto my-4;
   background: #292524;
@@ -1727,5 +1749,21 @@ a[href^="#dt-locator-"]:hover {
     border-top: 1px solid var(--dt-desktop-card-border);
     border-left: 1px solid var(--dt-desktop-card-border);
     box-shadow: var(--dt-desktop-card-shadow);
+  }
+}
+
+/* ─── Phones: text fields never go below 16px ───
+   iOS Safari zooms the whole page when a field with a computed font size under
+   16px takes focus, and does not zoom back out. The sign-in fields (14px), the
+   password form (14px) and the chat composer (15.5px) all did. The page keeps
+   its pinch-zoom; only the jump on focus goes away. Phones only: tablets and
+   desktops keep the compact sizes the dense admin forms were drawn with. */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+      [type='color']
+    ):not([type='file']):not([type='button']):not([type='submit']),
+  textarea,
+  select {
+    font-size: 16px !important;
   }
 }
