@@ -728,9 +728,13 @@ def _state_file(bot_id: str) -> Path | None:
 
 
 def load_runtime_state(bot_id: str) -> dict[str, Any]:
-    """轮询游标、每个对话的 context_token、已处理的消息 id。没有就是空的。"""
+    """轮询游标、每个对话的 context_token、已处理的消息 id，以及各角色自己记的小事（``extra``）。
+
+    没有就是空的。``extra`` 是一个小字典（当前对话 id、发送队列、最近一次汇报时间之类），
+    只收 JSON 能表示的东西。
+    """
     path = _state_file(bot_id)
-    empty: dict[str, Any] = {"cursor": "", "contexts": {}, "seen": []}
+    empty: dict[str, Any] = {"cursor": "", "contexts": {}, "seen": [], "extra": {}}
     if path is None:
         return empty
     try:
@@ -739,21 +743,25 @@ def load_runtime_state(bot_id: str) -> dict[str, Any]:
         return empty  # 游标丢了只会重新拉一遍，去重表挡得住重复处理
     contexts = data.get("contexts")
     seen = data.get("seen")
+    extra = data.get("extra")
     return {
         "cursor": data.get("cursor") if isinstance(data.get("cursor"), str) else "",
         "contexts": contexts if isinstance(contexts, dict) else {},
         "seen": [s for s in seen if isinstance(s, str)] if isinstance(seen, list) else [],
+        "extra": extra if isinstance(extra, dict) else {},
     }
 
 
 def save_runtime_state(bot_id: str, state: dict[str, Any]) -> None:
+    """存网关的运行状态。机器人已经被删了就不存（免得留下没人认领的文件）。"""
     path = _state_file(bot_id)
-    if path is None:
+    if path is None or get_bot(bot_id) is None:
         return
     trimmed = {
         "cursor": state.get("cursor") or "",
         "contexts": state.get("contexts") or {},
         "seen": list(state.get("seen") or [])[-SEEN_LIMIT:],
+        "extra": state.get("extra") or {},
     }
     _write_json(path, trimmed)
 
@@ -762,6 +770,21 @@ def delete_runtime_state(bot_id: str) -> None:
     path = _state_file(bot_id)
     if path is not None:
         path.unlink(missing_ok=True)
+
+
+def prune_orphan_state() -> int:
+    """删掉已经没有对应机器人的运行状态文件（网关定期调用），返回删了几个。"""
+    directory = _state_dir()
+    if not directory.is_dir():
+        return 0
+    with _write_lock():
+        live = set(_load_bots()["bots"])
+        removed = 0
+        for path in directory.glob("*.json"):
+            if path.stem not in live and _BOT_ID_RE.fullmatch(path.stem):
+                path.unlink(missing_ok=True)
+                removed += 1
+    return removed
 
 
 __all__ = [
@@ -797,6 +820,7 @@ __all__ = [
     "new_pair_code",
     "pending_expired",
     "prune_expired",
+    "prune_orphan_state",
     "record_pair_failure",
     "remove_bot",
     "remove_student",

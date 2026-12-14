@@ -56,6 +56,12 @@ SEND_RETRY_DELAYS_S: tuple[float, ...] = (0.4, 1.2)
 # 登录二维码用的令牌列表最多带几个（取最后几个，去重）。
 MAX_LOCAL_TOKENS = 10
 
+# ---- 这个数要靠真机量（见 openspec/changes/wechat-bots/tasks.md 第 6 节）----
+# 对同一个用户，每收到一条入站消息之后最多回几条。dsh-im 用约 10，别处文章说法不一，
+# 真服务的限额没有公开资料；先取 8，留一点余地。量出来再改这里。
+# （一条文字最长多少字见 ``formatting.MAX_SEGMENT_CHARS``，同样要量。）
+MAX_REPLIES_PER_INBOUND = 8
+
 # 解密前后的图片最大字节数由调用方给；密文比明文最多多一个填充块。
 AES_BLOCK = 16
 

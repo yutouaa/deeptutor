@@ -308,25 +308,50 @@ def test_session_updates_and_deletion():
 
 def test_runtime_state_round_trip_and_trimming():
     bot = make()
-    assert wb.load_runtime_state(bot.id) == {"cursor": "", "contexts": {}, "seen": []}
+    assert wb.load_runtime_state(bot.id) == {"cursor": "", "contexts": {}, "seen": [], "extra": {}}
     seen = [f"m{i}" for i in range(wb.SEEN_LIMIT + 50)]
     wb.save_runtime_state(
-        bot.id, {"cursor": "42", "contexts": {"wx-1": {"token": "c", "at": 1.0}}, "seen": seen}
+        bot.id,
+        {
+            "cursor": "42",
+            "contexts": {"wx-1": {"token": "c", "at": 1.0}},
+            "seen": seen,
+            "extra": {"session": {"id": "s1", "at": 5.0}},
+        },
     )
     state = wb.load_runtime_state(bot.id)
     assert state["cursor"] == "42" and state["contexts"]["wx-1"]["token"] == "c"
     assert state["seen"] == seen[-wb.SEEN_LIMIT :]
+    assert state["extra"] == {"session": {"id": "s1", "at": 5.0}}
     wb.delete_runtime_state(bot.id)
     assert wb.load_runtime_state(bot.id)["cursor"] == ""
     wb.save_runtime_state("../../etc/passwd", {"cursor": "x"})  # 不是机器人 id：不写任何东西
     assert not list(wb.wechat_root().rglob("passwd*"))
 
 
+def test_state_of_a_bot_that_is_gone_is_not_written_and_orphans_are_swept():
+    bot = make()
+    wb.save_runtime_state(bot.id, {"cursor": "1"})
+    wb.remove_bot(bot.id)
+    wb.save_runtime_state(bot.id, {"cursor": "2"})  # 机器人已经没了：不留没人认领的文件
+    assert not (wb.wechat_root() / "state" / f"{bot.id}.json").exists()
+
+    keep = make(owner="wx-keep")
+    wb.save_runtime_state(keep.id, {"cursor": "3"})
+    stray = wb.wechat_root() / "state" / f"wb_{'a' * 32}.json"
+    stray.write_text('{"cursor": "x"}', encoding="utf-8")
+    other = wb.wechat_root() / "state" / "notes.json"  # 不是机器人 id 的文件不碰
+    other.write_text("{}", encoding="utf-8")
+    assert wb.prune_orphan_state() == 1
+    assert not stray.exists() and other.exists()
+    assert wb.load_runtime_state(keep.id)["cursor"] == "3"
+
+
 def test_a_damaged_runtime_state_only_costs_a_refetch():
     bot = make()
     wb.save_runtime_state(bot.id, {"cursor": "7"})
     (wb.wechat_root() / "state" / f"{bot.id}.json").write_text("{not json", encoding="utf-8")
-    assert wb.load_runtime_state(bot.id) == {"cursor": "", "contexts": {}, "seen": []}
+    assert wb.load_runtime_state(bot.id) == {"cursor": "", "contexts": {}, "seen": [], "extra": {}}
 
 
 def test_a_damaged_bots_file_is_an_error_not_an_empty_list():
