@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { CircleCheck, GraduationCap, MessageCircle, RefreshCw, TriangleAlert, Unlink, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Toggle } from "@/components/settings/Toggle";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -12,8 +12,14 @@ import {
   WechatApiError,
   type WechatAdminBot,
   type WechatAdminView,
+  type WechatBotState,
 } from "@/lib/wechat-api";
-import { adminStateText, formatWhen, wechatProblemText } from "./copy";
+import { Button, EmptyState, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
+import { BotStatusChip } from "./BotStatusChip";
+import { formatWhen, wechatProblemText } from "./copy";
+
+/** 需要人处理的排前面：要重新扫码的，其次还在等对方的，正常的放最后（同一档保持服务器给的顺序）。 */
+const URGENCY: Record<WechatBotState, number> = { needs_rescan: 0, pending: 1, active: 2 };
 
 /**
  * 管理员页：微信机器人的总开关，和每个学生名下的机器人一览。
@@ -87,178 +93,212 @@ export function AdminWechat() {
     }
   }
 
+  const gatewayAlive = Boolean(view?.gateway?.alive);
+  const rows = [...(view?.bots ?? [])].sort(
+    (a, b) => (URGENCY[a.state] ?? 3) - (URGENCY[b.state] ?? 3),
+  );
+
   return (
-    <div className="bg-[var(--background)]">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:mb-8">
-          <div className="min-w-0">
-            <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">
-              {t("WeChat bots")}
-            </h1>
-            <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-              {t(
-                "Students connect their own WeChat to study there, and a parent can follow how much they study.",
-              )}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)] hover:text-[var(--foreground)] disabled:opacity-50"
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            {t("Refresh")}
-          </button>
+    <div className="mx-auto max-w-5xl">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:mb-8">
+        <div className="min-w-0">
+          <h1 className="font-serif text-xl font-semibold text-foreground">{t("WeChat bots")}</h1>
+          <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
+            {t("Students connect their own WeChat to study there, and a parent can follow how much they study.")}
+          </p>
         </div>
+        <Button
+          variant="secondary"
+          onClick={refresh}
+          loading={loading}
+          icon={<RefreshCw aria-hidden className="h-4 w-4" />}
+        >
+          {t("Refresh")}
+        </Button>
+      </header>
 
-        {error ? (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
-          >
-            {error}
-          </div>
-        ) : null}
+      {error ? (
+        <InlineAlert tone="danger" className="mb-4">
+          {error}
+        </InlineAlert>
+      ) : null}
 
-        {view ? (
-          <>
-            <section className="mb-6 flex items-start justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      {!view && loading ? (
+        <div className="space-y-4" aria-hidden>
+          <Skeleton className="h-32 rounded-2xl" />
+          <Skeleton className="h-52 rounded-2xl" />
+        </div>
+      ) : null}
+
+      {view ? (
+        <>
+          <section className="mb-6 rounded-2xl border border-border bg-card shadow-sm">
+            <div className="flex items-start justify-between gap-4 p-5">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                  {t("Allow WeChat connections")}
-                </h2>
-                <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+                <h2 className="text-sm font-semibold text-foreground">{t("Allow WeChat connections")}</h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   {t(
                     "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.",
                   )}
                 </p>
               </div>
-              <Toggle
-                checked={view.enabled}
-                onChange={(next) => void toggle(next)}
-                disabled={switching}
-                label={t("Allow WeChat connections")}
-              />
-            </section>
+              {/* 开关本身只有 36×20：用伪元素把可点的范围向四周放大，手机上也点得准。 */}
+              <span className="mt-0.5 shrink-0 [&>button]:relative [&>button]:before:absolute [&>button]:before:-inset-3 [&>button]:before:content-['']">
+                <Toggle
+                  checked={view.enabled}
+                  onChange={(next) => void toggle(next)}
+                  disabled={switching}
+                  label={t("Allow WeChat connections")}
+                />
+              </span>
+            </div>
 
             {view.enabled ? (
-              <p
+              <div
                 data-testid="wechat-gateway-status"
-                className={`-mt-3 mb-6 px-1 text-sm ${
-                  view.gateway?.alive
-                    ? "text-[var(--muted-foreground)]"
-                    : "text-amber-700 dark:text-amber-400"
-                }`}
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5 py-3 text-sm"
               >
-                {view.gateway?.alive
-                  ? t("Gateway running. Bots connected: {{running}}", {
-                      running: view.gateway.running,
-                    })
-                  : t(
+                {gatewayAlive ? (
+                  <>
+                    <StatusChip tone="success" icon={<CircleCheck aria-hidden className="h-3 w-3" />}>
+                      {t("Gateway running")}
+                    </StatusChip>
+                    <span className="text-muted-foreground">
+                      {t("Bots connected: {{running}}", { running: view.gateway?.running ?? 0 })}
+                    </span>
+                  </>
+                ) : (
+                  <p className="flex items-start gap-2 leading-relaxed text-warning-foreground">
+                    <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
+                    {t(
                       "The gateway is not responding. Check that the server is running; it may also be restarting.",
                     )}
-              </p>
+                  </p>
+                )}
+              </div>
             ) : null}
+          </section>
 
-            {view.bots.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-[var(--border)] p-8 text-center text-sm text-[var(--muted-foreground)]">
-                {t("No WeChat connections yet.")}
-              </p>
-            ) : (
-              <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-                {/* 手机上每一行叠成一张小卡片（学生、身份、状态、最近消息、解除），不用横着拖 */}
-                <table className="w-full text-left text-sm max-md:block md:min-w-[560px]">
-                  <thead className="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)] max-md:hidden">
-                    <tr>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        {t("Student")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        {t("Role")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        {t("Status")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 font-medium">
-                        {t("Last message")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-right font-medium">
-                        {t("Actions")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="max-md:block">
-                    {view.bots.map((bot) => (
+          {view.bots.length === 0 ? (
+            <EmptyState
+              className="rounded-2xl border border-dashed border-border"
+              icon={<MessageCircle aria-hidden className="h-5 w-5" />}
+              title={t("No WeChat connections yet.")}
+              description={t(
+                "A student connects from their own account page, and the bot shows up here.",
+              )}
+            />
+          ) : (
+            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+              {/* 手机上每一行叠成一张小卡片（学生、状态、身份、最近消息、解除），不用横着拖 */}
+              <table className="w-full text-left text-sm max-md:block md:min-w-[640px]">
+                <thead className="max-md:hidden">
+                  <tr className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      {t("Student")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      {t("Role")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      {t("Status")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      {t("Last message")}
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-right font-medium">
+                      {t("Actions")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="max-md:block">
+                  {rows.map((bot) => {
+                    const RoleIcon = bot.role === "student" ? GraduationCap : UsersRound;
+                    const roleText = bot.role === "student" ? t("Student's bot") : t("Parent's bot");
+                    const when = formatWhen(bot.last_active_at, i18n.language);
+                    return (
                       <tr
                         key={bot.id}
-                        className="border-b border-[var(--border)]/60 last:border-b-0 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3"
+                        className="border-b border-border last:border-b-0 md:hover:bg-muted/30 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3.5"
                         data-testid="wechat-admin-row"
                       >
-                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-start-1 max-md:row-start-1 max-md:p-0 max-md:font-medium">
+                        <td className="px-4 py-3.5 font-medium text-foreground max-md:col-start-1 max-md:row-start-1 max-md:p-0">
                           {bot.username || bot.student_id}
                         </td>
-                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-start-1 max-md:row-start-2 max-md:p-0 max-md:text-xs max-md:text-[var(--muted-foreground)]">
-                          {bot.role === "student" ? t("Student's bot") : t("Parent's bot")}
-                          {bot.label ? (
-                            <span className="text-[var(--muted-foreground)]"> · {bot.label}</span>
-                          ) : null}
+                        <td className="px-4 py-3.5 text-foreground max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:text-xs max-md:text-muted-foreground">
+                          <span className="inline-flex items-center gap-2">
+                            <RoleIcon aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            {roleText}
+                            {bot.label ? <span className="font-medium text-foreground">{bot.label}</span> : null}
+                          </span>
                         </td>
-                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-span-2 max-md:row-start-3 max-md:mt-1 max-md:p-0">
-                          {adminStateText(t, bot)}
+                        <td className="px-4 py-3.5 max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end max-md:p-0">
+                          <BotStatusChip bot={bot} />
                           {bot.error ? (
-                            <span className="block text-xs text-[var(--muted-foreground)]">
-                              {bot.error}
-                            </span>
+                            <span className="mt-1 block font-mono text-xs text-muted-foreground">{bot.error}</span>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3 text-[var(--muted-foreground)] max-md:col-span-2 max-md:row-start-4 max-md:p-0 max-md:text-xs">
-                          <span className="md:hidden">{t("Last message")}: </span>
-                          {formatWhen(bot.last_active_at, i18n.language) || t("Never")}
+                        <td className="px-4 py-3.5 tabular-nums text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:p-0 max-md:text-xs">
+                          {when ? (
+                            <>
+                              {/* 手机上没有表头，时间前面带一句「最近一条消息」；宽屏表头已经说了。 */}
+                              <span className="md:hidden">{t("Last message {{when}}", { when })}</span>
+                              <span className="max-md:hidden">{when}</span>
+                            </>
+                          ) : (
+                            t("No messages yet")
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-right max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:p-0">
-                          <button
-                            type="button"
+                        <td className="px-4 py-2 text-right max-md:col-start-2 max-md:row-start-3 max-md:p-0">
+                          <Button
+                            variant="ghost"
                             onClick={() => {
                               setRemoveError("");
                               setTarget(bot);
                             }}
-                            className="rounded-lg border border-[var(--border)] px-3 py-1 text-xs text-[var(--foreground)] transition-colors hover:bg-[var(--background)]"
+                            icon={<Unlink aria-hidden className="h-4 w-4" />}
+                            // 一页有很多行，每行都叫「断开连接」：读屏软件要能分清是谁的。
+                            aria-label={t("Disconnect WeChat: {{who}}", {
+                              who: [bot.username || bot.student_id, roleText, bot.label]
+                                .filter(Boolean)
+                                .join(" "),
+                            })}
+                            className="min-h-11 px-3 md:min-h-9 max-md:-mr-3"
                           >
-                            {t("Disconnect")}
-                          </button>
+                            {t("Disconnect WeChat")}
+                          </Button>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        ) : null}
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      ) : null}
 
-        <ConfirmDialog
-          open={target !== null}
-          title={t("Disconnect this WeChat?")}
-          tone="danger"
-          confirmLabel={t("Disconnect")}
-          busyLabel={t("Disconnecting…")}
-          busy={removeBusy}
-          onConfirm={() => void remove()}
-          onCancel={() => setTarget(null)}
-        >
-          <p>
-            {t(
-              "The bot stops answering. The student can connect again at any time with a new scan.",
-            )}
+      <ConfirmDialog
+        open={target !== null}
+        title={t("Disconnect this WeChat?")}
+        tone="danger"
+        confirmLabel={t("Disconnect WeChat")}
+        busyLabel={t("Disconnecting…")}
+        busy={removeBusy}
+        onConfirm={() => void remove()}
+        onCancel={() => setTarget(null)}
+      >
+        <p>
+          {t(
+            "The bot stops answering. The student can connect again at any time with a new scan.",
+          )}
+        </p>
+        {removeError ? (
+          <p role="alert" className="mt-2 text-destructive">
+            {removeError}
           </p>
-          {removeError ? (
-            <p role="alert" className="mt-2 text-red-600 dark:text-red-400">
-              {removeError}
-            </p>
-          ) : null}
-        </ConfirmDialog>
-      </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

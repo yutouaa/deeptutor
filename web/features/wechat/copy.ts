@@ -49,13 +49,11 @@ export function formatWhen(value: string | null | undefined, language: string | 
   }).format(date);
 }
 
-/** 管理员表格里的状态：一眼看出机器人卡在哪一步。 */
-export function adminStateText(t: TFunction, bot: WechatBot): string {
+/** 状态标签上的字：一眼看出机器人卡在哪一步（学生页和管理员页用同一句）。 */
+export function botStateText(t: TFunction, bot: Pick<WechatBot, "role" | "state">): string {
   if (bot.state === "needs_rescan") return t("Needs a new scan");
   if (bot.state === "pending") {
-    return bot.role === "student"
-      ? t("Waiting for the pairing number")
-      : t("Waiting for the parent to agree");
+    return bot.role === "student" ? t("Waiting to pair") : t("Waiting for the parent to agree");
   }
   return t("Connected");
 }

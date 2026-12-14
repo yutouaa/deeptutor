@@ -80,7 +80,7 @@ beforeEach(() => mocks.fetch.mockReset());
 afterEach(() => cleanup());
 
 describe("the WeChat admin page", () => {
-  it("lists every bot with its student, role and where it is stuck", async () => {
+  it("lists every bot with its student, role and where it is stuck, the ones that need someone first", async () => {
     serve({
       enabled: true,
       bots: [
@@ -92,19 +92,25 @@ describe("the WeChat admin page", () => {
     });
     await mount();
 
+    // 要重新扫码的最先，其次还在等的（同一档保持服务器给的顺序），正常的在最后
     const rows = screen.getAllByTestId("wechat-admin-row");
     expect(rows).toHaveLength(4);
-    expect(within(rows[0]).getByText("xiaoming")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Student's bot")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Connected")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("Never")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("lihua")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("Needs a new scan")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("session_expired")).toBeInTheDocument();
+    expect(within(rows[0]).queryByText("No messages yet")).toBeNull();
+    // 手机上时间前面带一句话，宽屏上只有时间（两个都在页面里，由样式二选一）
+    expect(within(rows[0]).getByText(/^Last message .*2026/)).toBeInTheDocument();
+    expect(within(rows[1]).getByText("xiaoming")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Parent's bot")).toBeInTheDocument();
-    expect(within(rows[1]).getByText(/Mom/)).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Mom")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Waiting for the parent to agree")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Needs a new scan")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("session_expired")).toBeInTheDocument();
-    expect(within(rows[2]).queryByText("Never")).toBeNull();
-    expect(within(rows[3]).getByText("Waiting for the pairing number")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("lihua")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("Waiting to pair")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("xiaoming")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("Student's bot")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("Connected")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("No messages yet")).toBeInTheDocument();
   });
 
   it("shows the switch as it is and flips it on the server", async () => {
@@ -130,9 +136,9 @@ describe("the WeChat admin page", () => {
       gateway: { alive: true, running: 3, seen_ago_s: 4 },
     });
     await mount();
-    expect(screen.getByTestId("wechat-gateway-status")).toHaveTextContent(
-      "Gateway running. Bots connected: 3",
-    );
+    const status = screen.getByTestId("wechat-gateway-status");
+    expect(status).toHaveTextContent("Gateway running");
+    expect(status).toHaveTextContent("Bots connected: 3");
   });
 
   it("warns when the switch is on but nothing in the background is answering", async () => {
@@ -177,18 +183,36 @@ describe("the WeChat admin page", () => {
     serve({ enabled: true, bots: [row(), row({ id: "b2", username: "lihua" })] });
     await mount();
 
-    fireEvent.click(within(screen.getAllByTestId("wechat-admin-row")[0]).getByRole("button", { name: "Disconnect" }));
+    // 每一行的按钮都叫「断开连接」，读屏软件靠名字分清是谁的
+    fireEvent.click(
+      within(screen.getAllByTestId("wechat-admin-row")[0]).getByRole("button", {
+        name: "Disconnect WeChat: xiaoming Student's bot",
+      }),
+    );
     const dialog = screen.getByRole("alertdialog");
     expect(sent("DELETE", /\/admin\/bots\//)).toHaveLength(0);
 
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect WeChat" }));
     });
     expect(sent("DELETE", /\/admin\/bots\/b1$/)).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const rows = screen.getAllByTestId("wechat-admin-row");
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByText("lihua")).toBeInTheDocument();
+  });
+
+  it("tells the two parents of one student apart for a screen reader", async () => {
+    serve({
+      enabled: true,
+      bots: [
+        row({ id: "p1", role: "parent", label: "Mom", username: "xiaoming" }),
+        row({ id: "p2", role: "parent", label: "Dad", username: "xiaoming" }),
+      ],
+    });
+    await mount();
+    expect(screen.getByRole("button", { name: "Disconnect WeChat: xiaoming Parent's bot Mom" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect WeChat: xiaoming Parent's bot Dad" })).toBeInTheDocument();
   });
 
   it("says so when the page could not be loaded", async () => {

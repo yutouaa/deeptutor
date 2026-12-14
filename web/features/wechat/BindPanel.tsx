@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { inputClass } from "@/components/settings/shared";
+import { Button, cn, Field } from "@/shared/ui";
 import { safeQrSvg, wechatProblemText } from "./copy";
 import type { BindingFlow } from "./use-binding-flow";
-
-const INPUT_CLASS =
-  "w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]";
 
 /**
  * 一次扫码绑定的面板：二维码、「扫了没有」的状态、微信要验证码时的输入框，
@@ -53,28 +52,28 @@ export function BindPanel({
 
   return (
     <div
-      className="mt-3 rounded-xl border border-[var(--border)]/70 bg-[var(--background)]/50 p-4"
+      className="mt-4 rounded-xl border border-border bg-muted/40 p-4"
       data-testid="wechat-bind-panel"
       aria-live="polite"
     >
       {showCode ? (
-        <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+        <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           {svg ? (
             <div
-              className="h-[168px] w-[168px] shrink-0 rounded-lg bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
+              className="h-44 w-44 shrink-0 rounded-xl border border-border bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
               // 服务端用 qrcode 库画的路径图，上面 safeQrSvg 已经确认过没有脚本。
               dangerouslySetInnerHTML={{ __html: svg }}
               role="img"
               aria-label={t("WeChat QR code")}
             />
           ) : (
-            <div className="min-w-0 flex-1 text-xs text-[var(--muted-foreground)]">
+            <div className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
               <p>{t("The QR code image is not available. Open this address in WeChat:")}</p>
-              <p className="mt-1 break-all font-mono text-[11px]">{flow.session.qr_url}</p>
+              <p className="mt-1 break-all font-mono">{flow.session.qr_url}</p>
             </div>
           )}
-          <div className="min-w-0 space-y-2 text-sm text-[var(--foreground)]">
-            <p>
+          <div className="min-w-0 space-y-2 text-center sm:text-left">
+            <p className="text-sm font-medium leading-relaxed text-foreground">
               {flow.status === "scanned"
                 ? t("Scanned — confirm on your phone.")
                 : parent
@@ -82,12 +81,12 @@ export function BindPanel({
                   : t("Scan this QR code with your own WeChat. It works for a few minutes.")}
             </p>
             {svg && !parent ? (
-              <p className="text-xs text-[var(--muted-foreground)]">
+              <p className="text-xs leading-5 text-muted-foreground">
                 {t("On the same phone? Take a screenshot, then in WeChat choose Scan and pick it from the album.")}
               </p>
             ) : null}
-            <p className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
-              <Loader2 size={12} className="animate-spin" aria-hidden />
+            <p className="flex items-center justify-center gap-1.5 text-xs leading-5 text-muted-foreground sm:justify-start">
+              <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
               {t("Waiting for a scan…")}
             </p>
           </div>
@@ -96,54 +95,58 @@ export function BindPanel({
 
       {flow.status === "need_verifycode" ? (
         <form
-          className="space-y-2"
+          className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <p className="text-sm text-[var(--foreground)]">
+          <p className="text-sm leading-relaxed text-foreground">
             {t("WeChat shows a verification code on the phone. Type it here.")}
           </p>
           {flow.codeSubmitted ? (
-            <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+            <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed text-warning-foreground">
+              <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
               {t("That code did not work. Check the number on the phone and try again.")}
             </p>
           ) : null}
           {codeProblem ? (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+            <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed text-destructive">
+              <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
               {wechatProblemText(t, codeProblem)}
             </p>
           ) : null}
-          <div className="flex gap-2">
-            <input
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              aria-label={t("Verification code")}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={12}
-              className={INPUT_CLASS}
-            />
-            <button
-              type="submit"
-              disabled={!code.trim() || sending}
-              className="shrink-0 rounded-lg bg-[var(--foreground)] px-3 py-2 text-sm font-medium text-[var(--background)] hover:opacity-90 disabled:opacity-50"
-            >
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <Field label={t("Verification code")}>
+              <input
+                name="verification-code"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                enterKeyHint="send"
+                spellCheck={false}
+                maxLength={12}
+                // 手机上字号不小于 16px，否则 iPhone 一点输入框页面就会被放大。
+                className={cn(inputClass, "text-base tabular-nums tracking-widest sm:text-[14px]")}
+              />
+            </Field>
+            <Button type="submit" disabled={!code.trim()} loading={sending} className="min-h-11 sm:min-h-10">
               {t("Send code")}
-            </button>
+            </Button>
           </div>
         </form>
       ) : null}
 
       {flow.status === "connected" ? (
-        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="text-sm font-medium text-success-foreground">
           {t("Connected")}
         </p>
       ) : null}
 
       {ended ? (
-        <p role="alert" className="text-sm text-[var(--foreground)]">
+        <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed text-foreground">
+          <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0 text-warning" />
           {flow.status === "expired"
             ? t("This QR code has expired.")
             : flow.status === "blocked"
@@ -156,26 +159,22 @@ export function BindPanel({
         </p>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         {ended && flow.status !== "blocked" && flow.status !== "already_bound" ? (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={onRetry}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] hover:bg-[var(--background)]/60 disabled:opacity-50"
+            icon={<RefreshCw aria-hidden className="h-4 w-4" />}
+            className="min-h-11 sm:min-h-10"
           >
-            <RefreshCw size={13} aria-hidden />
             {t("Show a new QR code")}
-          </button>
+          </Button>
         ) : null}
         {flow.status !== "connected" ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-          >
+          <Button variant="ghost" onClick={onCancel} className="min-h-11 sm:min-h-10">
             {ended ? t("Close") : t("Cancel")}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

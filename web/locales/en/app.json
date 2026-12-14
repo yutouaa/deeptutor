@@ -7421,7 +7421,6 @@
   "The server could not read or save the WeChat connections. Please tell your administrator.": "The server could not read or save the WeChat connections. Please tell your administrator.",
   "Something went wrong. Please try again.": "Something went wrong. Please try again.",
   "Needs a new scan": "Needs a new scan",
-  "Waiting for the pairing number": "Waiting for the pairing number",
   "Waiting for the parent to agree": "Waiting for the parent to agree",
   "Study on WeChat": "Study on WeChat",
   "Chat with the tutor in WeChat, and let a parent see how much you study.": "Chat with the tutor in WeChat, and let a parent see how much you study.",
@@ -7469,6 +7468,14 @@
   "Too many wrong verification codes. Wait a while, then try again.": "Too many wrong verification codes. Wait a while, then try again.",
   "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.": "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.",
   "Show a new QR code": "Show a new QR code",
-  "Gateway running. Bots connected: {{running}}": "Gateway running. Bots connected: {{running}}",
-  "The gateway is not responding. Check that the server is running; it may also be restarting.": "The gateway is not responding. Check that the server is running; it may also be restarting."
+  "The gateway is not responding. Check that the server is running; it may also be restarting.": "The gateway is not responding. Check that the server is running; it may also be restarting.",
+  "Waiting to pair": "Waiting to pair",
+  "Getting the pairing number…": "Getting the pairing number…",
+  "After connecting, you can ask the tutor questions right in WeChat.": "After connecting, you can ask the tutor questions right in WeChat.",
+  "Gateway running": "Gateway running",
+  "Bots connected: {{running}}": "Bots connected: {{running}}",
+  "A student connects from their own account page, and the bot shows up here.": "A student connects from their own account page, and the bot shows up here.",
+  "No messages yet": "No messages yet",
+  "Disconnect WeChat": "Disconnect WeChat",
+  "Disconnect WeChat: {{who}}": "Disconnect WeChat: {{who}}"
 }

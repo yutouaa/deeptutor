@@ -376,7 +376,7 @@ describe("the student bot after it is connected", () => {
     world.overview = overview({ bots: [bot({ state: "active" })], guardian_confirmation_needed: false });
     await flush(5000);
     expect(screen.queryByTestId("wechat-pair-code")).toBeNull();
-    expect(screen.getByText(/^Connected/)).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("In WeChat, send /帮助 to see what the bot can do.")).toBeInTheDocument();
   });
 
@@ -397,16 +397,17 @@ describe("the student bot after it is connected", () => {
   it("is disconnected only after a confirmation", async () => {
     const world = newWorld({ overview: overview({ bots: [bot({ last_active_at: "2026-12-14T08:30:00Z" })] }) });
     await mount(world);
-    expect(screen.getByText(/^Connected · Last message /)).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByText(/^Last message .*2026/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect WeChat" }));
     const dialog = screen.getByRole("alertdialog");
     expect(
       within(dialog).getByText("The bot stops answering. You can connect again at any time. WeChat may still list it until you remove it there."),
     ).toBeInTheDocument();
     expect(sent("DELETE", /\/api\/wechat\/bots\//)).toHaveLength(0);
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect WeChat" }));
     await flush();
     expect(sent("DELETE", /\/api\/wechat\/bots\/b1$/)).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -422,8 +423,8 @@ describe("the student bot after it is connected", () => {
       init?.method === "DELETE" ? answer(404, { detail: { code: "unknown_bot" } }) : normal(url, init),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect WeChat" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect WeChat" }));
     await flush();
     expect(within(screen.getByRole("alertdialog")).getByRole("alert")).toHaveTextContent(
       "That connection no longer exists. Refresh the page.",
@@ -484,11 +485,65 @@ describe("the parents' bots", () => {
       overview: overview({ bots: [bot({ id: "p1", role: "parent", label: "Dad", state: "active" })] }),
     });
     await mount(world);
-    fireEvent.click(within(screen.getByTestId("wechat-parent")).getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(
+      within(screen.getByTestId("wechat-parent")).getByRole("button", { name: "Disconnect WeChat: Dad" }),
+    );
     expect(
       within(screen.getByRole("alertdialog")).getByText(
         "The bot stops sending reports to this parent. They can connect again at any time with a new scan. WeChat may still list it until they remove it there.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("leaving the page and coming back", () => {
+  // 手机上学生是切到微信里去扫码、发数字的：回来时页面应当已经是最新的状态。
+  function setVisibility(state: "visible" | "hidden") {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  const reads = () => sent("GET", /\/api\/wechat\/me$/).length;
+
+  afterEach(() => setVisibility("visible"));
+
+  it("stops polling in the background and refreshes the moment the student is back", async () => {
+    const world = newWorld({ overview: overview({ bots: [bot({ state: "pending", pair_code: "7305" })] }) });
+    await mount(world);
+    expect(reads()).toBe(1);
+
+    setVisibility("hidden");
+    await flush(30_000);
+    expect(reads()).toBe(1);
+
+    // 学生在微信里把数字发过去了
+    world.overview = overview({ bots: [bot({ state: "active" })], guardian_confirmation_needed: false });
+    setVisibility("visible");
+    await flush();
+    expect(reads()).toBe(2);
+    expect(screen.queryByTestId("wechat-pair-code")).toBeNull();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+  });
+
+  it("does not refresh again when the student only glanced away", async () => {
+    await mount(newWorld({ overview: overview({ bots: [bot()] }) }));
+    setVisibility("hidden");
+    await flush(2000);
+    setVisibility("visible");
+    await flush();
+    expect(reads()).toBe(1);
+  });
+
+  it("refreshes after a long absence even when nothing was waiting", async () => {
+    const world = newWorld({ overview: overview({ bots: [bot()] }) });
+    await mount(world);
+    setVisibility("hidden");
+    await flush(60_000);
+    expect(reads()).toBe(1);
+
+    world.overview = overview({ bots: [bot({ state: "needs_rescan" })] });
+    setVisibility("visible");
+    await flush();
+    expect(reads()).toBe(2);
+    expect(screen.getByRole("alert")).toHaveTextContent("The connection has expired.");
   });
 });

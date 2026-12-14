@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatWhen, safeQrSvg, wechatProblemText } from "@/features/wechat/copy";
+import { botStateText, formatWhen, safeQrSvg, wechatProblemText } from "@/features/wechat/copy";
 
 const t = ((key: string) => key) as Parameters<typeof wechatProblemText>[0];
 
@@ -67,5 +67,16 @@ describe("formatWhen", () => {
     expect(formatWhen(null, "en")).toBe("");
     expect(formatWhen(undefined, "en")).toBe("");
     expect(formatWhen("not a date", "en")).toBe("");
+  });
+});
+
+describe("botStateText", () => {
+  it("names the step each kind of bot is waiting on, in the same words on both pages", () => {
+    expect(botStateText(t, { role: "student", state: "pending" })).toBe("Waiting to pair");
+    expect(botStateText(t, { role: "parent", state: "pending" })).toBe("Waiting for the parent to agree");
+    expect(botStateText(t, { role: "student", state: "needs_rescan" })).toBe("Needs a new scan");
+    expect(botStateText(t, { role: "parent", state: "needs_rescan" })).toBe("Needs a new scan");
+    expect(botStateText(t, { role: "student", state: "active" })).toBe("Connected");
+    expect(botStateText(t, { role: "parent", state: "active" })).toBe("Connected");
   });
 });
