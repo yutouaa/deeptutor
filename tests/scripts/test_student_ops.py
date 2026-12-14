@@ -66,7 +66,12 @@ def test_init_keeps_a_valid_existing_file(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "payload",
-    [{"enabled": False, "cookie_secure": True}, {"enabled": True}, {}, {"enabled": "true", "cookie_secure": True}],
+    [
+        {"enabled": False, "cookie_secure": True},
+        {"enabled": True},
+        {},
+        {"enabled": "true", "cookie_secure": True},
+    ],
 )
 def test_init_refuses_to_bless_an_unsafe_existing_file(tmp_path: Path, payload: dict) -> None:
     path = _write_auth(tmp_path, payload)
@@ -153,7 +158,9 @@ def test_up_fails_when_the_container_never_becomes_healthy(tmp_path: Path, monke
     monkeypatch.setattr(
         ops,
         "run_command",
-        lambda args, timeout=30: (0, "v2.29.1\n") if "version" in args else (0, "Up 1 minute (unhealthy)\n"),
+        lambda args, timeout=30: (
+            (0, "v2.29.1\n") if "version" in args else (0, "Up 1 minute (unhealthy)\n")
+        ),
     )
     clock = iter(range(0, 1000, 50))
     monkeypatch.setattr(ops, "now", lambda: next(clock))
@@ -171,7 +178,9 @@ def _ps_row(name: str, status: str = "Up 2 hours (healthy)", ports: str = "") ->
     return json.dumps({"Names": name, "Status": status, "Ports": ports})
 
 
-def _fake_docker(monkeypatch, rows: List[str], log_options: Optional[Dict[str, Dict[str, str]]] = None) -> None:
+def _fake_docker(
+    monkeypatch, rows: List[str], log_options: Optional[Dict[str, Dict[str, str]]] = None
+) -> None:
     capped = {"max-size": "20m", "max-file": "5"}
 
     def fake_run(args, timeout=30):
@@ -237,7 +246,9 @@ def test_missing_unhealthy_and_starting_containers(monkeypatch) -> None:
 
 
 def test_running_pocketbase_is_flagged(monkeypatch) -> None:
-    _fake_docker(monkeypatch, [*_healthy_rows(), _ps_row("pocketbase", ports="0.0.0.0:8090->8090/tcp")])
+    _fake_docker(
+        monkeypatch, [*_healthy_rows(), _ps_row("pocketbase", ports="0.0.0.0:8090->8090/tcp")]
+    )
     results = ops.check_containers()
     assert _levels(results, "容器 pocketbase") == [ops.WARN]
     assert _levels(results, "端口只绑本机") == [ops.FAIL]
@@ -259,7 +270,10 @@ def test_no_running_containers_means_no_port_verdict(monkeypatch) -> None:
 
 def test_port_parsing_helpers() -> None:
     assert ops.parse_published_hosts("6379/tcp") == []
-    assert ops.parse_published_hosts("0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp") == ["0.0.0.0:8001", "[::]:8001"]
+    assert ops.parse_published_hosts("0.0.0.0:8001->8001/tcp, [::]:8001->8001/tcp") == [
+        "0.0.0.0:8001",
+        "[::]:8001",
+    ]
     assert ops.host_ip("[::]:8001") == "::"
     assert ops.host_ip("127.0.0.1:3782") == "127.0.0.1"
 
@@ -269,12 +283,16 @@ def test_port_parsing_helpers() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_docker_daemon_down_is_one_failure_and_skips_container_checks(tmp_path: Path, monkeypatch) -> None:
+def test_docker_daemon_down_is_one_failure_and_skips_container_checks(
+    tmp_path: Path, monkeypatch
+) -> None:
     def fake_run(args, timeout=30):
         return (1, "Cannot connect to the Docker daemon\n") if args[0] == "docker" else (127, "")
 
     monkeypatch.setattr(ops, "run_command", fake_run)
-    monkeypatch.setattr(ops, "http_get", lambda url, timeout=10: (_ for _ in ()).throw(OSError("refused")))
+    monkeypatch.setattr(
+        ops, "http_get", lambda url, timeout=10: (_ for _ in ()).throw(OSError("refused"))
+    )
     results = ops.run_checks(ops.CheckOptions(root=tmp_path, backup_dir=tmp_path / "none"))
     assert _levels(results, "Docker 守护进程") == [ops.FAIL]
     assert not [r for r in results if r.name.startswith("容器 ")]
@@ -301,7 +319,9 @@ def test_config_checks(tmp_path: Path) -> None:
 
     settings = tmp_path / "data" / "user" / "settings"
     (settings / "system.json").write_text(json.dumps({"backend_workers": 4}), encoding="utf-8")
-    (settings / "integrations.json").write_text(json.dumps({"pocketbase_url": "http://pocketbase:8090"}), encoding="utf-8")
+    (settings / "integrations.json").write_text(
+        json.dumps({"pocketbase_url": "http://pocketbase:8090"}), encoding="utf-8"
+    )
     results = ops.check_config(tmp_path)
     assert _levels(results, "backend_workers") == [ops.FAIL]
     assert _levels(results, "PocketBase") == [ops.WARN]
@@ -352,7 +372,10 @@ def test_check_never_posts_to_register(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         ops,
         "http_get",
-        lambda url, timeout=10: seen.append(url) or (200, json.dumps({"status": "ready", "enabled": True, "authenticated": False})),
+        lambda url, timeout=10: (
+            seen.append(url)
+            or (200, json.dumps({"status": "ready", "enabled": True, "authenticated": False}))
+        ),
     )
     ops.check_local_http(tmp_path, before_admin=False)
     assert seen and not any("register" in url for url in seen)
@@ -361,7 +384,9 @@ def test_check_never_posts_to_register(monkeypatch, tmp_path: Path) -> None:
 def test_ports_come_from_system_json(tmp_path: Path, monkeypatch) -> None:
     settings = tmp_path / "data" / "user" / "settings"
     settings.mkdir(parents=True)
-    (settings / "system.json").write_text(json.dumps({"backend_port": 9001, "frontend_port": "4000"}), encoding="utf-8")
+    (settings / "system.json").write_text(
+        json.dumps({"backend_port": 9001, "frontend_port": "4000"}), encoding="utf-8"
+    )
     seen: List[str] = []
     monkeypatch.setattr(ops, "http_get", lambda url, timeout=10: seen.append(url) or (200, "{}"))
     ops.check_local_http(tmp_path, before_admin=True)
@@ -407,7 +432,9 @@ def _backup(directory: Path, name: str, age_hours: float, mode: int = 0o600) -> 
     return path
 
 
-def test_backup_missing_is_a_failure_but_only_a_warning_before_the_admin_exists(tmp_path: Path) -> None:
+def test_backup_missing_is_a_failure_but_only_a_warning_before_the_admin_exists(
+    tmp_path: Path,
+) -> None:
     options = ops.CheckOptions(root=tmp_path, backup_dir=tmp_path / "backups")
     assert _levels(ops.check_backup(options), "备份") == [ops.FAIL]
     options.before_admin = True
@@ -460,7 +487,11 @@ def test_public_url_must_be_https() -> None:
 def test_public_url_happy_path(monkeypatch) -> None:
     _fake_http(monkeypatch, {"enabled": True, "authenticated": False})
     monkeypatch.setattr(ops, "certificate_days_left", lambda host, port=443, timeout=10: 60.0)
-    monkeypatch.setattr(ops, "http_head_no_redirect", lambda host, path, timeout=10: (308, "https://student.example.com/login"))
+    monkeypatch.setattr(
+        ops,
+        "http_head_no_redirect",
+        lambda host, path, timeout=10: (308, "https://student.example.com/login"),
+    )
     results = ops.check_public_url("https://student.example.com", before_admin=False)
     assert {r.level for r in results} == {ops.OK}
     assert _levels(results, "证书有效期") == [ops.OK]
@@ -470,7 +501,9 @@ def test_public_url_happy_path(monkeypatch) -> None:
 def test_certificate_expiry_thresholds(monkeypatch, days: float, expected: str) -> None:
     _fake_http(monkeypatch, {"enabled": True, "authenticated": False})
     monkeypatch.setattr(ops, "certificate_days_left", lambda host, port=443, timeout=10: days)
-    monkeypatch.setattr(ops, "http_head_no_redirect", lambda host, path, timeout=10: (301, "https://x/login"))
+    monkeypatch.setattr(
+        ops, "http_head_no_redirect", lambda host, path, timeout=10: (301, "https://x/login")
+    )
     results = ops.check_public_url("https://student.example.com", before_admin=False)
     assert _levels(results, "证书有效期") == [expected]
 
@@ -536,7 +569,9 @@ def test_check_passes_on_a_healthy_server_and_quiet_mode_prints_nothing(
     assert "失败 0" in out and "[FAIL]" not in out
 
 
-def test_check_exit_code_is_one_on_any_failure_and_json_is_valid(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_check_exit_code_is_one_on_any_failure_and_json_is_valid(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
     _all_good(monkeypatch, tmp_path)
     _fake_http(monkeypatch, {"enabled": False, "authenticated": True})
     options = ops.CheckOptions(root=tmp_path, backup_dir=tmp_path / "backups")
@@ -582,3 +617,404 @@ def test_main_dispatches_subcommands(tmp_path: Path, monkeypatch) -> None:
     assert (tmp_path / "data" / "user" / "settings" / "auth.json").exists()
     monkeypatch.setattr(ops, "tcp_reachable", lambda host, port, timeout=4: False)
     assert ops.main(["outside-check", "203.0.113.9"]) == 0
+
+
+# ---------------------------------------------------------------------------
+# 告警
+# ---------------------------------------------------------------------------
+
+
+def test_webhook_payload_matches_each_service() -> None:
+    wecom = ops.webhook_payload("https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=SECRET", "hi")
+    assert wecom == {"msgtype": "text", "text": {"content": "hi"}}
+    ding = ops.webhook_payload("https://oapi.dingtalk.com/robot/send?access_token=SECRET", "hi")
+    assert ding == {"msgtype": "text", "text": {"content": "hi"}}
+    feishu = ops.webhook_payload("https://open.feishu.cn/open-apis/bot/v2/hook/SECRET", "hi")
+    assert feishu == {"msg_type": "text", "content": {"text": "hi"}}
+    assert ops.webhook_payload("https://example.invalid/hook", "hi") == {"text": "hi"}
+
+
+@pytest.mark.parametrize(
+    ("body", "rejected"),
+    [
+        ('{"errcode":0,"errmsg":"ok"}', False),
+        ('{"errcode":310000,"errmsg":"keywords not in content"}', True),
+        ('{"code":0,"msg":"success"}', False),
+        ('{"code":19024,"msg":"Key Words Not Found"}', True),
+        ('{"StatusCode":0}', False),
+        ("not json", False),
+    ],
+)
+def test_webhook_rejection_codes(body: str, rejected: bool) -> None:
+    assert bool(ops.webhook_rejected(body)) is rejected
+
+
+def test_post_json_really_posts_utf8_json(tmp_path: Path) -> None:
+    import http.server
+    import threading
+
+    received: Dict[str, object] = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers["Content-Length"])
+            received["body"] = json.loads(self.rfile.read(length).decode("utf-8"))
+            received["type"] = self.headers["Content-Type"]
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"errcode":0}')
+
+        def log_message(self, *args) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        code, body = ops.post_json(
+            f"http://127.0.0.1:{server.server_port}/hook", {"text": "备份失败"}
+        )
+    finally:
+        server.shutdown()
+    assert code == 200 and body == '{"errcode":0}'
+    assert received["body"] == {"text": "备份失败"}
+    assert "json" in str(received["type"])
+
+
+def test_post_json_error_never_contains_the_secret_url() -> None:
+    url = "http://127.0.0.1:9/hook?key=SUPER-SECRET-KEY"
+    with pytest.raises(OSError) as raised:
+        ops.post_json(url, {"text": "x"}, timeout=2)
+    assert "SUPER-SECRET-KEY" not in str(raised.value)
+
+
+def _notifier(
+    tmp_path: Path, monkeypatch, url: str = "https://example.invalid/hook?key=SECRET-KEY"
+):
+    monkeypatch.delenv(ops.WEBHOOK_ENV, raising=False)
+    hook = tmp_path / "alert-webhook"
+    if url:
+        hook.write_text(url + "\n", encoding="utf-8")
+        os.chmod(hook, 0o600)
+    return ops.Notifier(hook, tmp_path / "state" / "alert-state.json")
+
+
+def _capture_posts(
+    monkeypatch, body: str = '{"errcode":0}', code: int = 200
+) -> List[Dict[str, object]]:
+    sent: List[Dict[str, object]] = []
+
+    def fake_post(url, payload, timeout=10):
+        sent.append(payload)
+        return code, body
+
+    monkeypatch.setattr(ops, "post_json", fake_post)
+    return sent
+
+
+def test_send_carries_the_product_keyword_and_host(tmp_path: Path, monkeypatch) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    sent = _capture_posts(monkeypatch)
+    assert notifier.send("备份失败") is True
+    assert "【DeepTutor】" in sent[0]["text"]
+
+
+def test_send_without_a_configured_webhook_says_how(tmp_path: Path, monkeypatch, capsys) -> None:
+    notifier = _notifier(tmp_path, monkeypatch, url="")
+    sent = _capture_posts(monkeypatch)
+    assert notifier.send("x") is False
+    assert not sent
+    assert ops.WEBHOOK_ENV in capsys.readouterr().err
+
+
+def test_environment_variable_wins_over_the_file(tmp_path: Path, monkeypatch) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    monkeypatch.setenv(ops.WEBHOOK_ENV, "https://env.invalid/hook")
+    assert notifier.webhook() == "https://env.invalid/hook"
+
+
+def test_rejected_webhook_is_reported_without_leaking_the_url(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    _capture_posts(monkeypatch, body='{"errcode":310000,"errmsg":"keywords not in content"}')
+    assert notifier.send("x") is False
+    err = capsys.readouterr().err
+    assert "310000" in err and "SECRET-KEY" not in err
+
+
+def test_loose_webhook_file_permissions_are_called_out(tmp_path: Path, monkeypatch, capsys) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    os.chmod(notifier.webhook_file, 0o644)
+    _capture_posts(monkeypatch)
+    assert notifier.send("x") is True
+    assert "chmod 600" in capsys.readouterr().err
+
+
+def _fail(name: str) -> "ops.Result":
+    return ops.Result(ops.FAIL, name, "坏了", "去修")
+
+
+def test_failures_alert_once_then_stay_quiet_then_recover(tmp_path: Path, monkeypatch) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    sent = _capture_posts(monkeypatch)
+    clock = [1_000_000.0]
+    monkeypatch.setattr(ops, "now", lambda: clock[0])
+
+    notifier.report_check([_fail("备份新鲜度")])
+    assert len(sent) == 1 and "备份新鲜度" in sent[0]["text"]
+
+    clock[0] += 600  # 10 分钟后同样的失败：不再发
+    notifier.report_check([_fail("备份新鲜度")])
+    assert len(sent) == 1
+
+    clock[0] += 600  # 又多了一个失败：这是新情况，要发
+    notifier.report_check([_fail("备份新鲜度"), _fail("磁盘空间")])
+    assert len(sent) == 2
+
+    clock[0] += 7 * 3600  # 久了还没修好：再提醒一次
+    notifier.report_check([_fail("备份新鲜度"), _fail("磁盘空间")])
+    assert len(sent) == 3
+
+    notifier.report_check([ops.Result(ops.OK, "备份新鲜度")])  # 修好了
+    assert len(sent) == 4 and "恢复" in sent[3]["text"]
+
+    notifier.report_check([ops.Result(ops.OK, "备份新鲜度")])  # 一直正常：不出声
+    assert len(sent) == 4
+
+
+def test_a_failed_send_is_retried_next_run(tmp_path: Path, monkeypatch) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    monkeypatch.setattr(ops, "now", lambda: 1_000_000.0)
+    _capture_posts(monkeypatch, body='{"errcode":1}')
+    notifier.report_check([_fail("磁盘空间")])
+    sent = _capture_posts(monkeypatch)
+    notifier.report_check([_fail("磁盘空间")])
+    assert len(sent) == 1
+
+
+def test_warnings_alone_never_page_anyone(tmp_path: Path, monkeypatch) -> None:
+    notifier = _notifier(tmp_path, monkeypatch)
+    sent = _capture_posts(monkeypatch)
+    notifier.report_check([ops.Result(ops.WARN, "磁盘空间", "只剩 15%")])
+    assert not sent
+
+
+def test_check_with_a_notifier_alerts_on_failure(tmp_path: Path, monkeypatch) -> None:
+    _all_good(monkeypatch, tmp_path)
+    monkeypatch.setattr(ops, "disk_usage", lambda path: (2 * 1024**3, 100 * 1024**3))
+    notifier = _notifier(tmp_path, monkeypatch)
+    sent = _capture_posts(monkeypatch)
+    options = ops.CheckOptions(root=tmp_path, backup_dir=tmp_path / "backups")
+    assert ops.cmd_check(options, as_json=False, quiet=True, notifier=notifier) == 1
+    assert len(sent) == 1 and "磁盘空间" in sent[0]["text"]
+
+
+# ---------------------------------------------------------------------------
+# backup 任务
+# ---------------------------------------------------------------------------
+
+
+def _backup_runner(monkeypatch, out: Path, results: Optional[Dict[str, Tuple[int, str]]] = None):
+    """假装 backup_data.py / gpg / 同步命令；记下每条命令。"""
+    calls: List[List[str]] = []
+    results = results or {}
+
+    def fake_run(args, timeout=30):
+        calls.append(list(args))
+        if "backup_data.py" in args[1] if len(args) > 1 else False:
+            if "backup" in results:
+                return results["backup"]
+            _backup(out, "deeptutor-backup-20261214-033000.tar.gz", 0)
+            return 0, "备份完成\n"
+        if args[0] == "gpg":
+            if "gpg" in results:
+                return results["gpg"]
+            Path(args[args.index("-o") + 1]).write_bytes(b"encrypted")
+            return 0, ""
+        return results.get("sync", (0, ""))
+
+    monkeypatch.setattr(ops, "run_command", fake_run)
+    return calls
+
+
+def test_backup_job_local_only_says_so(tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    _backup_runner(monkeypatch, out)
+    ok, message = ops.run_backup_job(tmp_path, tmp_path / "data", out, 14)
+    assert ok and "只在本机" in message
+
+
+def test_backup_job_failure_carries_the_tail_of_the_output(tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    _backup_runner(
+        monkeypatch, out, {"backup": (1, "读 plans.sqlite3 失败\n失败：完整性检查没通过\n")}
+    )
+    ok, message = ops.run_backup_job(tmp_path, tmp_path / "data", out, 14)
+    assert not ok and "完整性检查没通过" in message
+
+
+def test_backup_job_syncs_the_file_without_a_shell(tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "my backups"
+    out.mkdir()
+    calls = _backup_runner(monkeypatch, out)
+    ok, message = ops.run_backup_job(
+        tmp_path, tmp_path / "data", out, 14, sync_template="rclone copyto {file} remote:bk/"
+    )
+    assert ok and "已同步" in message
+    sync = calls[-1]
+    assert sync[:2] == ["rclone", "copyto"]
+    assert sync[2].endswith("deeptutor-backup-20261214-033000.tar.gz") and " " in sync[2], (
+        "路径里的空格不能把参数拆开"
+    )
+
+
+def test_backup_job_sync_failure_is_a_failure(tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    _backup_runner(monkeypatch, out, {"sync": (1, "AccessDenied\n")})
+    ok, message = ops.run_backup_job(
+        tmp_path, tmp_path / "data", out, 14, sync_template="rclone copyto {file} r:"
+    )
+    assert not ok and "同步到别处失败" in message and "AccessDenied" in message
+
+
+def test_backup_job_encrypts_then_uploads_the_encrypted_copy_and_removes_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    secret = tmp_path / "passphrase"
+    secret.write_text("correct horse\n", encoding="utf-8")
+    calls = _backup_runner(monkeypatch, out)
+    ok, message = ops.run_backup_job(
+        tmp_path,
+        tmp_path / "data",
+        out,
+        14,
+        sync_template="scp {file} backup@host:/srv/",
+        gpg_passphrase_file=secret,
+    )
+    assert ok and "已加密" in message and "已同步" in message
+    gpg = next(call for call in calls if call[0] == "gpg")
+    assert "--passphrase-file" in gpg and str(secret) in gpg
+    assert "correct horse" not in " ".join(gpg), "口令只能走文件，不能出现在命令行"
+    scp = calls[-1]
+    assert scp[1].endswith(".tar.gz.gpg")
+    assert not list(out.glob("*.gpg")), "加密副本传完就删，不在本机堆积"
+
+
+def test_backup_job_encryption_without_a_destination_is_refused(
+    tmp_path: Path, monkeypatch
+) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    secret = tmp_path / "passphrase"
+    secret.write_text("x\n", encoding="utf-8")
+    _backup_runner(monkeypatch, out)
+    ok, message = ops.run_backup_job(
+        tmp_path, tmp_path / "data", out, 14, gpg_passphrase_file=secret
+    )
+    assert not ok and "--sync-cmd" in message
+    assert not list(out.glob("*.gpg"))
+
+
+def test_backup_job_missing_passphrase_file_fails_before_encrypting(
+    tmp_path: Path, monkeypatch
+) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    calls = _backup_runner(monkeypatch, out)
+    ok, message = ops.run_backup_job(
+        tmp_path, tmp_path / "data", out, 14, "x {file}", tmp_path / "nope"
+    )
+    assert not ok and "不存在" in message
+    assert not any(call[0] == "gpg" for call in calls)
+
+
+def test_backup_command_notifies_only_on_failure(tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "backups"
+    out.mkdir()
+    notifier = _notifier(tmp_path, monkeypatch)
+    sent = _capture_posts(monkeypatch)
+
+    _backup_runner(monkeypatch, out)
+    assert ops.cmd_backup(tmp_path, tmp_path / "data", out, 14, "", None, notifier) == 0
+    assert not sent
+
+    _backup_runner(monkeypatch, out, {"backup": (1, "磁盘满了\n")})
+    assert ops.cmd_backup(tmp_path, tmp_path / "data", out, 14, "", None, notifier) == 1
+    assert len(sent) == 1 and "备份失败" in sent[0]["text"] and "磁盘满了" in sent[0]["text"]
+
+
+def test_a_stale_archive_is_not_mistaken_for_the_new_one(tmp_path: Path) -> None:
+    out = tmp_path / "backups"
+    _backup(out, "deeptutor-backup-20261201-033000.tar.gz", 100)
+    assert ops.newest_archive(out, ops.now() - 60) is None
+
+
+# ---------------------------------------------------------------------------
+# cron
+# ---------------------------------------------------------------------------
+
+
+def test_cron_text_has_both_jobs_with_absolute_paths(tmp_path: Path) -> None:
+    text = ops.cron_text(
+        tmp_path,
+        "https://student.example.com",
+        "/var/backups/deeptutor",
+        "rclone copyto {file} r:b/",
+        "/etc/deeptutor/pass",
+    )
+    lines = [line for line in text.splitlines() if line and not line.startswith("#")]
+    backup = next(line for line in lines if " backup " in line)
+    check = next(line for line in lines if " check " in line)
+    assert backup.startswith("30 3 * * * root python3 ")
+    assert str(tmp_path / "scripts" / "student_ops.py") in backup
+    assert "--notify" in backup and "--gpg-passphrase-file /etc/deeptutor/pass" in backup
+    assert "'rclone copyto {file} r:b/'" in backup
+    assert (
+        check.startswith("*/10 * * * * root ")
+        and "--quiet" in check
+        and "--url https://student.example.com" in check
+    )
+    assert "%" not in text, "cron 里 % 有特殊含义"
+
+
+def test_cron_preview_installs_nothing_and_install_does_not_overwrite(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    target = tmp_path / "deeptutor-ops"
+    monkeypatch.setattr(ops, "CRON_FILE", str(target))
+    assert ops.cmd_cron(tmp_path, False, False, "", "/b", "", "") == 0
+    assert not target.exists()
+
+    assert ops.cmd_cron(tmp_path, True, False, "", "/b", "", "") == 0
+    jobs = [line for line in target.read_text(encoding="utf-8").splitlines() if " root " in line]
+    assert len(jobs) == 2
+
+    target.write_text("手改过的内容\n", encoding="utf-8")
+    assert ops.cmd_cron(tmp_path, True, False, "", "/b", "", "") == 1
+    assert target.read_text(encoding="utf-8") == "手改过的内容\n"
+    assert ops.cmd_cron(tmp_path, True, True, "", "/b", "", "") == 0
+    assert "student_ops.py" in target.read_text(encoding="utf-8")
+
+
+def test_notify_test_command(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv(ops.WEBHOOK_ENV, raising=False)
+    sent = _capture_posts(monkeypatch)
+    hook = tmp_path / "hook"
+    hook.write_text("https://example.invalid/hook\n", encoding="utf-8")
+    os.chmod(hook, 0o600)
+    code = ops.main(
+        [
+            "notify-test",
+            "--webhook-file",
+            str(hook),
+            "--state-file",
+            str(tmp_path / "s" / "state.json"),
+        ]
+    )
+    assert code == 0 and len(sent) == 1

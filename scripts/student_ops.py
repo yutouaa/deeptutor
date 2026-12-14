@@ -8,6 +8,8 @@
     python3 scripts/student_ops.py check                 # 第 8 步：上线前验收，也是日常巡检
     python3 scripts/student_ops.py check --url https://student.example.com
     python3 scripts/student_ops.py outside-check <服务器公网IP>   # 在你自己的电脑上跑：外面应该进不来
+    python3 scripts/student_ops.py cron --install       # 装每天备份 + 每 10 分钟自检的定时任务（带失败告警）
+    python3 scripts/student_ops.py notify-test          # 给告警群发一条测试消息
 
 为什么要它：
 - `docker compose` 要带两个 -f，少一个会把 8001 / 3782 / 8090 发布到所有网卡（Docker 自己写 iptables，
@@ -16,23 +18,30 @@
   每项给出通过 / 警告 / 失败，失败时退出码为 1，可以接定时任务和告警。
 
 check 不会改任何东西，也不会调用会创建账号的接口。
+
+告警：企业微信 / 钉钉 / 飞书的群机器人 webhook。地址是机密，放在环境变量 DEEPTUTOR_ALERT_WEBHOOK 或
+文件 /etc/deeptutor/alert-webhook（权限 600，一行地址）里，永远不会被打印出来。同一批失败不会重复刷屏
+（6 小时内只发一次），恢复时再发一条"已恢复"。钉钉机器人的安全设置里把关键词设成 DeepTutor（消息都带这个词）。
 """
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 import http.client
 import json
+import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import socket
 import ssl
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib import error, request
@@ -53,6 +62,11 @@ DEFAULT_FRONTEND_PORT = 3782
 INTERNAL_PORTS = (3782, 8001, 8090, 6379, 8900)
 BACKUP_NAME_RE = re.compile(r"^deeptutor-backup-\d{8}-\d{6}\.tar\.gz$")
 DEFAULT_BACKUP_DIR = "/var/backups/deeptutor"
+DEFAULT_WEBHOOK_FILE = "/etc/deeptutor/alert-webhook"
+DEFAULT_STATE_FILE = "/var/lib/deeptutor-ops/alert-state.json"
+WEBHOOK_ENV = "DEEPTUTOR_ALERT_WEBHOOK"
+REALERT_SECONDS = 6 * 3600
+CRON_FILE = "/etc/cron.d/deeptutor-ops"
 
 AUTH_JSON_TEMPLATE: Dict[str, Any] = {
     "enabled": True,
@@ -178,7 +192,9 @@ def parse_version(text: str) -> Optional[Tuple[int, int, int]]:
 def auth_problems(auth: Optional[Dict[str, Any]]) -> List[str]:
     """auth.json 里会让学生版不安全的问题；空列表表示可以启动。"""
     if auth is None:
-        return ["data/user/settings/auth.json 不存在或不是合法 JSON：全新服务器认证是关的，所有人都是管理员"]
+        return [
+            "data/user/settings/auth.json 不存在或不是合法 JSON：全新服务器认证是关的，所有人都是管理员"
+        ]
     problems = []
     if auth.get("enabled") is not True:
         problems.append("auth.json 里 enabled 不是 true：认证关着，谁打开谁就是管理员")
@@ -205,15 +221,21 @@ def cmd_init(root: Path) -> int:
                 print(f"  - {item}")
             print(f"期望的内容：\n{json.dumps(AUTH_JSON_TEMPLATE, indent=2)}")
             return 1
-        print(f"auth.json 已经写好（登录有效期 {existing.get('token_expire_hours', 24)} 小时），保持不变。")
+        print(
+            f"auth.json 已经写好（登录有效期 {existing.get('token_expire_hours', 24)} 小时），保持不变。"
+        )
     else:
         auth_path.write_text(json.dumps(AUTH_JSON_TEMPLATE, indent=2) + "\n", encoding="utf-8")
         print(f"已写入 {auth_path}：认证打开，登录 Cookie 只走 HTTPS，有效期 24 小时。")
     print()
     print("下一步（顺序不能乱，见 openspec/student-deploy-runbook.md）：")
     print("  1. python3 scripts/student_ops.py up        启动，并等容器健康")
-    print("  2. 在你自己的电脑上：ssh -L 3782:127.0.0.1:3782 <用户>@<服务器>，打开 http://127.0.0.1:3782/ 建管理员")
-    print("  3. 配 HTTPS 反向代理（手册第 6 步），然后：python3 scripts/student_ops.py check --url https://你的域名")
+    print(
+        "  2. 在你自己的电脑上：ssh -L 3782:127.0.0.1:3782 <用户>@<服务器>，打开 http://127.0.0.1:3782/ 建管理员"
+    )
+    print(
+        "  3. 配 HTTPS 反向代理（手册第 6 步），然后：python3 scripts/student_ops.py check --url https://你的域名"
+    )
     return 0
 
 
@@ -249,7 +271,14 @@ def check_docker() -> List[Result]:
     code, out = run_command(["docker", "compose", "version", "--short"])
     version = parse_version(out) if code == 0 else None
     if version is None:
-        results.append(Result(FAIL, "Docker Compose 插件", "没装", "按 Docker 官方文档装 compose 插件，要 2.24.4 及以上"))
+        results.append(
+            Result(
+                FAIL,
+                "Docker Compose 插件",
+                "没装",
+                "按 Docker 官方文档装 compose 插件，要 2.24.4 及以上",
+            )
+        )
     elif version < MIN_COMPOSE:
         results.append(
             Result(
@@ -267,7 +296,14 @@ def check_docker() -> List[Result]:
     elif out.strip() == "enabled":
         results.append(Result(OK, "Docker 开机自启", "enabled"))
     else:
-        results.append(Result(WARN, "Docker 开机自启", out.strip() or "未启用", "systemctl enable docker：不然服务器重启后站点起不来"))
+        results.append(
+            Result(
+                WARN,
+                "Docker 开机自启",
+                out.strip() or "未启用",
+                "systemctl enable docker：不然服务器重启后站点起不来",
+            )
+        )
     return results
 
 
@@ -287,10 +323,23 @@ def check_config(root: Path) -> List[Result]:
     problems = auth_problems(auth)
     if problems:
         for item in problems:
-            results.append(Result(FAIL, "auth.json", item, "python3 scripts/student_ops.py init（已有文件要自己改，它不会覆盖）"))
+            results.append(
+                Result(
+                    FAIL,
+                    "auth.json",
+                    item,
+                    "python3 scripts/student_ops.py init（已有文件要自己改，它不会覆盖）",
+                )
+            )
     else:
         assert auth is not None
-        results.append(Result(OK, "auth.json", f"认证打开，Cookie 仅 HTTPS，登录有效期 {auth.get('token_expire_hours', 24)} 小时"))
+        results.append(
+            Result(
+                OK,
+                "auth.json",
+                f"认证打开，Cookie 仅 HTTPS，登录有效期 {auth.get('token_expire_hours', 24)} 小时",
+            )
+        )
     system = read_json_object(settings / "system.json") or {}
     try:
         workers = int(system.get("backend_workers", 1))
@@ -298,11 +347,23 @@ def check_config(root: Path) -> List[Result]:
         workers = 1
     if workers > 1:
         results.append(
-            Result(FAIL, "backend_workers", f"{workers}", "登录失败限次和中转站状态存在进程内存里，多进程各算各的；改回 1")
+            Result(
+                FAIL,
+                "backend_workers",
+                f"{workers}",
+                "登录失败限次和中转站状态存在进程内存里，多进程各算各的；改回 1",
+            )
         )
     integrations = read_json_object(settings / "integrations.json") or {}
     if str(integrations.get("pocketbase_url") or "").strip():
-        results.append(Result(WARN, "PocketBase", "integrations.pocketbase_url 不为空", "学生版用本地 JSON/SQLite，不该启用 PocketBase；清空它"))
+        results.append(
+            Result(
+                WARN,
+                "PocketBase",
+                "integrations.pocketbase_url 不为空",
+                "学生版用本地 JSON/SQLite，不该启用 PocketBase；清空它",
+            )
+        )
     return results
 
 
@@ -351,11 +412,20 @@ def check_containers() -> List[Result]:
         if "(healthy)" in status:
             results.append(Result(OK, f"容器 {name}", status))
         elif "starting" in status:
-            results.append(Result(WARN, f"容器 {name}", status, "还在启动（首次最多一两分钟），稍后再查"))
+            results.append(
+                Result(WARN, f"容器 {name}", status, "还在启动（首次最多一两分钟），稍后再查")
+            )
         else:
             results.append(Result(FAIL, f"容器 {name}", status, f"docker logs --tail 100 {name}"))
     if "pocketbase" in containers:
-        results.append(Result(WARN, "容器 pocketbase", "在运行", "学生版不用它；多半是没带学生版覆盖文件启动的，用 student_ops.py up 重起"))
+        results.append(
+            Result(
+                WARN,
+                "容器 pocketbase",
+                "在运行",
+                "学生版不用它；多半是没带学生版覆盖文件启动的，用 student_ops.py up 重起",
+            )
+        )
     if not containers:
         return results
     exposed = []
@@ -377,7 +447,13 @@ def check_containers() -> List[Result]:
     present = [name for name in EXPECTED_CONTAINERS if name in containers]
     if present:
         code, out = run_command(
-            ["docker", "inspect", "--format", "{{.Name}}|{{json .HostConfig.LogConfig.Config}}", *present]
+            [
+                "docker",
+                "inspect",
+                "--format",
+                "{{.Name}}|{{json .HostConfig.LogConfig.Config}}",
+                *present,
+            ]
         )
         uncapped = []
         for line in out.splitlines() if code == 0 else []:
@@ -389,7 +465,14 @@ def check_containers() -> List[Result]:
             if not options.get("max-size"):
                 uncapped.append(name.lstrip("/"))
         if uncapped:
-            results.append(Result(WARN, "容器日志上限", "没有上限：" + "、".join(uncapped), "日志会一直涨到把系统盘写满；用 student_ops.py up 重起"))
+            results.append(
+                Result(
+                    WARN,
+                    "容器日志上限",
+                    "没有上限：" + "、".join(uncapped),
+                    "日志会一直涨到把系统盘写满；用 student_ops.py up 重起",
+                )
+            )
         elif code == 0:
             results.append(Result(OK, "容器日志上限", "都有滚动上限"))
     return results
@@ -408,10 +491,21 @@ def check_auth_live(label: str, base: str, before_admin: bool) -> List[Result]:
     try:
         code, body = http_get(f"{base}/api/auth/status")
     except OSError as exc:
-        return [Result(FAIL, f"{label} 认证状态", f"连不上：{exc}", "容器没起来，或这个地址没指向学生版")]
+        return [
+            Result(
+                FAIL, f"{label} 认证状态", f"连不上：{exc}", "容器没起来，或这个地址没指向学生版"
+            )
+        ]
     status = _json_body(body)
     if code != 200 or status is None:
-        return [Result(FAIL, f"{label} 认证状态", f"HTTP {code}，不是预期的 JSON", "前端到后端的转发有问题：docker logs --tail 100 deeptutor")]
+        return [
+            Result(
+                FAIL,
+                f"{label} 认证状态",
+                f"HTTP {code}，不是预期的 JSON",
+                "前端到后端的转发有问题：docker logs --tail 100 deeptutor",
+            )
+        ]
     if status.get("enabled") is not True:
         return [
             Result(
@@ -422,7 +516,9 @@ def check_auth_live(label: str, base: str, before_admin: bool) -> List[Result]:
             )
         ]
     if status.get("authenticated") is True:
-        return [Result(FAIL, f"{label} 认证状态", "没登录也被当成已登录", "认证配置异常，别对外开放")]
+        return [
+            Result(FAIL, f"{label} 认证状态", "没登录也被当成已登录", "认证配置异常，别对外开放")
+        ]
     results = [Result(OK, f"{label} 认证状态", "认证打开，匿名请求未登录")]
     try:
         code, body = http_get(f"{base}/api/auth/is_first_user")
@@ -431,7 +527,14 @@ def check_auth_live(label: str, base: str, before_admin: bool) -> List[Result]:
     first = _json_body(body) or {}
     if first.get("is_first_user") is True:
         if before_admin:
-            results.append(Result(INFO, f"{label} 管理员", "还没建管理员", "走 SSH 隧道建（手册第 5 步），建好之前不要对外开放"))
+            results.append(
+                Result(
+                    INFO,
+                    f"{label} 管理员",
+                    "还没建管理员",
+                    "走 SSH 隧道建（手册第 5 步），建好之前不要对外开放",
+                )
+            )
         else:
             results.append(
                 Result(
@@ -452,13 +555,22 @@ def check_local_http(root: Path, before_admin: bool) -> List[Result]:
     try:
         code, body = http_get(f"http://127.0.0.1:{backend}/health/ready")
     except OSError as exc:
-        results.append(Result(FAIL, "后端健康检查", f"连不上：{exc}", "docker logs --tail 100 deeptutor"))
+        results.append(
+            Result(FAIL, "后端健康检查", f"连不上：{exc}", "docker logs --tail 100 deeptutor")
+        )
     else:
         ready = (_json_body(body) or {}).get("status") == "ready"
         if code == 200 and ready:
             results.append(Result(OK, "后端健康检查", "/health/ready = ready"))
         else:
-            results.append(Result(FAIL, "后端健康检查", f"HTTP {code} {body[:80]}", "docker logs --tail 100 deeptutor"))
+            results.append(
+                Result(
+                    FAIL,
+                    "后端健康检查",
+                    f"HTTP {code} {body[:80]}",
+                    "docker logs --tail 100 deeptutor",
+                )
+            )
     results.extend(check_auth_live("本机", f"http://127.0.0.1:{frontend}", before_admin))
     return results
 
@@ -480,7 +592,14 @@ def check_files(root: Path) -> List[Result]:
         if mode & 0o077:
             loose.append(f"{name} {mode:o}")
     if loose:
-        results.append(Result(WARN, "密钥文件权限", "同组或其他用户能读：" + "、".join(loose), f"chmod 600 {auth_dir}/auth_secret {auth_dir}/users.json"))
+        results.append(
+            Result(
+                WARN,
+                "密钥文件权限",
+                "同组或其他用户能读：" + "、".join(loose),
+                f"chmod 600 {auth_dir}/auth_secret {auth_dir}/users.json",
+            )
+        )
     else:
         results.append(Result(OK, "密钥文件权限", "auth_secret、users.json 只有属主能读"))
     return results
@@ -497,9 +616,13 @@ def check_disk(root: Path) -> List[Result]:
     pct = free * 100 / total if total else 0
     detail = f"剩余 {free / 1024**3:.1f} GB（{pct:.0f}%）"
     if pct < 10:
-        return [Result(FAIL, "磁盘空间", detail, "学生照片会一直涨：清旧备份、扩盘；写满后站点会坏")]
+        return [
+            Result(FAIL, "磁盘空间", detail, "学生照片会一直涨：清旧备份、扩盘；写满后站点会坏")
+        ]
     if pct < 20:
-        return [Result(WARN, "磁盘空间", detail, "该规划扩盘了：du -sh data；ls /var/backups/deeptutor")]
+        return [
+            Result(WARN, "磁盘空间", detail, "该规划扩盘了：du -sh data；ls /var/backups/deeptutor")
+        ]
     return [Result(OK, "磁盘空间", detail)]
 
 
@@ -536,16 +659,30 @@ def check_backup(options: CheckOptions) -> List[Result]:
     else:
         results.append(Result(OK, "备份新鲜度", f"{newest.name}（{age_hours:.1f} 小时前）"))
     if stat.S_IMODE(newest.stat().st_mode) & 0o077:
-        results.append(Result(WARN, "备份权限", f"{newest.name} 同组或其他用户能读", "备份包是机密：chmod 600"))
+        results.append(
+            Result(WARN, "备份权限", f"{newest.name} 同组或其他用户能读", "备份包是机密：chmod 600")
+        )
     if options.verify_backup:
         code, out = run_command(
-            [sys.executable, str(options.root / "scripts" / "backup_data.py"), "verify", str(newest)],
+            [
+                sys.executable,
+                str(options.root / "scripts" / "backup_data.py"),
+                "verify",
+                str(newest),
+            ],
             timeout=1800,
         )
         if code == 0:
             results.append(Result(OK, "备份校验", "最新一份通过完整检查"))
         else:
-            results.append(Result(FAIL, "备份校验", (out.strip().splitlines() or ["失败"])[-1], "这份备份不能用，重做一份"))
+            results.append(
+                Result(
+                    FAIL,
+                    "备份校验",
+                    (out.strip().splitlines() or ["失败"])[-1],
+                    "这份备份不能用，重做一份",
+                )
+            )
     return results
 
 
@@ -559,11 +696,22 @@ def check_public_url(url: str, before_admin: bool) -> List[Result]:
     try:
         code, _ = http_get(f"{base}/login")
     except OSError as exc:
-        return [Result(FAIL, "公网 HTTPS", f"打不开：{exc}", "域名解析、80/443 放行、反向代理和证书（手册第 6 步）")]
+        return [
+            Result(
+                FAIL,
+                "公网 HTTPS",
+                f"打不开：{exc}",
+                "域名解析、80/443 放行、反向代理和证书（手册第 6 步）",
+            )
+        ]
     if code == 200:
         results.append(Result(OK, "公网 HTTPS", f"{base}/login 返回 200，证书有效"))
     else:
-        results.append(Result(FAIL, "公网 HTTPS", f"{base}/login 返回 {code}", "反向代理没指到 127.0.0.1:3782？"))
+        results.append(
+            Result(
+                FAIL, "公网 HTTPS", f"{base}/login 返回 {code}", "反向代理没指到 127.0.0.1:3782？"
+            )
+        )
     try:
         days = certificate_days_left(host, parts.port or 443)
     except (OSError, ssl.SSLError, KeyError, ValueError):
@@ -571,9 +719,13 @@ def check_public_url(url: str, before_admin: bool) -> List[Result]:
     if days is not None:
         detail = f"还剩 {days:.0f} 天"
         if days < 3:
-            results.append(Result(FAIL, "证书有效期", detail, "Caddy 一般自动续期：journalctl -u caddy 看原因"))
+            results.append(
+                Result(FAIL, "证书有效期", detail, "Caddy 一般自动续期：journalctl -u caddy 看原因")
+            )
         elif days < 14:
-            results.append(Result(WARN, "证书有效期", detail, "快到期了：journalctl -u caddy 看续期有没有出错"))
+            results.append(
+                Result(WARN, "证书有效期", detail, "快到期了：journalctl -u caddy 看续期有没有出错")
+            )
         else:
             results.append(Result(OK, "证书有效期", detail))
     try:
@@ -583,7 +735,14 @@ def check_public_url(url: str, before_admin: bool) -> List[Result]:
     if redirect_code in (301, 302, 307, 308) and location.startswith("https://"):
         results.append(Result(OK, "HTTP 自动跳 HTTPS", f"{redirect_code} → {location}"))
     elif redirect_code:
-        results.append(Result(WARN, "HTTP 自动跳 HTTPS", f"{redirect_code} {location}".strip(), "学生输入 http:// 时应该自动跳到 https://"))
+        results.append(
+            Result(
+                WARN,
+                "HTTP 自动跳 HTTPS",
+                f"{redirect_code} {location}".strip(),
+                "学生输入 http:// 时应该自动跳到 https://",
+            )
+        )
     results.extend(check_auth_live("公网", base, before_admin))
     return results
 
@@ -630,12 +789,19 @@ def print_results(results: Sequence[Result], quiet: bool) -> None:
     print(f"共 {len(results)} 项：通过 {ok}，警告 {warn}，失败 {fail}")
 
 
-def cmd_check(options: CheckOptions, as_json: bool, quiet: bool) -> int:
+def cmd_check(
+    options: CheckOptions,
+    as_json: bool,
+    quiet: bool,
+    notifier: Optional["Notifier"] = None,
+) -> int:
     results = run_checks(options)
     if as_json:
         print(json.dumps([asdict(r) for r in results], ensure_ascii=False, indent=2))
     else:
         print_results(results, quiet)
+    if notifier is not None:
+        notifier.report_check(results)
     return 1 if summarize(results)[2] else 0
 
 
@@ -657,7 +823,9 @@ def compose_command(root: Path, build: bool) -> List[str]:
 def wait_for_healthy(timeout_seconds: float) -> bool:
     deadline = now() + timeout_seconds
     while True:
-        code, out = run_command(["docker", "ps", "--filter", "name=^deeptutor$", "--format", "{{.Status}}"])
+        code, out = run_command(
+            ["docker", "ps", "--filter", "name=^deeptutor$", "--format", "{{.Status}}"]
+        )
         if code == 0 and "(healthy)" in out:
             return True
         if now() >= deadline:
@@ -719,8 +887,321 @@ def cmd_outside_check(host: str) -> int:
     else:
         print(f"{MARKS[OK]} 端口 443 能连上")
     if failed:
-        print("有内部端口对外开放：用 python3 scripts/student_ops.py up 重起（要带学生版覆盖文件），并检查云厂商安全组。")
+        print(
+            "有内部端口对外开放：用 python3 scripts/student_ops.py up 重起（要带学生版覆盖文件），并检查云厂商安全组。"
+        )
         return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# 告警：企业微信 / 钉钉 / 飞书群机器人
+# ---------------------------------------------------------------------------
+
+
+def webhook_payload(url: str, text: str) -> Dict[str, Any]:
+    """按机器人所在的服务选请求体；不认识的地址发 {"text": ...}。"""
+    host = (urlsplit(url).hostname or "").lower()
+    if host.endswith("feishu.cn") or host.endswith("larksuite.com"):
+        return {"msg_type": "text", "content": {"text": text}}
+    if host.endswith("weixin.qq.com") or host.endswith("dingtalk.com"):
+        return {"msgtype": "text", "text": {"content": text}}
+    return {"text": text}
+
+
+def post_json(url: str, payload: Dict[str, Any], timeout: float = 10) -> Tuple[int, str]:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": "deeptutor-student-ops",
+        },
+        method="POST",
+    )
+    try:
+        with request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 地址是运维自己配的机器人
+            return resp.status, resp.read(65536).decode("utf-8", "replace")
+    except error.HTTPError as exc:
+        return exc.code, exc.read(65536).decode("utf-8", "replace")
+    except error.URLError as exc:
+        # URLError 的文字里可能带着完整地址（里面有机器人密钥），只留原因类型
+        raise OSError(type(exc.reason).__name__) from None
+
+
+def webhook_rejected(body: str) -> str:
+    """三家机器人都用 200 加业务码回复：errcode / code 不是 0 就是被拒了（例如关键词不对）。"""
+    parsed = _json_body(body)
+    if parsed is None:
+        return ""
+    for key in ("errcode", "code", "StatusCode"):
+        if key in parsed and parsed[key] not in (0, "0"):
+            message = parsed.get("errmsg") or parsed.get("msg") or parsed.get("StatusMessage") or ""
+            return f"{key}={parsed[key]} {message}".strip()
+    return ""
+
+
+class Notifier:
+    """把失败和恢复发到群机器人；同一批失败 6 小时内只发一次。"""
+
+    def __init__(self, webhook_file: Path, state_file: Path) -> None:
+        self.webhook_file = webhook_file
+        self.state_file = state_file
+
+    def webhook(self) -> str:
+        from_env = os.environ.get(WEBHOOK_ENV, "").strip()
+        if from_env:
+            return from_env
+        try:
+            return self.webhook_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    def send(self, text: str) -> bool:
+        url = self.webhook()
+        if not url:
+            print(
+                f"没有配置告警机器人：设环境变量 {WEBHOOK_ENV}，或把地址写进 {self.webhook_file}（权限 600）。",
+                file=sys.stderr,
+            )
+            return False
+        if self.webhook_file.exists() and not os.environ.get(WEBHOOK_ENV):
+            try:
+                if stat.S_IMODE(self.webhook_file.stat().st_mode) & 0o077:
+                    print(
+                        f"提醒：{self.webhook_file} 同组或其他用户能读，机器人地址是机密：chmod 600",
+                        file=sys.stderr,
+                    )
+            except OSError:
+                pass
+        message = f"【DeepTutor】{socket.gethostname()}：{text}"
+        try:
+            code, body = post_json(url, webhook_payload(url, message))
+        except OSError as exc:
+            print(f"告警没发出去：连不上机器人（{exc}）", file=sys.stderr)
+            return False
+        rejected = webhook_rejected(body)
+        if code >= 400 or rejected:
+            print(
+                f"告警没发出去：机器人拒绝了（HTTP {code} {rejected}）。钉钉机器人要把安全关键词设成 DeepTutor。",
+                file=sys.stderr,
+            )
+            return False
+        return True
+
+    def _load(self) -> Dict[str, Any]:
+        return read_json_object(self.state_file) or {}
+
+    def _save(self, state: Dict[str, Any]) -> None:
+        try:
+            self.state_file.parent.mkdir(parents=True, exist_ok=True)
+            self.state_file.write_text(json.dumps(state), encoding="utf-8")
+        except OSError as exc:
+            print(
+                f"提醒：写不了 {self.state_file}（{exc}），同一个失败可能会重复告警",
+                file=sys.stderr,
+            )
+
+    def report_check(self, results: Sequence[Result]) -> None:
+        fails = [r for r in results if r.level == FAIL]
+        state = self._load()
+        previous = str(state.get("fingerprint") or "")
+        if fails:
+            fingerprint = "|".join(sorted(r.name for r in fails))
+            fresh = (
+                fingerprint != previous
+                or now() - float(state.get("sent_at") or 0) >= REALERT_SECONDS
+            )
+            if not fresh:
+                return
+            lines = [f"自检发现 {len(fails)} 项失败："]
+            for r in fails:
+                lines.append(f"- {r.name}：{r.detail}" + (f"（{r.hint}）" if r.hint else ""))
+            if self.send("\n".join(lines)):
+                self._save({"fingerprint": fingerprint, "sent_at": now()})
+        elif previous:
+            if self.send("自检恢复正常，之前的失败项都消失了。"):
+                self._save({})
+
+
+# ---------------------------------------------------------------------------
+# backup：打包、可选加密、可选同步到别处，失败就告警
+# ---------------------------------------------------------------------------
+
+
+def newest_archive(directory: Path, not_before: float) -> Optional[Path]:
+    try:
+        candidates = [
+            path
+            for path in directory.iterdir()
+            if BACKUP_NAME_RE.match(path.name) and path.stat().st_mtime >= not_before
+        ]
+    except OSError:
+        return None
+    return max(candidates, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def sync_command(template: str, file: Path) -> List[str]:
+    """把模板里的 {file} 换成备份文件路径；按 shell 规则切词，但不经过 shell 执行。"""
+    return [part.replace("{file}", str(file)) for part in shlex.split(template)]
+
+
+def run_backup_job(
+    root: Path,
+    data: Path,
+    out: Path,
+    keep: int,
+    sync_template: str = "",
+    gpg_passphrase_file: Optional[Path] = None,
+) -> Tuple[bool, str]:
+    """返回 (成功, 说明)。说明里不会有任何密钥。"""
+    started = now()
+    code, output = run_command(
+        [
+            sys.executable,
+            str(root / "scripts" / "backup_data.py"),
+            "backup",
+            "--data",
+            str(data),
+            "--out",
+            str(out),
+            "--keep",
+            str(keep),
+        ],
+        timeout=7200,
+    )
+    if code != 0:
+        tail = "；".join(line for line in output.strip().splitlines()[-3:])
+        return False, f"备份失败：{tail or '没有输出'}"
+    archive = newest_archive(out, started - 5)
+    if archive is None:
+        return False, "备份命令成功了，但没找到刚生成的备份包"
+    summary = f"备份完成：{archive.name}"
+    upload = archive
+    encrypted: Optional[Path] = None
+    if gpg_passphrase_file is not None:
+        if not gpg_passphrase_file.is_file():
+            return False, f"加密口令文件 {gpg_passphrase_file} 不存在，备份没有同步出去"
+        encrypted = archive.with_name(archive.name + ".gpg")
+        code, output = run_command(
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase-file",
+                str(gpg_passphrase_file),
+                "--symmetric",
+                "--cipher-algo",
+                "AES256",
+                "-o",
+                str(encrypted),
+                str(archive),
+            ],
+            timeout=7200,
+        )
+        if code != 0:
+            return (
+                False,
+                f"{summary}，但加密失败：{output.strip().splitlines()[-1] if output.strip() else code}",
+            )
+        os.chmod(encrypted, 0o600)
+        upload = encrypted
+        summary += "，已加密"
+    if sync_template:
+        try:
+            command = sync_command(sync_template, upload)
+        except ValueError as exc:
+            return False, f"{summary}，但 --sync-cmd 写得不对：{exc}"
+        code, output = run_command(command, timeout=7200)
+        if encrypted is not None:
+            try:
+                encrypted.unlink()  # 加密副本只为传输，传完（或明天重传）就不留在本机
+            except OSError:
+                pass
+        if code != 0:
+            tail = output.strip().splitlines()[-1] if output.strip() else f"退出码 {code}"
+            return False, f"{summary}，但同步到别处失败：{tail}"
+        summary += "，已同步到别处"
+    elif encrypted is not None:
+        try:
+            encrypted.unlink()
+        except OSError:
+            pass
+        return False, f"{summary}，但没有给 --sync-cmd，加密副本没有地方可传"
+    else:
+        summary += "（只在本机；防不了整机损坏，请配 --sync-cmd 同步到另一台机器）"
+    return True, summary
+
+
+def cmd_backup(
+    root: Path,
+    data: Path,
+    out: Path,
+    keep: int,
+    sync_template: str,
+    gpg_passphrase_file: Optional[Path],
+    notifier: Optional[Notifier],
+) -> int:
+    ok, message = run_backup_job(root, data, out, keep, sync_template, gpg_passphrase_file)
+    print(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {message}")
+    if not ok:
+        if notifier is not None:
+            notifier.send(f"备份失败！{message}")
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# cron：每天备份 + 每 10 分钟自检
+# ---------------------------------------------------------------------------
+
+
+def cron_text(root: Path, url: str, backup_dir: str, sync_cmd: str, gpg_file: str) -> str:
+    script = shlex.quote(str(root / "scripts" / "student_ops.py"))
+    backup = f"python3 {script} backup --out {shlex.quote(backup_dir)} --keep 14 --notify"
+    if sync_cmd:
+        backup += f" --sync-cmd {shlex.quote(sync_cmd)}"
+    if gpg_file:
+        backup += f" --gpg-passphrase-file {shlex.quote(gpg_file)}"
+    check = f"python3 {script} check --quiet --notify --backup-dir {shlex.quote(backup_dir)}"
+    if url:
+        check += f" --url {shlex.quote(url)}"
+    return (
+        "# DeepTutor 学生版：由 scripts/student_ops.py cron 生成。\n"
+        "# 每天 03:30 备份（失败发告警）；每 10 分钟自检一次（有失败才发告警，一切正常不出声）。\n"
+        "SHELL=/bin/sh\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
+        f"30 3 * * * root {backup} >> /var/log/deeptutor-backup.log 2>&1\n"
+        f"*/10 * * * * root {check} >> /var/log/deeptutor-check.log 2>&1\n"
+    )
+
+
+def cmd_cron(
+    root: Path, install: bool, force: bool, url: str, backup_dir: str, sync_cmd: str, gpg_file: str
+) -> int:
+    text = cron_text(root, url, backup_dir, sync_cmd, gpg_file)
+    if not install:
+        print(text, end="")
+        print(
+            f"\n（只是预览。写进 {CRON_FILE} 用：python3 scripts/student_ops.py cron --install，要 root。）"
+        )
+        return 0
+    target = Path(CRON_FILE)
+    if target.exists() and not force:
+        print(f"{CRON_FILE} 已经存在，不覆盖；确认要换掉就加 --force。")
+        return 1
+    try:
+        target.write_text(text, encoding="utf-8")
+        os.chmod(target, 0o644)
+    except OSError as exc:
+        print(f"写不了 {CRON_FILE}：{exc}（要用 root 运行）")
+        return 1
+    print(
+        f"已写入 {CRON_FILE}。日志在 /var/log/deeptutor-backup.log 和 /var/log/deeptutor-check.log。"
+    )
     return 0
 
 
@@ -729,8 +1210,33 @@ def cmd_outside_check(host: str) -> int:
 # ---------------------------------------------------------------------------
 
 
+def add_notify_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--webhook-file",
+        default=DEFAULT_WEBHOOK_FILE,
+        help=f"存机器人地址的文件（也可用环境变量 {WEBHOOK_ENV}）",
+    )
+    parser.add_argument(
+        "--state-file", default=DEFAULT_STATE_FILE, help="记录上次告警，避免重复刷屏"
+    )
+
+
+def make_notifier(args: argparse.Namespace) -> Notifier:
+    state = Path(args.state_file)
+    try:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        probe_ok = os.access(state.parent, os.W_OK)
+    except OSError:
+        probe_ok = False
+    if not probe_ok:
+        state = Path(tempfile.gettempdir()) / "deeptutor-ops-alert-state.json"
+    return Notifier(Path(args.webhook_file), state)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="学生版服务器运维：init / up / check / outside-check")
+    parser = argparse.ArgumentParser(
+        description="学生版服务器运维：init / up / check / backup / cron / notify-test / outside-check"
+    )
     parser.add_argument("--root", default=str(ROOT), help="仓库根目录（默认是脚本所在仓库）")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -742,13 +1248,51 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--no-check", action="store_true", help="启动后不跑自检")
 
     check = sub.add_parser("check", help="整机自检：配置、容器、端口、认证、备份、证书")
-    check.add_argument("--url", default="", help="公网地址，例如 https://student.example.com；给了才检查证书和跳转")
+    check.add_argument(
+        "--url", default="", help="公网地址，例如 https://student.example.com；给了才检查证书和跳转"
+    )
     check.add_argument("--backup-dir", default=DEFAULT_BACKUP_DIR)
     check.add_argument("--max-backup-age-hours", type=float, default=30)
-    check.add_argument("--verify-backup", action="store_true", help="把最新备份完整校验一遍（较慢）")
-    check.add_argument("--before-admin", action="store_true", help="首次上线、管理员还没建时用：这种状态不算失败")
+    check.add_argument(
+        "--verify-backup", action="store_true", help="把最新备份完整校验一遍（较慢）"
+    )
+    check.add_argument(
+        "--before-admin", action="store_true", help="首次上线、管理员还没建时用：这种状态不算失败"
+    )
     check.add_argument("--json", action="store_true", help="输出 JSON")
     check.add_argument("--quiet", action="store_true", help="只显示警告和失败（给定时任务用）")
+    check.add_argument(
+        "--notify", action="store_true", help="有失败时发告警到群机器人（恢复时再发一条）"
+    )
+    add_notify_options(check)
+
+    backup = sub.add_parser("backup", help="备份 data/（可加密、可同步到别处），失败时发告警")
+    backup.add_argument("--out", default=DEFAULT_BACKUP_DIR, help="放备份包的目录")
+    backup.add_argument("--data", default="", help="数据目录，默认是仓库里的 data/")
+    backup.add_argument("--keep", type=int, default=14, help="本机只留最新 N 份")
+    backup.add_argument(
+        "--sync-cmd",
+        default="",
+        help="备份后同步到别处的命令，{file} 会换成备份文件，例如 'rclone copyto {file} remote:bucket/'；不经过 shell",
+    )
+    backup.add_argument(
+        "--gpg-passphrase-file",
+        default="",
+        help="给了就先用 gpg 对称加密再同步（口令放这个文件里，权限 600；丢了口令备份就打不开）",
+    )
+    backup.add_argument("--notify", action="store_true", help="失败时发告警到群机器人")
+    add_notify_options(backup)
+
+    cron = sub.add_parser("cron", help="生成（或安装）每天备份 + 每 10 分钟自检的定时任务")
+    cron.add_argument("--install", action="store_true", help=f"写进 {CRON_FILE}（要 root）")
+    cron.add_argument("--force", action="store_true", help="文件已存在也覆盖")
+    cron.add_argument("--url", default="", help="公网地址，自检会一并检查证书和跳转")
+    cron.add_argument("--backup-dir", default=DEFAULT_BACKUP_DIR)
+    cron.add_argument("--sync-cmd", default="")
+    cron.add_argument("--gpg-passphrase-file", default="")
+
+    notify_test = sub.add_parser("notify-test", help="给告警群发一条测试消息")
+    add_notify_options(notify_test)
 
     outside = sub.add_parser("outside-check", help="在你自己的电脑上跑：内部端口从外面应该连不上")
     outside.add_argument("host", help="服务器公网 IP 或域名")
@@ -762,6 +1306,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return cmd_init(root)
     if args.command == "outside-check":
         return cmd_outside_check(args.host)
+    if args.command == "notify-test":
+        sent = make_notifier(args).send("这是一条测试消息：告警通道通了。")
+        print("已发送，去群里看一眼。" if sent else "没发出去，原因见上面。")
+        return 0 if sent else 1
+    if args.command == "backup":
+        gpg_file = Path(args.gpg_passphrase_file) if args.gpg_passphrase_file else None
+        return cmd_backup(
+            root,
+            Path(args.data) if args.data else root / "data",
+            Path(args.out),
+            args.keep,
+            args.sync_cmd,
+            gpg_file,
+            make_notifier(args) if args.notify else None,
+        )
+    if args.command == "cron":
+        return cmd_cron(
+            root,
+            args.install,
+            args.force,
+            args.url,
+            args.backup_dir,
+            args.sync_cmd,
+            args.gpg_passphrase_file,
+        )
     if args.command == "up":
         options = CheckOptions(root=root, before_admin=True)
         return cmd_up(root, not args.no_build, args.wait, not args.no_check, options)
@@ -773,7 +1342,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         verify_backup=args.verify_backup,
         before_admin=args.before_admin,
     )
-    return cmd_check(options, args.json, args.quiet)
+    return cmd_check(options, args.json, args.quiet, make_notifier(args) if args.notify else None)
 
 
 if __name__ == "__main__":
