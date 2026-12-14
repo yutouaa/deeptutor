@@ -50,10 +50,7 @@ import {
   type PendingAttachment,
 } from "@/features/chat/controllers/pending-attachments";
 import { isQuoteAttachment } from "@/lib/quote-attachments";
-import {
-  listKnowledgeBases,
-  type KnowledgeBaseSummary,
-} from "@/features/knowledge/api/catalog";
+import type { KnowledgeBaseSummary } from "@/features/knowledge/api/catalog";
 import { listLLMOptions, type LLMOption } from "@/lib/llm-options";
 import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SpaceMemoryFile } from "@/lib/space-items";
@@ -352,6 +349,7 @@ function StandaloneComposerImpl({
     let cancelled = false;
     const run = async () => {
       try {
+        const { listKnowledgeBases } = await import("@/features/knowledge/api/catalog");
         const list = await listKnowledgeBases({ force: false });
         if (!cancelled) setKnowledgeBases(list);
       } catch {

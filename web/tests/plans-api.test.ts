@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatPoints, operationIsUnknown, planErrorKey, saveTemplate, applyPlanAction, previewPlanAction, fetchPlanOperation, fetchPricing, previewPricing, savePriceVersion, saveConversionVersion, previewModelRates } from "../features/plans/api";
+import { fetchMyPlan, formatPoints, operationIsUnknown, planErrorKey, saveTemplate, applyPlanAction, previewPlanAction, fetchPlanOperation, fetchPricing, previewPricing, savePriceVersion, saveConversionVersion, previewModelRates } from "../features/plans/api";
 import { ApiError } from "../shared/api/errors";
 
 test("points retain six decimal places and integers beyond float precision", () => {
@@ -113,4 +113,41 @@ test("pricing errors use safe localized keys and retain HTTP refusal versus unkn
     assert.notEqual(planErrorKey(error), "The plan operation could not be completed. Please retry.");
     assert.equal(operationIsUnknown(error), false);
   }
+});
+
+test("紧挨着发出的余额请求共用一次，隔开之后才发新的，带 signal 的不共用", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return new Response(JSON.stringify({ status: "active", n: calls }), { headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const [a, b, c] = await Promise.all([fetchMyPlan(), fetchMyPlan(), fetchMyPlan()]);
+    assert.equal(calls, 1);
+    assert.deepEqual(a, b);
+    assert.deepEqual(b, c);
+    // 上一次结束后再取，必须是一次真正的新请求，余额刚变动时不能拿到旧数据。
+    await fetchMyPlan();
+    assert.equal(calls, 2);
+    await Promise.all([fetchMyPlan(new AbortController().signal), fetchMyPlan()]);
+    assert.equal(calls, 4);
+  } finally { globalThis.fetch = original; }
+});
+
+test("共用的余额请求失败时，每个等着的人都拿到失败，下一次重新发", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ detail: "boom" }), { status: 503, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const results = await Promise.allSettled([fetchMyPlan(), fetchMyPlan()]);
+    assert.equal(calls, 1);
+    assert.deepEqual(results.map((item) => item.status), ["rejected", "rejected"]);
+    await Promise.allSettled([fetchMyPlan()]);
+    assert.equal(calls, 2);
+  } finally { globalThis.fetch = original; }
 });
