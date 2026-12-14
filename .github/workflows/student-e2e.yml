@@ -1,0 +1,80 @@
+name: Student E2E
+
+# 学生版的浏览器端到端测试：真后端 + 真前端 + 模拟中转站（只有模型是假的）。
+# 做什么、怎么在本机跑，见 web/e2e/student/README.md。
+#
+# 单独一个工作流而不是塞进 student-guard.yml：这一道要装后端依赖、构建前端、装浏览器，
+# 比其余检查慢得多，失败时的排查方式也不同（看 trace 和截图），分开之后状态一目了然。
+# 和 student-guard 一样不设路径过滤：只改网页的 PR 同样可能把学生的主流程弄坏。
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: student-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements/**/*.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/full.txt -r requirements/partners.txt
+          # seed_plan.py 借用 tests/services/plans/conftest.py 的 make_priced_payload，它要 pytest。
+          pip install pytest
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --legacy-peer-deps
+
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      # 登录开关在构建时写进前端，build-web.mjs 已经设为 true；构建目录是 .next-e2e，不碰别的。
+      - name: Build web
+        working-directory: web
+        run: npm run e2e:student:build
+
+      - name: Run student e2e
+        working-directory: web
+        run: npm run e2e:student
+        env:
+          CI: "true"
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-student
+          path: |
+            web/playwright-report-student
+            web/test-results-student
+          retention-days: 7

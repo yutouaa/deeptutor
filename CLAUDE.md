@@ -35,7 +35,7 @@ pre-commit run --all-files
 
 ### 持续集成（进 `develop` 的 PR）
 
-`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
+`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。另有独立的 `.github/workflows/student-e2e.yml`（同样对每个进 `develop` 的 PR 和每次推送）：用真浏览器点学生和管理员的主流程，后端和前端是真的、模型是模拟中转站，约 12 分钟；本机怎么跑见 `web/e2e/student/README.md`（`npm run e2e:student:build` 之后 `npm run e2e:student`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
 
 下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：`ruff check` / `ruff format --check`、`scripts/check_architecture.py` 与 `tests/architecture`、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`、`tests/api/test_reading_quiz_help.py`。
 
@@ -91,7 +91,7 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 微信入口（可选，管理员后台有总开关，默认关）在 `deeptutor/services/wechat/`：学生和家长各自用自己的微信扫码（微信 ClawBot / iLink 通道，管理员替别人扫不了），一个学生账号最多一个学生机器人和两个家长机器人。学生机器人以学生身份走一轮普通聊天（`app/wechat_turns.py`，套餐计量和学生规则都在回合里，不要在机器人这一层再做一遍；非管理员的回合必须带明确的 `llm_selection`，网页由页面带，微信由 `choose_student_model` 按同样的规则选，任何新的非网页入口都要照做；模型的 `ask_user` 提问卡在微信里直接当作这一轮的回答发出）；家长机器人不问模型，只告诉家长次数和时间（`PlanStore.turn_history`，看不到问了什么），家长回复「同意」之后才开始，这个「同意」同时是学生绑定自己机器人时要的监护人确认。网关跑在后台领导进程里，连接记录和令牌在 `data/system/wechat/`，删学生时 `purge.py` 一并清掉。改 `partners/channels/weixin*.py`（上游的伙伴微信通道）不属于这里，两套代码互不依赖。界面在 `web/features/wechat/`（学生页卡片、二维码面板、管理员页），文案只做中文版：新键只放进 `web/locales/en`（源串）和 `zh`，其余语言不放（yu 的要求）。部署和上线前的真机检查见 `openspec/student-deploy-runbook.md` 第 12 节，方案在 `openspec/changes/wechat-bots/`。
 
-上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/backup_data.py`。
+上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/student_ops.py`（`init` / `up` / `check` / `outside-check`：带学生版覆盖文件启动、整机自检）、`scripts/backup_data.py`。
 
 ### 前端
 

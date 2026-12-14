@@ -166,9 +166,35 @@ describe("quota copy", () => {
     );
     expect(week).toContain("It comes back on");
     expect(week).toMatch(/Sunday|Monday/);
+    // The date and the hour are there too, so "Sunday" on a Sunday is not a riddle.
+    expect(week).toMatch(/Dec/);
+    expect(week).toMatch(/\d{1,2}:\d{2}/);
     const ok = { state: "ok", planName: null, totalPercent: 90, weekPercent: 90, expiresAt: null, resetAt: null } as const;
     expect(quotaMessage(ok, t, "en")).toBeNull();
     expect(quotaMessage({ ...ok, state: "tight" }, t, "en")).toBeNull();
+  });
+
+  it("sends the student to the administrator when the held points will not clear by themselves", () => {
+    const pending = quotaView(
+      snapshot({
+        base: pool("1000", "100", "900"),
+        week: { limit_units: "250", consumed_units: "50", reserved_units: "200", pending_units: "200", remaining_units: "0" },
+        totals: { addon_available_units: "0", held_units: "900", pending_units: "900", normal_available_units: "0", admission_available_units: "0" },
+      } as Partial<PlanSnapshot>),
+    );
+    expect(pending?.state).toBe("held");
+    expect(pending?.stuck).toBe(true);
+    expect(quotaMessage(pending!, t, "en")).toContain("contact the administrator");
+    // A reply that is only still streaming is not stuck: waiting does clear it.
+    const streaming = quotaView(
+      snapshot({
+        base: pool("1000", "100", "900"),
+        week: { limit_units: "250", consumed_units: "50", reserved_units: "200", pending_units: "0", remaining_units: "0" },
+        totals: { addon_available_units: "0", held_units: "900", pending_units: "0", normal_available_units: "0", admission_available_units: "0" },
+      } as Partial<PlanSnapshot>),
+    );
+    expect(streaming?.stuck).toBe(false);
+    expect(quotaMessage(streaming!, t, "en")).toContain("Try again in a moment");
   });
 
   it("has a badge for every state", () => {

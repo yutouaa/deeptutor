@@ -111,8 +111,13 @@ docker-compose*.yml
 # ============================================
 # User Data (will be mounted as volumes)
 # ============================================
-data/user/
-data/knowledge_bases/
+# The whole runtime tree is bind-mounted at ./data:/app/data and no build step
+# COPYs from it, so none of it belongs in a build context. BuildKit (the
+# default builder) only transfers files a COPY names, but the legacy builder
+# (DOCKER_BUILDKIT=0, Docker older than 23) sends everything that is not
+# ignored: data/system (login secret, accounts, plan ledger) and data/users
+# (every student's chats and photos) would be uploaded on each build.
+data/
 run_code_workspace/
 
 # ============================================

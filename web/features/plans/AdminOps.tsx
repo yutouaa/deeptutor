@@ -6,8 +6,8 @@ import { Button, Dialog, EmptyState, Field, InlineAlert, StatusChip } from "@/sh
 import type { StatusTone } from "@/shared/ui";
 import { inputClass, selectClass } from "@/components/settings/shared";
 import {
-  fetchDisabledMeters, fetchPendingAttempts, fetchRelayStatus, fetchUsageAttempts, fetchUsageSummary,
-  formatCny, formatPoints, planErrorKey, reconcileOperation, resolvePendingAttempt, restoreMeter,
+  attemptReasonKey, fetchDisabledMeters, fetchPendingAttempts, fetchRelayStatus, fetchUsageAttempts, fetchUsageSummary,
+  formatCny, formatPoints, meterReasonHint, planErrorKey, reconcileOperation, resolvePendingAttempt, restoreMeter,
 } from "./api";
 import type {
   AttemptStatus, DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary,
@@ -23,6 +23,16 @@ function Table({ columns, children }: { columns: string[]; children: ReactNode }
     <thead className="border-b border-border"><tr>{columns.map(column => <th key={column} className={head}>{column}</th>)}</tr></thead>
     <tbody className="divide-y divide-border">{children}</tbody>
   </table></div>;
+}
+
+/** A reason code in plain words, with the code itself underneath for anyone checking the logs. */
+function ReasonText({ code, hint = false }: { code: string | null | undefined; hint?: boolean }) {
+  const { t } = useTranslation();
+  if (!code) return <>—</>;
+  const key = attemptReasonKey(code);
+  if (!key) return <>{code}</>;
+  const advice = hint ? meterReasonHint(code) : null;
+  return <>{t(key)}{advice && <div className="mt-1 text-xs text-muted-foreground">{t(advice)}</div>}<div className="mt-1 break-all font-mono text-xs text-muted-foreground">{code}</div></>;
 }
 
 /** Shared state for a panel that loads a list and runs one admin action at a time. */
@@ -78,7 +88,7 @@ export function PendingPanel() {
       {data.map(row => <tr key={row.attempt_id}>
         <td className={cell}>{row.username ?? row.account_id}</td>
         <td className={`${cell} break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div></td>
-        <td className={cell}>{row.reason ?? "—"}</td>
+        <td className={cell}><ReasonText code={row.reason} /></td>
         <td className={`${cell} tabular-nums`}>{formatPoints(row.upper_bound_units)}</td>
         <td className={cell}>{time(row.created_at)}</td>
         <td className={`${cell} break-all font-mono text-xs`}>{row.operation_id}</td>
@@ -120,7 +130,7 @@ export function MetersPanel() {
     {data && !data.length ? <EmptyState title={t("No disabled meters")} /> : data && <Table columns={[t("Meter"), t("Disabled reason"), t("Action")]}>
       {data.map(row => <tr key={row.meter_id}>
         <td className={`${cell} break-all font-mono text-xs`}>{row.meter_id}</td>
-        <td className={cell}>{row.reason}</td>
+        <td className={cell}><ReasonText code={row.reason} hint /></td>
         <td className={cell}><Button size="sm" variant="secondary" disabled={busy} onClick={() => setTarget(row)}>{t("Restore")}</Button></td>
       </tr>)}
     </Table>}
@@ -213,7 +223,7 @@ export function UsagePanel() {
           <td className={cell}>{time(item.created_at)}</td>
           <td className={cell}>{item.username ?? item.account_id}</td>
           <td className={`${cell} break-all`}>{item.model_id}<div className="text-xs text-muted-foreground">{item.profile_id}</div></td>
-          <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground">{item.pending_reason}</div>}</td>
+          <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.upper_bound_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.consumed_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatCny(item.cost_cny, unknown)}</td>

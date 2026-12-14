@@ -1369,6 +1369,16 @@ class PlanStore:
                 )
             period = self._active(db, identity.account_id)
             week = self._week(period)
+            if (period["id"], week["index"], period["revision"]) != (
+                rate["period_id"],
+                rate["week_index"],
+                rate["entitlement_revision"],
+            ):
+                # 取费率和占点数各读一次时钟：恰好跨过周界或到期时，占用会记进新一周，
+                # 而 attempt 冻结的是旧一周，之后既结算不了也释放不了。拒绝并让调用方重试。
+                raise PlanAccessError(
+                    "admission_changed", "The plan week changed during reservation"
+                )
             base = period["base"]
             base_hold = min(upper_bound_units, _available(base), _week_remaining(week))
             remaining = upper_bound_units - base_hold

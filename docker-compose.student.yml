@@ -4,30 +4,50 @@
 # 用法（在仓库根目录，先读 openspec/student-deploy-runbook.md）：
 #   python scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d --build
 #
-# 它只改三件事，其余沿用 docker-compose.yml：
+# 它只改四件事，其余沿用 docker-compose.yml：
 #   1. 端口只绑回环地址 127.0.0.1。docker-compose.yml 默认把 8001、3782、8090 发布在
 #      所有网卡上，而 Docker 自己写 iptables，ufw 之类的防火墙拦不住；
 #      学生版必须只让反向代理（Caddy / nginx）能碰到应用，所以这里全部收回到本机。
-#   2. 不发布 PocketBase 端口。学生版用本地 JSON/SQLite 多用户存储，PocketBase 是单用户的
-#      可选边车（integrations.pocketbase_url 留空即不用它），没有理由对外开着。
-#   3. 给应用容器的日志加滚动上限。Docker 默认的 json-file 日志不限大小，
+#   2. 不启动 PocketBase。学生版用本地 JSON/SQLite 多用户存储，PocketBase 是单用户的
+#      可选边车（integrations.pocketbase_url 留空即不用它）。基础文件里它用的是
+#      ghcr.io/muchobien/pocketbase:latest：没人用、版本不固定、在大陆服务器上还要多拉一个
+#      ghcr.io 镜像（拉不下来 `up` 就整个失败），所以放进 profile，默认既不拉取也不启动，
+#      应用对它的依赖也在这里去掉。真要用它：加 `--profile pocketbase`，并自己恢复 depends_on。
+#   3. 给所有容器的日志加滚动上限。Docker 默认的 json-file 日志不限大小，
 #      会话多了会把系统盘写满。
+#   4. 8001 也留在本机回环上，只为宿主机上的探活脚本（curl 127.0.0.1:8001/health/ready）。
 #
 # 需要 Docker Compose 2.24.4 及以上（`!override` / `!reset` 标签）：docker compose version
 # 反向代理只需指向 127.0.0.1:3782；浏览器只和前端同源通信，/api 与 /ws 由前端转发到容器内的后端。
 # 8001 也留在本机回环上，只为宿主机上的探活脚本（curl 127.0.0.1:8001/health/ready）。
 # ============================================
 
+x-student-logging: &student-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   pocketbase:
+    profiles: ["pocketbase"]
     ports: !reset []
+    logging: *student-logging
+
+  redis:
+    logging: *student-logging
+
+  sandbox-runner:
+    logging: *student-logging
 
   deeptutor:
     ports: !override
       - "127.0.0.1:${DEEPTUTOR_DOCKER_BACKEND_PORT:-8001}:${DEEPTUTOR_DOCKER_BACKEND_PORT:-8001}"
       - "127.0.0.1:${DEEPTUTOR_DOCKER_FRONTEND_PORT:-3782}:${DEEPTUTOR_DOCKER_FRONTEND_PORT:-3782}"
-    logging:
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+    # 基础文件里还有 pocketbase: service_healthy，不去掉的话它在 profile 外会让 Compose 报错。
+    depends_on: !override
+      redis:
+        condition: service_healthy
+      sandbox-runner:
+        condition: service_healthy
+    logging: *student-logging
