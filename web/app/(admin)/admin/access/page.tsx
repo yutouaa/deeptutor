@@ -193,7 +193,7 @@ function AccessWorkspace() {
                   className={`shrink-0 rounded-lg px-3 py-2.5 text-left text-sm transition-colors md:w-full md:py-3 ${user.id === selectedId ? "bg-[var(--accent)] font-medium" : "text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"}`}
                 >
                   <span className="block max-w-[9rem] truncate md:max-w-none">{user.username}</span>
-                  <span className="mt-1 block text-xs opacity-70">{presetLabel(user.preset)}</span>
+                  <span className="mt-1 block text-xs">{presetLabel(user.preset)}</span>
                 </button>
               ))}
             </div>
