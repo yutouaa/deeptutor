@@ -158,6 +158,31 @@ def test_unsent_cross_boundary_releases_then_new_attempt(plan_store, addon, cloc
     assert new["attempt_id"] != old["attempt_id"] and new["snapshot"]["week_index"] == 1
 
 
+def test_week_boundary_between_rate_and_hold_is_refused_not_misfiled(plan_store, opened, clock):
+    """取费率和占点数之间恰好跨过周界：不能把占用记进新一周而 attempt 冻结在旧一周。"""
+    original = plan_store._model_rate
+
+    def crossing(*args, **kwargs):
+        rate = original(*args, **kwargs)
+        clock[0] += WEEK_SECONDS  # 周界就在刚取完费率之后
+        return rate
+
+    plan_store._model_rate = crossing
+    try:
+        with pytest.raises(PlanAccessError) as refused:
+            reserve(plan_store, 6)
+    finally:
+        plan_store._model_rate = original
+    assert refused.value.code == "admission_changed"
+    snap = plan_store.snapshot("student")
+    assert snap["totals"]["held_units"] == "0" and snap["week"]["index"] == 1
+    # 调用方（begin_plan_attempt）会重试：这一次占用和冻结的周一致，也能正常释放。
+    fresh = reserve(plan_store, 6, "retry")
+    assert fresh["snapshot"]["week_index"] == 1
+    plan_store.release_unsent(fresh["attempt_id"], fresh["fence"])
+    assert plan_store.snapshot("student")["totals"]["held_units"] == "0"
+
+
 def test_expired_release_cannot_enter_new_period(plan_store, addon, clock):
     attempt = reserve(plan_store)
     plan_store.mark_sent(attempt["attempt_id"], attempt["fence"])
