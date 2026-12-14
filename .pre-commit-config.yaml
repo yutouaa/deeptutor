@@ -43,10 +43,10 @@ repos:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
         # Published skill folders must retain the bytes associated with their version.
-        exclude: ^(eduhub/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
+        exclude: ^(eduhub/skills/|\.claude/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
 
       - id: end-of-file-fixer
-        exclude: ^(eduhub/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
+        exclude: ^(eduhub/skills/|\.claude/skills/|assets/roster/.*\.svg|tests/fixtures/lightrag_bridge/.*|.*\.min\.(js|css)|.*\.lock|.*\.log|.*\.pdf|.*\.zip|.*\.tar\.gz)
 
       - id: check-yaml
         args: [--unsafe]

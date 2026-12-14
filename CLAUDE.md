@@ -100,6 +100,7 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 ## 约定
 
 - 提交信息格式 `<type>: <描述>`（`feat|fix|docs|style|refactor|test|chore`），描述用中文，这也与本 fork 近期历史一致。设置 `git config core.hooksPath scripts/hooks` 后，`scripts/hooks/pre-commit` 会拦截直接提交到 `main`。上游 `CONTRIBUTING.md` 里的 `dev` 分支约定不适用于本 fork。
+- 开发用的技能放在 `.claude/skills/`（会话自动发现）：`webapp-testing`（Playwright 测网页）、`skill-creator`、`frontend-design`、`vercel-react-best-practices`、`web-design-guidelines`。它们是原样搬来的第三方文件，别改里面的内容；来源、许可和各自的注意点（比如 `frontend-design` 只用于新页面，别拿它去重画现有的学生端和后台）见 `.claude/skills/README.md`。`.claude/` 下其余文件仍被 git 忽略。
 
 ### Git 工作流（本 fork）
 

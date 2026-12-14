@@ -19,7 +19,11 @@ data/
 /artifacts/
 /.github/tdd/
 /site/
-.claude
+# Claude Code: personal settings and local state stay out of the repo, but
+# .claude/skills/ holds the development skills every thread shares (see its README.md).
+.claude/*
+!.claude/skills/
+*/**/.claude
 .omc/
 .trellis/
 .agents/
