@@ -571,28 +571,6 @@
     sans-serif;
 }
 
-/* ─── Simplified Chinese: one sans voice ───
-   `font-serif` is Lora for Latin and, for Chinese, a system 宋体 (Songti SC,
-   STSong, SimSun). Titles and assistant answers used it while every control
-   and paragraph around them is 黑体, so a Chinese page read as two different
-   fonts, and SimSun on Windows has no semibold (the bold is synthesized).
-   Under a Simplified Chinese interface the serif utility and the prose base
-   therefore resolve to the same sans stack as the rest of the UI. Replies
-   marked ja / ko / zh-Hant keep their own regional stacks above, and KaTeX
-   keeps its math faces. */
-:root:is([lang='zh'], [lang='zh-CN'], [lang='zh-Hans'])
-  :is(.font-serif, .prose):not(:lang(ja)):not(:lang(ko)):not(:lang(zh-Hant)):not(
-    :lang(zh-TW)
-  ):not(:lang(zh-HK)) {
-  font-family: theme('fontFamily.sans');
-}
-
-/* Wide letter-spacing on small caps labels spreads Chinese characters apart
-   ("管 理 员"); the spacing was drawn for Latin capitals. */
-:root:is([lang='zh'], [lang='zh-CN'], [lang='zh-Hans']) .uppercase {
-  letter-spacing: 0.02em;
-}
-
 .prose pre {
   @apply rounded-lg p-4 overflow-x-auto my-4;
   background: #292524;
