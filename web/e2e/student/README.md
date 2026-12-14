@@ -52,7 +52,7 @@ npm run e2e:student -- --project=desktop -g "停用"    # 只跑一个尺寸、�
 - 登录页说公共界面语言（全新目录里是英文），学生登录后的页面说学生自己的语言（中文），后台说管理员的语言（英文）：
   登录页上的提示两种都认；后台选择器用英文。
 - 管理员的按钮 aria-label 是英文：`Reset password for <用户名>`、`Disable <用户名>`、`Enable <用户名>`；
-  停用的确认框是 `alertdialog`，重置密码的结果在 `data-testid=password-reset-result`。
+  停用的确认框是 `alertdialog`，重置密码的结果在 `data-testid=password-reset-result`（只有新密码那段消息；「复制」和「完成」在对话框底栏里，要从 `dialog` 下面找，不是从结果块下面）。
 - 登录后立刻 `goto` 会把还没提交完的登录请求取消：先 `signInByApi`，或者等 URL 变化再继续。
 - 管理员或学生被改密、停用之后，打开着的页面会一直轮询到 401 才发觉；断言「被请出去」前先 `reload()`。
 
