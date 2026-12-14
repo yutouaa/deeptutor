@@ -461,6 +461,7 @@ async def test_the_conversation_survives_a_gateway_restart(world):
         (TurnOutcome(status="plan", code="plan_expired"), messages.plan_refusal("plan_expired")),
         (TurnOutcome(status="plan", code="something_new"), messages.plan_refusal("something_new")),
         (TurnOutcome(status="plan", code="no_model"), messages.plan_refusal("no_model")),
+        (TurnOutcome(status="plan", code="no_vision"), messages.plan_refusal("no_vision")),
         (
             TurnOutcome(status="plan", code="image_limit", detail="一次最多 4 张图片。"),
             "一次最多 4 张图片。",
@@ -477,6 +478,15 @@ async def test_what_the_student_reads_when_there_is_no_answer(world, outcome, ex
     world.runner.script.append(outcome)
     await world.say("题目")
     assert world.replies() == [expected]
+
+
+def test_each_reason_the_plan_cannot_answer_has_its_own_words():
+    codes = ["admission_insufficient", "plan_missing", "plan_expired", "no_model", "no_vision"]
+    texts = [messages.plan_refusal(code) for code in codes]
+    assert len(set(texts)) == len(codes)
+    assert messages.plan_refusal("something_new") not in texts
+    # 看不了图那句要告诉学生怎么办：改用文字
+    assert "文字" in messages.plan_refusal("no_vision")
 
 
 @pytest.mark.asyncio
