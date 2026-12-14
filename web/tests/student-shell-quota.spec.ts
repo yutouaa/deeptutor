@@ -166,6 +166,9 @@ describe("quota copy", () => {
     );
     expect(week).toContain("It comes back on");
     expect(week).toMatch(/Sunday|Monday/);
+    // The date and the hour are there too, so "Sunday" on a Sunday is not a riddle.
+    expect(week).toMatch(/Dec/);
+    expect(week).toMatch(/\d{1,2}:\d{2}/);
     const ok = { state: "ok", planName: null, totalPercent: 90, weekPercent: 90, expiresAt: null, resetAt: null } as const;
     expect(quotaMessage(ok, t, "en")).toBeNull();
     expect(quotaMessage({ ...ok, state: "tight" }, t, "en")).toBeNull();

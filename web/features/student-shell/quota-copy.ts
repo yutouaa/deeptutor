@@ -19,11 +19,22 @@ export function formatQuotaDate(value: string | null, language: string | undefin
   }).format(date);
 }
 
-function formatWeekday(value: string | null, language: string | undefined): string | null {
+/**
+ * When the weekly allowance comes back: weekday, date and time. A bare weekday
+ * is ambiguous on the day it refills ("Sunday" on a Sunday), and before the
+ * refill hour the student would still be refused.
+ */
+function formatResetMoment(value: string | null, language: string | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(intlLocale(language), { weekday: "long" }).format(date);
+  return new Intl.DateTimeFormat(intlLocale(language), {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
 }
 
 /** Short label for the state chip on the quota card. */
@@ -64,7 +75,7 @@ export function quotaMessage(
     case "total_exhausted":
       return t("Your quota is used up. Please contact the administrator to renew.");
     case "week_exhausted": {
-      const day = formatWeekday(view.resetAt, language);
+      const day = formatResetMoment(view.resetAt, language);
       return day
         ? t("This week's quota is used up. It comes back on {{day}}.", { day })
         : t("This week's quota is used up. Please contact the administrator.");

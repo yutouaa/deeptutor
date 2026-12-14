@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MetersPanel, PendingPanel, UsagePanel } from "@/features/plans/AdminOps";
-import { formatCny } from "@/features/plans/api";
+import { ApiError } from "@/shared/api/errors";
+import { attemptReasonKey, formatCny, previewErrorKey } from "@/features/plans/api";
 
 const mocks = vi.hoisted(() => ({
   pending: vi.fn(), resolve: vi.fn(), reconcile: vi.fn(), meters: vi.fn(), restore: vi.fn(),
@@ -80,4 +81,21 @@ it("shows unknown cost instead of zero", async () => {
   expect(formatCny(null, "未知")).toBe("未知");
   expect(formatCny("0.000000", "未知")).toBe("¥0");
   expect(formatCny("1.250000", "未知")).toBe("¥1.25");
+});
+
+it("tells the administrator to save the template again when prices changed after it", () => {
+  const stale = new ApiError({ code: "pricing_conflict", message: "", scope: "settings", retryable: false });
+  expect(previewErrorKey(stale)).toMatch(/Save the template again/);
+  // Any other failure keeps the generic text.
+  const other = new ApiError({ code: "plan_overlap", message: "", scope: "settings", retryable: false });
+  expect(previewErrorKey(other)).toBe("This account already has an active plan.");
+  expect(previewErrorKey(new Error("boom"))).toBe("Failed to load plan preview");
+});
+
+it("knows a sentence for every pending reason the server can write", () => {
+  for (const code of ["worker_lost", "stream_drain_timeout", "stream_drain_cancelled", "stream_interrupted", "settlement_failed", "server_receipt_missing"]) {
+    expect(attemptReasonKey(code)).not.toBeNull();
+  }
+  expect(attemptReasonKey("not_a_reason")).toBeNull();
+  expect(attemptReasonKey(null)).toBeNull();
 });
