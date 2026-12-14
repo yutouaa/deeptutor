@@ -70,7 +70,9 @@ export function quotaMessage(
         : t("This week's quota is used up. Please contact the administrator.");
     }
     case "held":
-      return t("Your last reply is still being settled. Try again in a moment.");
+      return view.stuck
+        ? t("Some of your points are still being confirmed. If this lasts, please contact the administrator.")
+        : t("Your last reply is still being settled. Try again in a moment.");
     case "ok":
     case "tight":
       return null;

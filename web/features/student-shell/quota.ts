@@ -30,6 +30,11 @@ export interface QuotaView {
   expiresAt: string | null;
   /** When the weekly allowance refills, if it ever will before the plan ends. */
   resetAt: string | null;
+  /**
+   * Only for `held`: part of the points sit in a call whose final usage never
+   * arrived. That does not clear by itself; the administrator has to settle it.
+   */
+  stuck?: boolean;
 }
 
 /** Below this share the card turns yellow. */
@@ -102,8 +107,10 @@ export function quotaView(snapshot: PlanSnapshot | null | undefined): QuotaView 
     if (weekConsumed !== null && weekLimit !== null && weekConsumed >= weekLimit) {
       return { ...view, state: "week_exhausted" };
     }
-    // Something is still reserved by a reply that has not settled.
-    return { ...view, state: "held" };
+    // Something is still reserved by a reply that has not settled. Pending
+    // points are held until an administrator settles them, so waiting is no use.
+    const pending = units(snapshot.totals.pending_units);
+    return { ...view, state: "held", stuck: pending !== null && pending > ZERO };
   }
 
   const lowest = Math.min(totalPercent ?? 100, weekPercent ?? 100);

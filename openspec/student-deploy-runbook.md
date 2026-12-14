@@ -154,7 +154,7 @@ curl -sI http://student.example.com/login | head -3           # 自动跳到 htt
 
 ## 8. 上线前验收清单
 
-先在服务器上跑一遍自检，它替你核对下面第 1、2、9 条里能自动查的部分（容器 healthy、端口只绑本机、认证开着且注册已关、密钥文件权限；Cookie 的 `Secure` 属性仍要在浏览器里看），外加磁盘、备份和证书；失败项旁边写着怎么修：
+先在服务器上跑一遍自检，它替你核对下面第 1、2、9 条里能自动查的部分（容器 healthy、端口只绑本机、认证开着且注册已关、密钥文件权限；Cookie 的 `Secure` 属性仍要在浏览器里看），外加磁盘、备份和证书（微信机器人的总开关打开后，还会探两个微信地址能不能连出去、令牌文件的权限；微信那边的问题只算警告，不会半夜告警）；失败项旁边写着怎么修：
 
 ```bash
 python3 scripts/student_ops.py check --url https://student.example.com --verify-backup
@@ -172,27 +172,64 @@ python3 scripts/student_ops.py check --url https://student.example.com --verify-
 8. 三项人工检查（见本手册末尾）：真实照片、长流式、100 次调用。
 9. 密钥文件权限：`ls -l data/system/auth/` 里 `auth_secret` 和 `users.json` 都应是 `-rw-------`（只有属主能读）。
 
-## 9. 备份（每天一次，放到另一台机器上）
+## 9. 备份和告警（每天一次，放到另一台机器上；备份失败、站点出问题会发到群里）
 
 `scripts/backup_data.py` 只用标准库，服务不用停：SQLite 库（套餐账本 `plans.sqlite3`、各人的对话库）用 SQLite 自带的在线备份接口取一致快照并做完整性检查，
-其余文件原样打包；日志、解析缓存、Redis、`*.lock` 默认不进包。需要读 `data/`，用 root 跑。
+其余文件原样打包；日志、解析缓存、Redis、`*.lock` 默认不进包。需要读 `data/`，用 root 跑。`student_ops.py backup` 在它外面包了加密、同步到别处和失败告警。
+
+**先手动做一次，确认能用：**
 
 ```bash
 cd /srv/deeptutor
-python3 scripts/backup_data.py backup --data ./data --out /var/backups/deeptutor --keep 14
+python3 scripts/student_ops.py backup --out /var/backups/deeptutor --keep 14
 python3 scripts/backup_data.py verify /var/backups/deeptutor/deeptutor-backup-<时间>.tar.gz
 ```
 
-每天凌晨自动做（`/etc/cron.d/deeptutor-backup`）：
+**告警机器人（企业微信、钉钉、飞书的群机器人都行）。** 在群里加一个自定义机器人，拿到它的 webhook 地址，写进文件（地址是机密，别写在命令行里）：
 
-```text
-30 3 * * * root cd /srv/deeptutor && python3 scripts/backup_data.py backup --data ./data --out /var/backups/deeptutor --keep 14 >> /var/log/deeptutor-backup.log 2>&1
+```bash
+install -d -m 755 /etc/deeptutor
+install -m 600 /dev/null /etc/deeptutor/alert-webhook
+vi /etc/deeptutor/alert-webhook          # 只放一行地址
+python3 scripts/student_ops.py notify-test   # 群里应该收到一条"测试消息"
 ```
 
-- 失败时退出码非 0、错误写进日志；把退出码接到你习惯的告警渠道（邮件、企业微信或钉钉机器人都行），否则"备份其实一直在失败"没人知道。
-- **备份包是机密**：里面有登录密钥、模型密钥、学生的对话和照片。权限已是 600；同机备份只防误删，防不了整机损坏，
-  所以每天要同步到另一台机器或私有对象存储，上传前最好加密，例如 `gpg --symmetric --cipher-algo AES256 <文件>`（具体用 rclone、scp 还是厂商的命令行，看你用什么存储）。
-- 每月做一次恢复演练，确认备份真能用：
+钉钉的机器人要在安全设置里选"自定义关键词"并填 `DeepTutor`（消息都带这个词）；暂不支持"加签"。同一批失败 6 小时内只发一次，恢复时再发一条，只有"失败"才发，"警告"不发。
+
+**同步到另一台机器（备份放在同一块盘上防不了整机损坏）。** `--sync-cmd` 是备份完成后执行的命令，`{file}` 会换成备份文件，不经过 shell，所以路径里有空格也没事。
+想先加密：准备一个口令文件（权限 600），备份包用它做 AES256 对称加密后再传，传完本机的加密副本就删掉：
+
+```bash
+install -m 600 /dev/null /etc/deeptutor/backup-passphrase
+vi /etc/deeptutor/backup-passphrase       # 一行足够长的口令；另存一份到密码管理器——丢了它，异地备份就打不开
+python3 scripts/student_ops.py backup --out /var/backups/deeptutor --keep 14 --notify \
+  --gpg-passphrase-file /etc/deeptutor/backup-passphrase \
+  --sync-cmd 'rclone copyto {file} 你的远端:deeptutor-backups/'
+```
+
+`rclone`、`scp` 还是厂商自己的命令行都行，只要退出码 0 代表传成功（非 0 会发告警）。想看这条命令和自己的存储对不对得上，先手动跑一次，再去远端看文件在不在。
+用异地副本恢复时先解密，再走下面第 11 节的 `restore`：
+
+```bash
+gpg --batch --pinentry-mode loopback --passphrase-file /etc/deeptutor/backup-passphrase -d <文件>.tar.gz.gpg > /tmp/restore.tar.gz
+python3 scripts/backup_data.py verify /tmp/restore.tar.gz
+```
+
+**装定时任务。** 先预览，再安装（要 root；把域名和同步命令换成你的）：
+
+```bash
+python3 scripts/student_ops.py cron --url https://student.example.com \
+  --gpg-passphrase-file /etc/deeptutor/backup-passphrase --sync-cmd 'rclone copyto {file} 你的远端:deeptutor-backups/'
+python3 scripts/student_ops.py cron --install --url https://student.example.com \
+  --gpg-passphrase-file /etc/deeptutor/backup-passphrase --sync-cmd 'rclone copyto {file} 你的远端:deeptutor-backups/'
+```
+
+它写 `/etc/cron.d/deeptutor-ops`，里面两条：每天 03:30 备份；每 10 分钟自检一次（`check --quiet --notify`：一切正常不出声，有失败才发告警）。
+这套告警盯得住的：备份没做成、备份超过 30 小时没更新、容器挂了、端口被暴露、认证被关、证书快到期、磁盘快满。
+盯不住的是**整台服务器或它的网络都挂了**（脚本跑不起来就发不出告警），所以第 10 节的外部探活仍然要接。
+
+- **备份包是机密**：里面有登录密钥、模型密钥、学生的对话和照片。权限已是 600；同机备份只防误删。
+- 每月做一次恢复演练，确认备份真能用（先解密，如果加密过）：
 
   ```bash
   python3 scripts/backup_data.py restore /var/backups/deeptutor/<某个备份>.tar.gz --to /tmp/restore-drill
