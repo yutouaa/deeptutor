@@ -1,85 +1,63 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { GraduationCap, MessageCircle, Plus, TriangleAlert, Unlink, UsersRound } from "lucide-react";
+import { Link2, Plus, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { inputClass } from "@/components/settings/shared";
+import { inputClass, subPanelClass } from "@/components/settings/shared";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { unbindWechatBot, WechatApiError, type WechatBot } from "@/lib/wechat-api";
-import { Button, cn, Field, StatusChip } from "@/shared/ui";
+import { Button, cn } from "@/shared/ui";
 import { BindPanel } from "./BindPanel";
-import { BotStatusChip } from "./BotStatusChip";
 import { formatWhen, wechatProblemText } from "./copy";
+import { BotStatus, BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE, StatusLabel } from "./ui";
 import { useBindingFlow } from "./use-binding-flow";
 import { useWechatOverview } from "./use-overview";
 
-/** 手机上按钮不低于 44px，桌面回到应用的标准高度。 */
-const TOUCH = "min-h-11 sm:min-h-10";
+const ERROR = "text-[12.5px] leading-relaxed text-red-600 dark:text-red-400";
+const WARN = "text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400";
 
 /**
- * 一个连接的一行：左边小图标，右边是名字、状态标签和说明。
- * 按钮手机上放在说明下面，宽屏上放在这一行的右边。
- * 学生自己的和每位家长的都用它，所以三处长得一样。
+ * 一个连接的一行：名字和状态在左，按钮在右（手机上按钮放在下面）。
+ * 学生自己的和每位家长的都用它，所以长得一样。骨架照官方设置页的 `SettingRow`。
  */
 function ConnectionRow({
-  icon,
   title,
   heading = false,
-  chip,
+  status,
   actions,
-  quietActions = false,
   testId,
   children,
 }: {
-  icon: ReactNode;
   title: string;
   /** 学生自己那一行的名字是小节标题，家长的只是名字。 */
   heading?: boolean;
-  chip?: ReactNode;
+  status?: ReactNode;
   actions?: ReactNode;
-  /** 按钮只有无边框的文字按钮时，手机上让它多往下靠一点，省掉透明点击区的空白。 */
-  quietActions?: boolean;
   testId?: string;
   children?: ReactNode;
 }) {
   const Title = heading ? "h3" : "p";
   return (
-    <div className="flex gap-3" data-testid={testId}>
-      <span
-        aria-hidden
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground"
-      >
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1 sm:flex sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
-          {/* 状态标签会在后台刷新时变（等待配对 → 已连接），所以设成礼貌播报。 */}
-          <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1" aria-live="polite">
-            <Title className="text-sm font-medium text-foreground">{title}</Title>
-            {chip}
-          </div>
-          {children}
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6" data-testid={testId}>
+      <div className="min-w-0 flex-1">
+        {/* 状态会在后台刷新时变（等待配对 → 已连接），所以设成礼貌播报。 */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
+          <Title className={ROW_TITLE}>{title}</Title>
+          {status}
         </div>
-        {actions ? (
-          <div
-            className={cn(
-              "mt-1 flex shrink-0 flex-wrap items-center gap-2 sm:mt-0",
-              quietActions && "-mb-2 sm:mb-0",
-            )}
-          >
-            {actions}
-          </div>
-        ) : null}
+        {children}
       </div>
+      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
 
-const META = "text-pretty text-xs leading-5 text-muted-foreground";
-
 /**
  * 学生账号页里的「微信」卡片：绑自己的学习机器人，也可以请家长绑一个，
  * 家长在微信里收到学习情况的简报。总开关没开、或这不是学生账号时整张卡片不出现。
+ *
+ * 外观沿用官方：卡片和同一页的其他卡片一样；里面的行、说明字号、状态点、按钮和
+ * 二维码面板都是官方设置页、官方扫码面板的写法（见 `./ui.tsx`）。
  */
 export function StudentWechatCard() {
   const { t, i18n } = useTranslation();
@@ -141,8 +119,7 @@ export function StudentWechatCard() {
 
   const startFailure = (role: "student" | "parent") =>
     binding.startFailure && binding.startFailure.role === role ? (
-      <p role="alert" className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-destructive">
-        <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
+      <p role="alert" className={cn(ERROR, "mt-3")}>
         {wechatProblemText(t, binding.startFailure.code)}
       </p>
     ) : null;
@@ -159,7 +136,7 @@ export function StudentWechatCard() {
       />
     ) : null;
 
-  /** 解除是次要操作：没有边框的文字按钮；单独一个时让文字和上面的说明左对齐。 */
+  /** 解除是次要操作：没有边框的文字按钮，悬停变红（官方「已关联的账号」列表也是这样）。 */
   const disconnectButton = (bot: WechatBot, alone = true) => (
     <Button
       variant="ghost"
@@ -167,114 +144,111 @@ export function StudentWechatCard() {
         setRemoveError("");
         setRemoveTarget(bot);
       }}
-      icon={<Unlink aria-hidden className="h-4 w-4" />}
+      icon={<Unlink aria-hidden className="h-3.5 w-3.5" />}
       // 家长可能有两位，两个按钮看起来一样：读屏软件要能分清是哪一位。
       aria-label={
-        bot.role === "parent"
-          ? t("Disconnect WeChat: {{who}}", { who: bot.label || t("Parent") })
-          : undefined
+        bot.role === "parent" ? t("Disconnect: {{who}}", { who: bot.label || t("Parent") }) : undefined
       }
-      className={cn(TOUCH, "px-3", alone && "-ml-3 sm:ml-0 sm:-mr-3")}
+      className={cn(
+        BUTTON_SIZE,
+        "hover:text-red-600 dark:hover:text-red-400",
+        // 只有这一个文字按钮时，让它的字和上面的说明左对齐
+        alone && "-ml-3.5 sm:ml-0 sm:-mr-3.5",
+      )}
     >
-      {t("Disconnect WeChat")}
+      {t("Disconnect")}
     </Button>
   );
 
+  // 判断放在变量里：下面直接用的时候类型已经收窄成非空。
+  const studentActive = studentBot?.state === "active" ? studentBot : null;
+  const studentPending = studentBot?.state === "pending" ? studentBot : null;
+  const studentRescan = studentBot?.state === "needs_rescan" ? studentBot : null;
+
   return (
     <section
-      className="rounded-2xl border border-border bg-card p-5 shadow-sm"
+      className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
       data-testid="wechat-card"
     >
-      <header className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-success-surface text-success"
-        >
-          <MessageCircle className="h-5 w-5" />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">{t("Study on WeChat")}</h2>
-          <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-            {t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
-          </p>
-        </div>
-      </header>
+      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Study on WeChat")}</h2>
+      <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+        {t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
+      </p>
 
-      <div className="mt-4 divide-y divide-border border-t border-border">
+      <div className="mt-3">
         <section className="py-4">
           <ConnectionRow
             heading
-            icon={<GraduationCap aria-hidden className="h-4 w-4" />}
             title={t("My WeChat")}
-            chip={
+            status={
               studentBot ? (
-                <BotStatusChip bot={studentBot} />
+                <BotStatus bot={studentBot} />
               ) : (
-                <StatusChip tone="neutral">{t("Not connected")}</StatusChip>
+                <StatusLabel tone="off">{t("Not connected")}</StatusLabel>
               )
             }
-            quietActions={studentBot?.state === "active" || studentBot?.state === "pending"}
             actions={
-              studentBot?.state === "active" || studentBot?.state === "pending"
-                ? disconnectButton(studentBot)
-                : studentBot?.state === "needs_rescan" && flowRole !== "student"
+              studentActive || studentPending
+                ? disconnectButton((studentActive ?? studentPending) as WechatBot)
+                : studentRescan && flowRole !== "student"
                   ? (
                       <>
-                        <Button
-                          onClick={() => connectStudent(studentBot)}
-                          loading={binding.starting}
-                          className={TOUCH}
-                        >
+                        <Button onClick={() => connectStudent(studentRescan)} loading={binding.starting} className={BUTTON_SIZE}>
                           {t("Scan again")}
                         </Button>
-                        {disconnectButton(studentBot, false)}
+                        {disconnectButton(studentRescan, false)}
                       </>
                     )
                   : undefined
             }
           >
-            {studentBot?.state === "active" ? (
-              <>
-                {lastMessage(studentBot) ? <p className={META}>{lastMessage(studentBot)}</p> : null}
-                <p className={META}>{t("In WeChat, send /帮助 to see what the bot can do.")}</p>
-              </>
+            {studentActive ? (
+              <div className="mt-1">
+                {lastMessage(studentActive) ? <p className={META_TEXT}>{lastMessage(studentActive)}</p> : null}
+                <p className={META_TEXT}>{t("In WeChat, send /帮助 to see what the bot can do.")}</p>
+              </div>
             ) : null}
 
-            {studentBot?.state === "pending" ? (
+            {studentPending ? (
               <>
-                <p className="text-sm leading-relaxed text-foreground">
+                <p className={cn(ROW_TEXT, "mt-1")}>
                   {t("Last step: open the ClawBot chat in WeChat and send it this number.")}
                 </p>
-                {studentBot.pair_code ? (
+                {studentPending.pair_code ? (
                   <p
-                    className="my-3 rounded-2xl border border-primary/25 bg-primary/10 py-4 text-center text-4xl font-semibold tabular-nums tracking-[0.35em] text-foreground"
+                    className={cn(
+                      subPanelClass,
+                      "my-3 py-4 text-center text-4xl font-semibold tabular-nums tracking-[0.35em] text-[var(--foreground)]",
+                    )}
                     data-testid="wechat-pair-code"
                   >
-                    {studentBot.pair_code}
+                    {studentPending.pair_code}
                   </p>
                 ) : (
-                  <p className="my-3 text-sm text-muted-foreground">{t("Getting the pairing number…")}</p>
+                  <p className={cn(ROW_TEXT, "my-3")}>{t("Getting the pairing number…")}</p>
                 )}
-                <p className={META}>{t("The number works for 10 minutes and only you can see it.")}</p>
+                <p className={META_TEXT}>{t("The number works for 10 minutes and only you can see it.")}</p>
               </>
             ) : null}
 
-            {studentBot?.state === "needs_rescan" ? (
-              <p role="alert" className="text-sm leading-relaxed text-warning-foreground">
+            {studentRescan ? (
+              <p role="alert" className={cn(WARN, "mt-1")}>
                 {t("The connection has expired. Scan the QR code again to continue.")}
               </p>
             ) : null}
 
             {!studentBot && flowRole !== "student" ? (
               <>
-                <p className={META}>{t("After connecting, you can ask the tutor questions right in WeChat.")}</p>
+                <p className={cn(ROW_TEXT, "mt-1")}>
+                  {t("After connecting, you can ask the tutor questions right in WeChat.")}
+                </p>
                 {needGuardian ? (
-                  <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/40 p-3 text-sm leading-relaxed text-foreground">
+                  <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-[13px] leading-relaxed text-[var(--foreground)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]">
                     <input
                       type="checkbox"
                       checked={guardianTick}
                       onChange={(event) => setGuardianTick(event.target.checked)}
-                      className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                     />
                     <span>
                       {t(
@@ -287,7 +261,8 @@ export function StudentWechatCard() {
                   onClick={() => connectStudent()}
                   disabled={needGuardian && !guardianTick}
                   loading={binding.starting && flowRole === null}
-                  className={cn(TOUCH, "mt-3 w-full sm:w-auto")}
+                  icon={<Link2 aria-hidden className="h-3.5 w-3.5" />}
+                  className={cn(BUTTON_SIZE, "mt-3 w-full sm:w-auto")}
                 >
                   {t("Connect my WeChat")}
                 </Button>
@@ -299,39 +274,33 @@ export function StudentWechatCard() {
           {startFailure("student")}
         </section>
 
-        <section className="py-4" aria-labelledby={parentsTitleId}>
+        <section className={cn(HAIRLINE, "py-4")} aria-labelledby={parentsTitleId}>
           <div className="flex items-center justify-between gap-3">
-            <h3 id={parentsTitleId} className="text-sm font-medium text-foreground">
+            <h3 id={parentsTitleId} className={ROW_TITLE}>
               {t("My parent's WeChat")}
             </h3>
-            <span className={cn(META, "tabular-nums")}>
+            <span className={cn(META_TEXT, "tabular-nums")}>
               {parents.length} / {overview.max_parent_bots}
             </span>
           </div>
-          <p className={cn(META, "mt-1")}>
+          <p className={cn(ROW_TEXT, "mt-1")}>
             {t(
               "A parent scans with their own WeChat and has to agree there. Then the bot sends them a short report of how often you studied and how much of your plan is left. Your chats are never shared.",
             )}
           </p>
 
           {parents.length > 0 ? (
-            <ul className="mt-4 divide-y divide-border">
+            <ul className="mt-3">
               {parents.map((bot) => (
-                <li key={bot.id} className="py-4 first:pt-0 last:pb-0">
+                <li key={bot.id} className={cn(HAIRLINE, "py-3.5 first:border-t-0 first:pt-0")}>
                   <ConnectionRow
                     testId="wechat-parent"
-                    icon={<UsersRound aria-hidden className="h-4 w-4" />}
                     title={bot.label || t("Parent")}
-                    chip={<BotStatusChip bot={bot} />}
-                    quietActions={bot.state !== "needs_rescan"}
+                    status={<BotStatus bot={bot} />}
                     actions={
                       <>
                         {bot.state === "needs_rescan" && flowRole !== "parent" ? (
-                          <Button
-                            onClick={() => connectParent(bot)}
-                            disabled={binding.starting}
-                            className={TOUCH}
-                          >
+                          <Button onClick={() => connectParent(bot)} disabled={binding.starting} className={BUTTON_SIZE}>
                             {t("Scan again")}
                           </Button>
                         ) : null}
@@ -340,17 +309,17 @@ export function StudentWechatCard() {
                     }
                   >
                     {bot.state === "pending" ? (
-                      <p className={META}>
+                      <p className={cn(META_TEXT, "mt-1")}>
                         {t(
                           "Your parent now needs to say hello to the bot in WeChat, then reply 同意 (agree) when it asks.",
                         )}
                       </p>
                     ) : null}
                     {bot.state === "active" && lastMessage(bot) ? (
-                      <p className={META}>{lastMessage(bot)}</p>
+                      <p className={cn(META_TEXT, "mt-1")}>{lastMessage(bot)}</p>
                     ) : null}
                     {bot.state === "needs_rescan" ? (
-                      <p role="alert" className="text-xs leading-5 text-warning-foreground">
+                      <p role="alert" className={cn(WARN, "mt-1")}>
                         {t("The connection has expired. Scan the QR code again to continue.")}
                       </p>
                     ) : null}
@@ -371,7 +340,8 @@ export function StudentWechatCard() {
                 connectParent();
               }}
             >
-              <Field label={t("Name for this parent")}>
+              <label className="block text-[12px] font-medium text-[var(--foreground)]">
+                {t("Name for this parent")}
                 <input
                   name="parent-label"
                   value={parentLabel}
@@ -381,28 +351,28 @@ export function StudentWechatCard() {
                   enterKeyHint="done"
                   maxLength={12}
                   // 手机上字号不小于 16px，否则 iPhone 一点输入框页面就会被放大。
-                  className={cn(inputClass, "text-base sm:text-[14px]")}
+                  className={cn(inputClass, "mt-1.5 text-base sm:text-[14px]")}
                 />
-              </Field>
+              </label>
               <Button
                 type="submit"
                 variant="secondary"
                 loading={binding.starting}
-                icon={<Plus aria-hidden className="h-4 w-4" />}
-                className={TOUCH}
+                icon={<Plus aria-hidden className="h-3.5 w-3.5" />}
+                className={BUTTON_SIZE}
               >
                 {t("Add a parent")}
               </Button>
             </form>
           ) : null}
           {!parentRoom ? (
-            <p className={cn(META, "mt-4")}>
+            <p className={cn(META_TEXT, "mt-4")}>
               {t("You can connect up to {{count}} parents.", { count: overview.max_parent_bots })}
             </p>
           ) : null}
         </section>
 
-        <p className={cn(META, "pt-4")}>
+        <p className={cn(HAIRLINE, META_TEXT, "pt-4")}>
           {t("WeChat can change or stop this feature at any time. The website always works.")}
         </p>
       </div>
@@ -411,7 +381,7 @@ export function StudentWechatCard() {
         open={removeTarget !== null}
         title={t("Disconnect this WeChat?")}
         tone="danger"
-        confirmLabel={t("Disconnect WeChat")}
+        confirmLabel={t("Disconnect")}
         busyLabel={t("Disconnecting…")}
         busy={removeBusy}
         onConfirm={() => void remove()}

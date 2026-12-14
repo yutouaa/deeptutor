@@ -7442,8 +7442,8 @@
   "Add a parent": "添加家长",
   "You can connect up to {{count}} parents.": "最多可以连接 {{count}} 位家长。",
   "WeChat can change or stop this feature at any time. The website always works.": "微信可能随时更改或停止这项功能，网页版始终可以使用。",
-  "Disconnect this WeChat?": "断开这个微信连接？",
-  "Disconnecting…": "正在断开…",
+  "Disconnect this WeChat?": "解除这个微信连接？",
+  "Disconnecting…": "正在解除…",
   "The bot stops sending reports to this parent. They can connect again at any time with a new scan. WeChat may still list it until they remove it there.": "机器人将不再向这位家长发送报告。之后可随时重新扫码连接。在对方自己的微信里移除之前，微信中可能仍会显示它。",
   "The bot stops answering. You can connect again at any time. WeChat may still list it until you remove it there.": "机器人将不再回答。你可以随时重新连接。在你自己的微信里移除之前，微信中可能仍会显示它。",
   "WeChat bots": "微信机器人",
@@ -7451,7 +7451,6 @@
   "Allow WeChat connections": "允许微信连接",
   "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.": "默认关闭。开启前请先阅读部署手册里的微信一节。关闭会暂停所有机器人，已有的连接会保留。",
   "No WeChat connections yet.": "还没有微信连接。",
-  "Last message": "最近消息",
   "Student's bot": "学生的机器人",
   "Parent's bot": "家长的机器人",
   "The bot stops answering. The student can connect again at any time with a new scan.": "机器人将不再回答。学生可以随时重新扫码连接。",
@@ -7476,6 +7475,6 @@
   "Bots connected: {{running}}": "已连接 {{running}} 个机器人",
   "A student connects from their own account page, and the bot shows up here.": "学生在自己的账号页里点“连接我的微信”后，机器人就会出现在这里。",
   "No messages yet": "还没有消息",
-  "Disconnect WeChat": "断开连接",
-  "Disconnect WeChat: {{who}}": "断开连接：{{who}}"
+  "Disconnect: {{who}}": "解除关联：{{who}}",
+  "Master switch": "总开关"
 }

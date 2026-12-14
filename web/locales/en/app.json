@@ -7451,7 +7451,6 @@
   "Allow WeChat connections": "Allow WeChat connections",
   "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.": "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.",
   "No WeChat connections yet.": "No WeChat connections yet.",
-  "Last message": "Last message",
   "Student's bot": "Student's bot",
   "Parent's bot": "Parent's bot",
   "The bot stops answering. The student can connect again at any time with a new scan.": "The bot stops answering. The student can connect again at any time with a new scan.",
@@ -7476,6 +7475,6 @@
   "Bots connected: {{running}}": "Bots connected: {{running}}",
   "A student connects from their own account page, and the bot shows up here.": "A student connects from their own account page, and the bot shows up here.",
   "No messages yet": "No messages yet",
-  "Disconnect WeChat": "Disconnect WeChat",
-  "Disconnect WeChat: {{who}}": "Disconnect WeChat: {{who}}"
+  "Disconnect: {{who}}": "Disconnect: {{who}}",
+  "Master switch": "Master switch"
 }

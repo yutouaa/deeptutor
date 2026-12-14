@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleCheck, GraduationCap, MessageCircle, RefreshCw, TriangleAlert, Unlink, UsersRound } from "lucide-react";
+import { Loader2, RefreshCw, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { pageActionClass } from "@/components/layout/FeaturePage";
+import { SettingRow, SettingSection, SettingsPageHeader } from "@/components/settings/shared";
 import { Toggle } from "@/components/settings/Toggle";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
@@ -14,9 +16,9 @@ import {
   type WechatAdminView,
   type WechatBotState,
 } from "@/lib/wechat-api";
-import { Button, EmptyState, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
-import { BotStatusChip } from "./BotStatusChip";
+import { Button, cn, InlineAlert } from "@/shared/ui";
 import { formatWhen, wechatProblemText } from "./copy";
+import { BotStatus, BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE, StatusLabel } from "./ui";
 
 /** 需要人处理的排前面：要重新扫码的，其次还在等对方的，正常的放最后（同一档保持服务器给的顺序）。 */
 const URGENCY: Record<WechatBotState, number> = { needs_rescan: 0, pending: 1, active: 2 };
@@ -24,6 +26,9 @@ const URGENCY: Record<WechatBotState, number> = { needs_rescan: 0, pending: 1, a
 /**
  * 管理员页：微信机器人的总开关，和每个学生名下的机器人一览。
  * 管理员不能替学生绑定（每个人只能用自己的微信扫码），只能看、停、解绑。
+ *
+ * 外观照官方设置页：页头、区块、行都用官方设置页的同一批组件（`SettingsPageHeader`、
+ * `SettingSection`、`SettingRow`、`Toggle`），状态用官方的状态点，字体不另行指定。
  */
 export function AdminWechat() {
   const { t, i18n } = useTranslation();
@@ -99,23 +104,29 @@ export function AdminWechat() {
   );
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-3 md:mb-8">
-        <div className="min-w-0">
-          <h1 className="font-serif text-xl font-semibold text-foreground">{t("WeChat bots")}</h1>
-          <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">
-            {t("Students connect their own WeChat to study there, and a parent can follow how much they study.")}
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          onClick={refresh}
-          loading={loading}
-          icon={<RefreshCw aria-hidden className="h-4 w-4" />}
-        >
-          {t("Refresh")}
-        </Button>
-      </header>
+    <div className="max-w-3xl">
+      <SettingsPageHeader
+        title={t("WeChat bots")}
+        description={t(
+          "Students connect their own WeChat to study there, and a parent can follow how much they study.",
+        )}
+        actions={
+          <button
+            type="button"
+            onClick={refresh}
+            disabled={loading}
+            aria-busy={loading || undefined}
+            className={pageActionClass("secondary")}
+          >
+            {loading ? (
+              <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+            )}
+            {t("Refresh")}
+          </button>
+        }
+      />
 
       {error ? (
         <InlineAlert tone="danger" className="mb-4">
@@ -124,52 +135,43 @@ export function AdminWechat() {
       ) : null}
 
       {!view && loading ? (
-        <div className="space-y-4" aria-hidden>
-          <Skeleton className="h-32 rounded-2xl" />
-          <Skeleton className="h-52 rounded-2xl" />
-        </div>
+        <p className="flex items-center gap-2 text-[12.5px] text-[var(--muted-foreground)]">
+          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+          {t("Loading…")}
+        </p>
       ) : null}
 
       {view ? (
         <>
-          <section className="mb-6 rounded-2xl border border-border bg-card shadow-sm">
-            <div className="flex items-start justify-between gap-4 p-5">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">{t("Allow WeChat connections")}</h2>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  {t(
-                    "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.",
-                  )}
-                </p>
-              </div>
-              {/* 开关本身只有 36×20：用伪元素把可点的范围向四周放大，手机上也点得准。 */}
-              <span className="mt-0.5 shrink-0 [&>button]:relative [&>button]:before:absolute [&>button]:before:-inset-3 [&>button]:before:content-['']">
-                <Toggle
-                  checked={view.enabled}
-                  onChange={(next) => void toggle(next)}
-                  disabled={switching}
-                  label={t("Allow WeChat connections")}
-                />
-              </span>
-            </div>
+          <SettingSection title={t("Master switch")}>
+            <SettingRow
+              title={t("Allow WeChat connections")}
+              description={t(
+                "Off by default. Read the WeChat section of the deployment guide before turning it on. Turning it off pauses every bot and keeps the connections.",
+              )}
+              control={
+                // 开关本身只有 36×20：用伪元素把可点的范围向四周放大，手机上也点得准。
+                <span className="inline-flex [&>button]:relative [&>button]:before:absolute [&>button]:before:-inset-3 [&>button]:before:content-['']">
+                  <Toggle checked={view.enabled} onChange={(next) => void toggle(next)} disabled={switching} />
+                </span>
+              }
+            />
 
             {view.enabled ? (
               <div
                 data-testid="wechat-gateway-status"
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5 py-3 text-sm"
+                className={cn(HAIRLINE, "flex flex-wrap items-center gap-x-3 gap-y-1 py-3.5")}
               >
                 {gatewayAlive ? (
                   <>
-                    <StatusChip tone="success" icon={<CircleCheck aria-hidden className="h-3 w-3" />}>
-                      {t("Gateway running")}
-                    </StatusChip>
-                    <span className="text-muted-foreground">
+                    <StatusLabel tone="ok">{t("Gateway running")}</StatusLabel>
+                    <span className={META_TEXT}>
                       {t("Bots connected: {{running}}", { running: view.gateway?.running ?? 0 })}
                     </span>
                   </>
                 ) : (
-                  <p className="flex items-start gap-2 leading-relaxed text-warning-foreground">
-                    <TriangleAlert aria-hidden className="mt-1 h-4 w-4 shrink-0" />
+                  <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400">
+                    <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-400" />
                     {t(
                       "The gateway is not responding. Check that the server is running; it may also be restarting.",
                     )}
@@ -177,104 +179,71 @@ export function AdminWechat() {
                 )}
               </div>
             ) : null}
-          </section>
+          </SettingSection>
 
-          {view.bots.length === 0 ? (
-            <EmptyState
-              className="rounded-2xl border border-dashed border-border"
-              icon={<MessageCircle aria-hidden className="h-5 w-5" />}
-              title={t("No WeChat connections yet.")}
-              description={t(
-                "A student connects from their own account page, and the bot shows up here.",
-              )}
-            />
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-              {/* 手机上每一行叠成一张小卡片（学生、状态、身份、最近消息、解除），不用横着拖 */}
-              <table className="w-full text-left text-sm max-md:block md:min-w-[640px]">
-                <thead className="max-md:hidden">
-                  <tr className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      {t("Student")}
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      {t("Role")}
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      {t("Status")}
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-medium">
-                      {t("Last message")}
-                    </th>
-                    <th scope="col" className="px-4 py-3 text-right font-medium">
-                      {t("Actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="max-md:block">
-                  {rows.map((bot) => {
-                    const RoleIcon = bot.role === "student" ? GraduationCap : UsersRound;
-                    const roleText = bot.role === "student" ? t("Student's bot") : t("Parent's bot");
-                    const when = formatWhen(bot.last_active_at, i18n.language);
-                    return (
-                      <tr
-                        key={bot.id}
-                        className="border-b border-border last:border-b-0 md:hover:bg-muted/30 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3.5"
-                        data-testid="wechat-admin-row"
-                      >
-                        <td className="px-4 py-3.5 font-medium text-foreground max-md:col-start-1 max-md:row-start-1 max-md:p-0">
-                          {bot.username || bot.student_id}
-                        </td>
-                        <td className="px-4 py-3.5 text-foreground max-md:col-span-2 max-md:row-start-2 max-md:p-0 max-md:text-xs max-md:text-muted-foreground">
-                          <span className="inline-flex items-center gap-2">
-                            <RoleIcon aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-                            {roleText}
-                            {bot.label ? <span className="font-medium text-foreground">{bot.label}</span> : null}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 max-md:col-start-2 max-md:row-start-1 max-md:justify-self-end max-md:p-0">
-                          <BotStatusChip bot={bot} />
-                          {bot.error ? (
-                            <span className="mt-1 block font-mono text-xs text-muted-foreground">{bot.error}</span>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3.5 tabular-nums text-muted-foreground max-md:col-start-1 max-md:row-start-3 max-md:p-0 max-md:text-xs">
-                          {when ? (
-                            <>
-                              {/* 手机上没有表头，时间前面带一句「最近一条消息」；宽屏表头已经说了。 */}
-                              <span className="md:hidden">{t("Last message {{when}}", { when })}</span>
-                              <span className="max-md:hidden">{when}</span>
-                            </>
-                          ) : (
-                            t("No messages yet")
+          <SettingSection title={t("Connections")}>
+            {rows.length === 0 ? (
+              <div className="pb-4 pt-2">
+                <p className="text-[13px] font-medium text-[var(--foreground)]">{t("No WeChat connections yet.")}</p>
+                <p className={cn(ROW_TEXT, "mt-1")}>
+                  {t("A student connects from their own account page, and the bot shows up here.")}
+                </p>
+              </div>
+            ) : (
+              <ul>
+                {rows.map((bot) => {
+                  const roleText = bot.role === "student" ? t("Student's bot") : t("Parent's bot");
+                  const who = bot.username || bot.student_id;
+                  const when = formatWhen(bot.last_active_at, i18n.language);
+                  return (
+                    <li
+                      key={bot.id}
+                      className={cn(
+                        HAIRLINE,
+                        "flex flex-col gap-2 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
+                      )}
+                      data-testid="wechat-admin-row"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className={cn(ROW_TITLE, "break-all")}>{who}</span>
+                          <BotStatus bot={bot} />
+                        </div>
+                        <p className={cn(ROW_TEXT, "mt-1")}>
+                          {roleText}
+                          {bot.label ? <span className="text-[var(--foreground)]"> {bot.label}</span> : null}
+                        </p>
+                        <p className={META_TEXT}>
+                          {when ? t("Last message {{when}}", { when }) : t("No messages yet")}
+                        </p>
+                        {bot.error ? <p className={META_TEXT}>{bot.error}</p> : null}
+                      </div>
+                      <div className="shrink-0">
+                        <Button
+                          variant="ghost"
+                          onClick={() => {
+                            setRemoveError("");
+                            setTarget(bot);
+                          }}
+                          icon={<Unlink aria-hidden className="h-3.5 w-3.5" />}
+                          // 一页有很多行，每行都叫「解除关联」：读屏软件要能分清是谁的。
+                          aria-label={t("Disconnect: {{who}}", {
+                            who: [who, roleText, bot.label].filter(Boolean).join(" "),
+                          })}
+                          className={cn(
+                            BUTTON_SIZE,
+                            "-ml-3.5 hover:text-red-600 sm:ml-0 sm:-mr-3.5 dark:hover:text-red-400",
                           )}
-                        </td>
-                        <td className="px-4 py-2 text-right max-md:col-start-2 max-md:row-start-3 max-md:p-0">
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              setRemoveError("");
-                              setTarget(bot);
-                            }}
-                            icon={<Unlink aria-hidden className="h-4 w-4" />}
-                            // 一页有很多行，每行都叫「断开连接」：读屏软件要能分清是谁的。
-                            aria-label={t("Disconnect WeChat: {{who}}", {
-                              who: [bot.username || bot.student_id, roleText, bot.label]
-                                .filter(Boolean)
-                                .join(" "),
-                            })}
-                            className="min-h-11 px-3 md:min-h-9 max-md:-mr-3"
-                          >
-                            {t("Disconnect WeChat")}
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                        >
+                          {t("Disconnect")}
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </SettingSection>
         </>
       ) : null}
 
@@ -282,16 +251,14 @@ export function AdminWechat() {
         open={target !== null}
         title={t("Disconnect this WeChat?")}
         tone="danger"
-        confirmLabel={t("Disconnect WeChat")}
+        confirmLabel={t("Disconnect")}
         busyLabel={t("Disconnecting…")}
         busy={removeBusy}
         onConfirm={() => void remove()}
         onCancel={() => setTarget(null)}
       >
         <p>
-          {t(
-            "The bot stops answering. The student can connect again at any time with a new scan.",
-          )}
+          {t("The bot stops answering. The student can connect again at any time with a new scan.")}
         </p>
         {removeError ? (
           <p role="alert" className="mt-2 text-destructive">

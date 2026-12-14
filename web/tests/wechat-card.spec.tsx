@@ -400,14 +400,14 @@ describe("the student bot after it is connected", () => {
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText(/^Last message .*2026/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect WeChat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     const dialog = screen.getByRole("alertdialog");
     expect(
       within(dialog).getByText("The bot stops answering. You can connect again at any time. WeChat may still list it until you remove it there."),
     ).toBeInTheDocument();
     expect(sent("DELETE", /\/api\/wechat\/bots\//)).toHaveLength(0);
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect WeChat" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     await flush();
     expect(sent("DELETE", /\/api\/wechat\/bots\/b1$/)).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -423,8 +423,8 @@ describe("the student bot after it is connected", () => {
       init?.method === "DELETE" ? answer(404, { detail: { code: "unknown_bot" } }) : normal(url, init),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect WeChat" }));
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect WeChat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disconnect" }));
     await flush();
     expect(within(screen.getByRole("alertdialog")).getByRole("alert")).toHaveTextContent(
       "That connection no longer exists. Refresh the page.",
@@ -486,7 +486,7 @@ describe("the parents' bots", () => {
     });
     await mount(world);
     fireEvent.click(
-      within(screen.getByTestId("wechat-parent")).getByRole("button", { name: "Disconnect WeChat: Dad" }),
+      within(screen.getByTestId("wechat-parent")).getByRole("button", { name: "Disconnect: Dad" }),
     );
     expect(
       within(screen.getByRole("alertdialog")).getByText(

@@ -186,14 +186,14 @@ describe("the WeChat admin page", () => {
     // 每一行的按钮都叫「断开连接」，读屏软件靠名字分清是谁的
     fireEvent.click(
       within(screen.getAllByTestId("wechat-admin-row")[0]).getByRole("button", {
-        name: "Disconnect WeChat: xiaoming Student's bot",
+        name: "Disconnect: xiaoming Student's bot",
       }),
     );
     const dialog = screen.getByRole("alertdialog");
     expect(sent("DELETE", /\/admin\/bots\//)).toHaveLength(0);
 
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect WeChat" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
     });
     expect(sent("DELETE", /\/admin\/bots\/b1$/)).toHaveLength(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -211,8 +211,8 @@ describe("the WeChat admin page", () => {
       ],
     });
     await mount();
-    expect(screen.getByRole("button", { name: "Disconnect WeChat: xiaoming Parent's bot Mom" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Disconnect WeChat: xiaoming Parent's bot Dad" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect: xiaoming Parent's bot Mom" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect: xiaoming Parent's bot Dad" })).toBeInTheDocument();
   });
 
   it("says so when the page could not be loaded", async () => {
