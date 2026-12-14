@@ -53,6 +53,9 @@ cat > data/user/settings/auth.json <<'EOF'
 EOF
 ```
 
+不想手写的话运行 `python3 scripts/student_ops.py init`：`auth.json` 不存在才会写（内容同上），已有的文件它**不会改**，
+只会在里面有不安全的设置（认证关着、`cookie_secure` 不是 true）时告诉你哪里要改。
+
 - `enabled: true`：打开登录。此时还没有任何账号，**第一个到 `/register` 的人会成为管理员**，所以第 5 步必须在对外开放之前做完。
 - `cookie_secure: true`：登录 Cookie 只走 HTTPS（`SameSite=None; Secure`）。所以第 6 步配好 HTTPS 之前，只有本机回环地址（走隧道）能登录，别的地址登不上。
 - `token_expire_hours`：登录有效期，当前 24 小时，要不要改由 yu 定。
@@ -67,6 +70,13 @@ EOF
 
 ```bash
 cd /srv/deeptutor
+python3 scripts/student_ops.py up
+```
+
+`student_ops.py up` 永远带上两个 `-f`，在 `auth.json` 没写好时拒绝启动，启动后等 `deeptutor` 变 healthy 再自检一遍（第 8 步用的同一套检查）。
+它做的事等价于这条长命令，需要时也可以手敲：
+
+```bash
 python3 scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d --build
 ```
 
@@ -84,13 +94,14 @@ ss -ltn | grep -E ':(3782|8001|8090)\b'      # 只有 3782 和 8001，监听地�
 curl -s http://127.0.0.1:8001/health/ready   # {"status":"ready"}
 ```
 
-再从你自己的电脑上确认外面进不来（把 IP 换成服务器公网 IP，预期超时或拒绝）：
+再从你自己的电脑上确认外面进不来（仓库在你电脑上有一份就行，把 IP 换成服务器公网 IP；内部端口都应是"连不上（正确）"）：
 
 ```bash
-curl -m 5 http://<服务器公网IP>:3782/ ; curl -m 5 http://<服务器公网IP>:8001/health/ready
+python3 scripts/student_ops.py outside-check <服务器公网IP>
+# 等价的手动版：curl -m 5 http://<服务器公网IP>:3782/ ; curl -m 5 http://<服务器公网IP>:8001/health/ready
 ```
 
-以后每次升级、重启都用同一条命令（`up -d --build`）。**两个 `-f` 一个都不能少**：只用 `docker-compose.yml` 会把 8001、3782、8090 发布到所有网卡；什么 `-f` 都不带，Compose 会优先读仓库里的 `compose.yaml`（那是给 rootless Podman 准备的另一套配置，没有沙箱服务），同样不是学生版要的。
+以后每次升级、重启都用同一条命令（`student_ops.py up`，回滚时加 `--no-build`）。**两个 `-f` 一个都不能少**：只用 `docker-compose.yml` 会把 8001、3782、8090 发布到所有网卡；什么 `-f` 都不带，Compose 会优先读仓库里的 `compose.yaml`（那是给 rootless Podman 准备的另一套配置，没有沙箱服务），同样不是学生版要的。
 
 ## 5. 建管理员：走 SSH 隧道，赶在对外开放之前 ⚠️
 
@@ -143,7 +154,13 @@ curl -sI http://student.example.com/login | head -3           # 自动跳到 htt
 
 ## 8. 上线前验收清单
 
-逐条打勾，任何一条不过就先别邀请学生：
+先在服务器上跑一遍自检，它替你核对下面第 1、2、9 条里能自动查的部分（容器 healthy、端口只绑本机、认证开着且注册已关、密钥文件权限；Cookie 的 `Secure` 属性仍要在浏览器里看），外加磁盘、备份和证书；失败项旁边写着怎么修：
+
+```bash
+python3 scripts/student_ops.py check --url https://student.example.com --verify-backup
+```
+
+第 3 到 8 条要人在真手机、真域名上做，脚本代替不了。逐条打勾，任何一条不过就先别邀请学生：
 
 1. `docker ps` 里 `deeptutor` 是 healthy，端口只绑 127.0.0.1；外网 `curl` 3782 / 8001 不通（第 4 步）。
 2. 注册已关闭（第 5 步两条 curl 都对）；管理员用域名登录成功，Cookie 带 `Secure`。
@@ -185,7 +202,7 @@ python3 scripts/backup_data.py verify /var/backups/deeptutor/deeptutor-backup-<�
 
 ## 10. 日常和升级
 
-每周花五分钟：`df -h /` 和 `du -sh data`（学生照片会一直涨）；后台「套餐与加包」页的「待核对」「停用的计量器」两个标签页有没有新条目
+每周花五分钟：`python3 scripts/student_ops.py check --url https://student.example.com`（磁盘剩余、备份够不够新、证书还剩几天都在里面）、`du -sh data`（学生照片会一直涨）；后台「套餐与加包」页的「待核对」「停用的计量器」两个标签页有没有新条目
 （计量器被自动停用时学生会突然看不到模型，目前没有主动提醒）；`tail /var/log/deeptutor-backup.log`。
 再接一个外部探活（云厂商的站点监控即可）盯 `https://student.example.com/login`。
 
@@ -199,10 +216,10 @@ Docker 部署里照片不在学生自己的目录下，而在共用工作区（�
 ```bash
 python3 scripts/backup_data.py backup --data ./data --out /var/backups/deeptutor --keep 14
 git fetch origin && git checkout <新提交>
-python3 scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d --build
+python3 scripts/student_ops.py up
 ```
 
-回滚：`git checkout <上一个提交>` 后再跑同一条 `up -d --build`。升级之间一般不需要迁移数据；
+回滚：`git checkout <上一个提交>` 后再跑 `python3 scripts/student_ops.py up --no-build`（镜像还在时不用重建；不在就去掉 `--no-build`）。升级之间一般不需要迁移数据；
 如果新版改过数据格式，旧版可能读不了，这时用升级前的备份恢复（下一节）。
 
 ## 11. 出问题时

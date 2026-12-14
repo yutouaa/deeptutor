@@ -89,7 +89,7 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 账号类型 `student`（`deeptutor/multi_user/student_access.py`）：只有问答、解题、出题和图片附件，其余一律由**服务端**拒绝，不靠前端隐藏。聊天以外的路由默认拒绝，所以每新增一条路由（包括合并上游新增的）都要决定学生能不能用：`tests/multi_user/test_student_access.py` 里固定了学生能进的路由清单（`_STUDENT_REACHABLE`）和 auth 路由器里「登录即可进」的清单（`_AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT`），新增路由会让它们失败，到那一刻再决定，列进清单或加进 `STUDENT_DENIED_ROUTES` / `STUDENT_DENIED_PREFIXES`。浏览器端的学生外壳在 `web/features/student-shell/`，管理员后台在 `web/app/(admin)/admin/`（总览按紧急程度列出每位学生的套餐，手机上能用）。账号被删、停用或改密码后旧登录立即失效（`token_version`，见 `services/auth.py`），登录有尝试次数限制（`services/login_throttle.py`，进程内存，单 worker）。删学生账号时先停用、再清掉他的个人数据（聊天库、照片、记忆、授权、密钥，见 `multi_user/purge.py`），最后才删账号；套餐流水和审计日志保留，清理没做完账号保持停用、再删一次可重试。Docker 部署（设了 `DEEPTUTOR_WORKSPACE_ROOT`）里照片在共用工作区的 `outputs/.deeptutor/chat/` 下，不在 `data/users/<uid>`；新增存放个人数据的位置时要同步 `purge.py`，`tests/multi_user/test_student_data_purge.py` 会拿应用自己写的路径去对照。学生「问答」回合的系统提示里多一块 `student_tutoring_policy`（辅导守则：先看作答、找卡点、按需要给提示、用新题检验；`agents/loop/prompt_blocks.py` 的 `_student_tutoring_policy`，文案在 `agents/chat/prompts/{zh,en}/agentic_chat.yaml`）。解题、出题模式和其他账号都不加；这段每个学生请求都带一次，改文案时守住篇幅，测试在 `tests/agents/chat/test_student_tutoring_policy.py`。
 
-上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/backup_data.py`。
+上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/student_ops.py`（`init` / `up` / `check` / `outside-check`：带学生版覆盖文件启动、整机自检）、`scripts/backup_data.py`。
 
 ### 前端
 
