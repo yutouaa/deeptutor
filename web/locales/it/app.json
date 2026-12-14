@@ -2729,7 +2729,6 @@
   "Demoting…": "Retrocessione...",
   "{{role}} · joined {{date}}": "{{role}} · si è unito a {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "Ciò rimuove permanentemente l'account e le sue assegnazioni. Questa operazione non può essere annullata.",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Ciò rimuove permanentemente gli account {{count}} e le relative assegnazioni. Questa operazione non può essere annullata.",
   "Admins can manage users and assignments, and work in the shared main workspace.": "Gli amministratori possono gestire utenti e assegnazioni e lavorare nell'area di lavoro principale condivisa.",
   "They will lose access to the admin area and switch to their own assigned workspace.": "Perderanno l'accesso all'area di amministrazione e passeranno allo spazio di lavoro assegnato.",
   "Username (or email)": "Nome utente (o email)",
@@ -7424,5 +7423,8 @@
   "Give a student a plan": "Give a student a plan",
   "See why models cannot be sold": "See why models cannot be sold",
   "Open students": "Open students",
-  "Open plans": "Open plans"
+  "Open plans": "Open plans",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again."
 }

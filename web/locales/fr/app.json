@@ -3543,7 +3543,6 @@
   "Select displayed users": "Sélectionner les utilisateurs affichés",
   "Select {{username}}": "Sélectionner {{username}}",
   "Delete users": "Supprimer les utilisateurs",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Cette action supprime définitivement {{count}} comptes et leurs affectations. Elle est irréversible.",
   "Failed to delete users": "Échec de la suppression des utilisateurs",
   "{{count}} users could not be deleted: {{users}}": "{{count}} utilisateurs n'ont pas pu être supprimés : {{users}}",
   "Keep a local folder as a source. Uploads copy files once; links remember the source for manual synchronization.": "Conservez un dossier local comme source. Les importations copient les fichiers une seule fois. Les liaisons conservent la source pour une synchronisation manuelle.",
@@ -7424,5 +7423,8 @@
   "Give a student a plan": "Attribuer un forfait à un élève",
   "See why models cannot be sold": "Voir pourquoi les modèles ne peuvent pas être vendus",
   "Open students": "Ouvrir les élèves",
-  "Open plans": "Ouvrir les forfaits"
+  "Open plans": "Ouvrir les forfaits",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "Le compte élève, ses conversations et ses photos seront supprimés définitivement. L'historique du forfait est conservé. Cette action est irréversible.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "Cette action supprime définitivement {{count}} comptes. Les conversations et les photos d'un élève sont supprimées avec son compte ; l'historique des forfaits est conservé. Elle est irréversible.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "Le compte a été désactivé, mais certaines conversations ou photos n'ont pas pu être supprimées. Consultez le journal du serveur, puis supprimez de nouveau le compte."
 }

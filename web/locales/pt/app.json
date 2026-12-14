@@ -2607,7 +2607,6 @@
   "Demoting…": "Rebaixando…",
   "{{role}} · joined {{date}}": "{{role}} · entrou em {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "Esta ação remove permanentemente a conta e suas atribuições. Isso não pode ser desfeito.",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Esta ação remove permanentemente {{count}} contas e suas atribuições. Isso não pode ser desfeito.",
   "Admins can manage users and assignments, and work in the shared main workspace.": "Administradores podem gerenciar usuários e atribuições e trabalhar no espaço de trabalho principal compartilhado.",
   "They will lose access to the admin area and switch to their own assigned workspace.": "Este usuário perderá o acesso à área administrativa e passará a usar seu próprio espaço de trabalho atribuído.",
   "Username (or email)": "Nome de usuário (ou e-mail)",
@@ -7100,5 +7099,8 @@
   "Give a student a plan": "Atribuir um plano a um aluno",
   "See why models cannot be sold": "Ver por que os modelos não podem ser vendidos",
   "Open students": "Abrir alunos",
-  "Open plans": "Abrir planos"
+  "Open plans": "Abrir planos",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "Esta ação remove permanentemente a conta do aluno, com as conversas e as fotos. O registro do plano é mantido. Isso não pode ser desfeito.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "Esta ação remove permanentemente {{count}} contas. As conversas e as fotos de um aluno são excluídas junto com a conta; os registros dos planos são mantidos. Isso não pode ser desfeito.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "A conta foi desativada, mas algumas conversas ou fotos não puderam ser removidas. Verifique o log do servidor e exclua a conta novamente."
 }

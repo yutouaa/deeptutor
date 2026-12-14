@@ -2748,7 +2748,6 @@
   "Demoting…": "正在降级…",
   "{{role}} · joined {{date}}": "{{role}} · 注册于 {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "这将永久删除该账户及其分配，且无法撤销。",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "这将永久删除 {{count}} 个账户及其分配，且无法撤销。",
   "Admins can manage users and assignments, and work in the shared main workspace.": "管理员可以管理用户和分配，并在共享的主工作区中操作。",
   "They will lose access to the admin area and switch to their own assigned workspace.": "该用户将无法再访问管理区域，并切换到分配给自己的工作区。",
   "Username (or email)": "用户名（或邮箱）",
@@ -7406,5 +7405,8 @@
   "Give a student a plan": "给一位学生开通套餐",
   "See why models cannot be sold": "看看为什么模型卖不了",
   "Open students": "打开学生用户",
-  "Open plans": "打开套餐页"
+  "Open plans": "打开套餐页",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "这将永久删除学生账号及其聊天记录和照片，套餐记录会保留，且无法撤销。",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "这将永久删除 {{count}} 个账户。学生账号的聊天记录和照片会一并删除，套餐记录会保留，且无法撤销。",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "账号已停用，但部分聊天记录或照片没能删掉。请查看服务器日志，处理后再删除一次。"
 }

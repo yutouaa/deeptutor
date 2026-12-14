@@ -2729,7 +2729,6 @@
   "Demoting…": "Lefokozás…",
   "{{role}} · joined {{date}}": "{{role}} · csatlakozott: {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "Ez véglegesen eltávolítja a fiókot és a hozzárendeléseit. Ez nem vonható vissza.",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Ez véglegesen eltávolít {{count}} fiókot és a hozzárendeléseiket. Ez nem vonható vissza.",
   "Admins can manage users and assignments, and work in the shared main workspace.": "Az adminisztrátorok kezelhetik a felhasználókat és a hozzárendeléseket, és a közös fő munkaterületen dolgozhatnak.",
   "They will lose access to the admin area and switch to their own assigned workspace.": "Elveszítik a hozzáférést az adminfelülethez, és a saját, hozzájuk rendelt munkaterületükre váltanak.",
   "Username (or email)": "Felhasználónév (vagy e-mail)",
@@ -7406,5 +7405,8 @@
   "Give a student a plan": "Give a student a plan",
   "See why models cannot be sold": "See why models cannot be sold",
   "Open students": "Open students",
-  "Open plans": "Open plans"
+  "Open plans": "Open plans",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again."
 }

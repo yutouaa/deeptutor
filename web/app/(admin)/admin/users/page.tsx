@@ -212,11 +212,14 @@ export default function AdminUsersPage() {
       setConfirmTarget(null);
       setActionError(
         e instanceof Error
-          ? e.message
+          ? t(e.message)
           : confirmTarget.kind === "delete"
             ? t("Failed to delete user")
             : t("Failed to update the account"),
       );
+      // A student's account is switched off before their data is removed, so a failed delete
+      // can still have changed it; show the list as the server has it now.
+      if (confirmTarget.kind === "delete") void load();
     } finally {
       setConfirmBusy(false);
     }
@@ -819,7 +822,11 @@ export default function AdminUsersPage() {
                     "{{username}} will not be able to sign in, and devices that are signed in are signed out right away. Their data and plan are kept, and you can enable the account again at any time.",
                     { username: confirmTarget.user.username },
                   )
-                : t("This permanently removes the student account and its assignments. This cannot be undone.")}
+                : confirmTarget.user.preset === "student"
+                  ? t(
+                      "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.",
+                    )
+                  : t("This permanently removes the student account and its assignments. This cannot be undone.")}
             </p>
           </>
         )}
@@ -845,7 +852,7 @@ export default function AdminUsersPage() {
       >
         <p>
           {t(
-            "This permanently removes {{count}} accounts and their assignments. This cannot be undone.",
+            "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.",
             { count: selectedUsernames.length },
           )}
         </p>

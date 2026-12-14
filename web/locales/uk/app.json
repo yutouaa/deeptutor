@@ -4234,7 +4234,6 @@
   "Select displayed users": "Виберіть відображених користувачів",
   "Select {{username}}": "Виберіть {{username}}",
   "Delete users": "Видалити користувачів",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Це назавжди видаляє {{count}} облікові записи та їхні призначення. Це неможливо скасувати.",
   "Failed to delete users": "Не вдалося видалити користувачів",
   "{{count}} users could not be deleted: {{users}}": "{{count}} користувачів не вдалося видалити: {{users}}",
   "Edit record": "Редагувати запис",
@@ -7442,5 +7441,8 @@
   "Give a student a plan": "Призначити учневі план",
   "See why models cannot be sold": "Дізнатися, чому моделі не можна продавати",
   "Open students": "Відкрити учнів",
-  "Open plans": "Відкрити плани"
+  "Open plans": "Відкрити плани",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "Обліковий запис учня разом із чатами та фотографіями буде видалено назавжди. Запис про тарифний план буде збережено. Це неможливо скасувати.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "Це назавжди видаляє {{count}} облікові записи. Чати та фотографії учня видаляються разом з обліковим записом; записи про тарифні плани зберігаються. Це неможливо скасувати.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "Обліковий запис вимкнено, але частину чатів або фотографій не вдалося видалити. Перегляньте журнал сервера й видаліть обліковий запис ще раз."
 }

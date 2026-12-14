@@ -2605,7 +2605,6 @@
   "Demoting…": "Đang hạ quyền…",
   "{{role}} · joined {{date}}": "{{role}} · tham gia {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "Thao tác này xóa vĩnh viễn tài khoản và các phân công của nó. Không thể hoàn tác.",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Thao tác này xóa vĩnh viễn {{count}} tài khoản và các phân công của chúng. Không thể hoàn tác.",
   "Admins can manage users and assignments, and work in the shared main workspace.": "Quản trị viên có thể quản lý người dùng và phân công, đồng thời làm việc trong không gian làm việc chính dùng chung.",
   "They will lose access to the admin area and switch to their own assigned workspace.": "Họ sẽ mất quyền truy cập khu vực quản trị và chuyển sang không gian làm việc được phân công riêng cho họ.",
   "Username (or email)": "Tên người dùng (hoặc email)",
@@ -7406,5 +7405,8 @@
   "Give a student a plan": "Give a student a plan",
   "See why models cannot be sold": "See why models cannot be sold",
   "Open students": "Open students",
-  "Open plans": "Open plans"
+  "Open plans": "Open plans",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again."
 }
