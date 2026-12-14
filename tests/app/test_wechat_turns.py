@@ -60,6 +60,34 @@ class _Engine:
             raise error
         if self.mode == "crash":
             raise RuntimeError("boom")
+        if self.mode == "history":
+            from deeptutor.services.session.context_builder import HistoryBudgetExceeded
+
+            raise HistoryBudgetExceeded(5000, 2800)
+        if self.mode in {"ask", "ask_blank"}:
+            # 模型用 ask_user 向学生提了个问题：网页会弹卡片，回合停在那里等回答
+            yield StreamEvent(type=StreamEventType.CONTENT, source="chat", content="我先确认一下。")
+            yield StreamEvent(
+                type=StreamEventType.WAIT_FOR_INPUT,
+                source="chat",
+                content="1. 题号: 你说的是第几题？" if self.mode == "ask" else "",
+                metadata=(
+                    {
+                        "ask_user": {
+                            "questions": [
+                                {
+                                    "prompt": "你说的是第几题？",
+                                    "header": "题号",
+                                    "options": [{"label": "第 1 题"}, {"label": "第 2 题"}],
+                                }
+                            ]
+                        }
+                    }
+                    if self.mode == "ask"
+                    else {}
+                ),
+            )
+            await asyncio.sleep(3600)
         yield StreamEvent(
             type=StreamEventType.CONTENT,
             source="chat",
@@ -241,6 +269,15 @@ async def test_a_crash_inside_the_turn_is_a_plain_failure(world):
 
 
 @pytest.mark.asyncio
+async def test_a_conversation_too_long_for_the_model_says_so(world):
+    """最近一轮自己就超出了模型的上下文预算（比如好几张照片）：再试一遍还是一样，要换一段新的。"""
+    world.engine.mode = "history"
+    outcome = await world.runner.run(job())
+    assert outcome.status == "failed" and outcome.code == "history_budget_exceeded"
+    assert outcome.retryable is False and outcome.text == ""
+
+
+@pytest.mark.asyncio
 async def test_a_turn_that_takes_too_long_is_stopped(world):
     world.engine.mode = "hang"
     world.runner = ApplicationTurnRunner(
@@ -255,6 +292,78 @@ async def test_a_turn_that_takes_too_long_is_stopped(world):
         await asyncio.sleep(0.05)
         row = await world.store.submission_turn("wx-slow")
     assert row["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_a_question_from_the_model_is_the_answer_not_a_five_minute_wait(world):
+    """模型用 ask_user 提问时网页弹卡片、回合停着等回答；微信没有卡片，问题就是这一轮的回答。"""
+    world.engine.mode = "ask"
+    started = time.monotonic()
+    outcome = await world.runner.run(job(submission="wx-ask"))
+    assert time.monotonic() - started < 4.0  # 不是等到执行器的超时
+    assert outcome.status == "ok" and outcome.session_id
+    assert outcome.text == "我先确认一下。\n\n你说的是第几题？\n· 第 1 题\n· 第 2 题"
+    # 停在卡片上的回合被收掉了，不会一直占着这段对话
+    row = await world.store.submission_turn("wx-ask")
+    assert row["status"] == "cancelled"
+    assert await world.service.coordinator.get_lease(row["id"]) is None
+
+
+@pytest.mark.asyncio
+async def test_the_students_next_message_after_a_question_starts_a_fresh_turn(world):
+    world.engine.mode = "ask"
+    first = await world.runner.run(job(submission="wx-ask"))
+    world.engine.mode = "ok"
+    second = await world.runner.run(
+        job("第 3 题", submission="wx-answer", session=first.session_id)
+    )
+    assert second.status == "ok" and second.text == "第一段，第二段。"
+    assert second.session_id == first.session_id
+
+
+def test_the_models_questions_are_laid_out_with_their_options():
+    from deeptutor.app.wechat_turns import _ask_text
+
+    one = {
+        "metadata": {
+            "ask_user": {
+                "questions": [
+                    {"prompt": "要不要看步骤？", "options": [{"label": "要"}, {"label": "不要"}]}
+                ]
+            }
+        }
+    }
+    assert _ask_text(one) == "要不要看步骤？\n· 要\n· 不要"
+    two = {
+        "metadata": {
+            "ask_user": {
+                "intro": "先确认两件事",
+                "questions": [
+                    {
+                        "prompt": "哪一题？",
+                        "multi_select": True,
+                        "options": [{"label": "第 1 题"}, {"label": ""}],
+                    },
+                    {"prompt": "年级？"},
+                    {"prompt": "  "},
+                ],
+            }
+        }
+    }
+    assert _ask_text(two) == "先确认两件事\n\n1. 哪一题？（可以多选）\n· 第 1 题\n2. 年级？"
+    # 没有结构化内容时，用事件自带的文字
+    assert _ask_text({"content": " 你说的是第几题？ ", "metadata": {}}) == "你说的是第几题？"
+    assert _ask_text({"metadata": {"ask_user": "oops"}}) == ""
+
+
+@pytest.mark.asyncio
+async def test_a_question_with_no_words_still_ends_the_turn_with_something_to_say(world):
+    from deeptutor.app.wechat_turns import ASK_FALLBACK
+
+    world.engine.mode = "ask_blank"
+    outcome = await world.runner.run(job(submission="wx-blank"))
+    assert outcome.status == "ok"
+    assert outcome.text == f"我先确认一下。\n\n{ASK_FALLBACK}"
 
 
 @pytest.mark.asyncio

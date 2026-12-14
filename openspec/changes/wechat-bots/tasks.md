@@ -17,7 +17,7 @@
 ## 3. 网关与学生机器人
 
 - [x] 3.1 网关（`services/wechat/gateway.py`）：每个机器人一个轮询任务，-14 标记「需重新扫码」，退避与放弃，随领导进程启停
-- [x] 3.2 微信消息到学生回合的桥（`services/wechat/student_bot.py`、`app/wechat_turns.py`）：文字、图片、语音转写、命令 /新对话 /额度 /帮助、去重、排队、额度提示、回复预算
+- [x] 3.2 微信消息到学生回合的桥（`services/wechat/student_bot.py`、`app/wechat_turns.py`）：文字、图片、语音转写、命令 /新对话 /额度 /帮助、去重、排队、额度提示、回复预算；替学生选模型（非管理员的回合必须带 `llm_selection`；带照片只选能看图的）、模型的提问卡当作回答发出、答题卡标记去掉、对话太长时提示 /新对话
 - [x] 3.3 测试：端到端（假 iLink → 网关 → 假回合 → 回复），以及真的 `TurnApplicationService` 加脚本化假引擎
 
 ## 4. 收尾

@@ -167,8 +167,9 @@ export function AdminWechat() {
               </p>
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead className="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+                {/* 手机上每一行叠成一张小卡片（学生、身份、状态、最近消息、解除），不用横着拖 */}
+                <table className="w-full text-left text-sm max-md:block md:min-w-[560px]">
+                  <thead className="border-b border-[var(--border)] text-xs text-[var(--muted-foreground)] max-md:hidden">
                     <tr>
                       <th scope="col" className="px-4 py-3 font-medium">
                         {t("Student")}
@@ -187,23 +188,23 @@ export function AdminWechat() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-md:block">
                     {view.bots.map((bot) => (
                       <tr
                         key={bot.id}
-                        className="border-b border-[var(--border)]/60 last:border-b-0"
+                        className="border-b border-[var(--border)]/60 last:border-b-0 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-1 max-md:px-4 max-md:py-3"
                         data-testid="wechat-admin-row"
                       >
-                        <td className="px-4 py-3 text-[var(--foreground)]">
+                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-start-1 max-md:row-start-1 max-md:p-0 max-md:font-medium">
                           {bot.username || bot.student_id}
                         </td>
-                        <td className="px-4 py-3 text-[var(--foreground)]">
+                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-start-1 max-md:row-start-2 max-md:p-0 max-md:text-xs max-md:text-[var(--muted-foreground)]">
                           {bot.role === "student" ? t("Student's bot") : t("Parent's bot")}
                           {bot.label ? (
                             <span className="text-[var(--muted-foreground)]"> · {bot.label}</span>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3 text-[var(--foreground)]">
+                        <td className="px-4 py-3 text-[var(--foreground)] max-md:col-span-2 max-md:row-start-3 max-md:mt-1 max-md:p-0">
                           {adminStateText(t, bot)}
                           {bot.error ? (
                             <span className="block text-xs text-[var(--muted-foreground)]">
@@ -211,10 +212,11 @@ export function AdminWechat() {
                             </span>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3 text-[var(--muted-foreground)]">
+                        <td className="px-4 py-3 text-[var(--muted-foreground)] max-md:col-span-2 max-md:row-start-4 max-md:p-0 max-md:text-xs">
+                          <span className="md:hidden">{t("Last message")}: </span>
                           {formatWhen(bot.last_active_at, i18n.language) || t("Never")}
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:p-0">
                           <button
                             type="button"
                             onClick={() => {

@@ -353,6 +353,8 @@ class StudentBotHandler:
             return messages.TIMED_OUT
         if outcome.status == "gone":
             return messages.ACCOUNT_OFF
+        if outcome.code == "history_budget_exceeded":
+            return messages.HISTORY_FULL
         return messages.FAILED_RETRY if outcome.retryable else messages.FAILED_GENERIC
 
     async def _quota_reminder(self, bot: Bot) -> str:

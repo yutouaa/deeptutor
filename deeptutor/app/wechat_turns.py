@@ -47,6 +47,10 @@ REPLY_LANGUAGE = "zh"
 #: 回答（DONE）之后，回合还要收尾、释放这段对话的租约；最多等这么久（秒）。
 RELEASE_WAIT_S = 3.0
 RELEASE_POLL_S = 0.02
+#: 把停在提问卡片上的回合收掉，最多等多久（秒）。
+CANCEL_WAIT_S = 5.0
+#: 模型提了问题却没有带出问题文字时，对学生说的话（不能让学生干等）。
+ASK_FALLBACK = "我还需要你说得更具体一点。请把题目或想问的内容再发一次。"
 
 
 def student_actor(student_id: str) -> CurrentUser | None:
@@ -69,6 +73,31 @@ def student_actor(student_id: str) -> CurrentUser | None:
         role="user",
         scope=scope_for_user(student_id, is_admin=False),
     )
+
+
+def _ask_text(event: dict[str, Any]) -> str:
+    """模型的提问整理成微信里读得顺的文字：每个问题带上它的选项（网页上是可以点的选项）。"""
+    payload = (event.get("metadata") or {}).get("ask_user")
+    questions = [
+        q
+        for q in (payload.get("questions") if isinstance(payload, dict) else None) or []
+        if isinstance(q, dict) and str(q.get("prompt") or "").strip()
+    ]
+    if not questions:
+        return str(event.get("content") or "").strip()
+    lines: list[str] = []
+    intro = str(payload.get("intro") or "").strip()
+    if intro:
+        lines += [intro, ""]
+    for index, question in enumerate(questions, 1):
+        number = f"{index}. " if len(questions) > 1 else ""
+        multi = "（可以多选）" if question.get("multi_select") else ""
+        lines.append(f"{number}{str(question['prompt']).strip()}{multi}")
+        for option in question.get("options") or []:
+            label = str(option.get("label") or "").strip() if isinstance(option, dict) else ""
+            if label:
+                lines.append(f"· {label}")
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,9 +255,15 @@ class ApplicationTurnRunner:
         segments: list[tuple[str | None, str]] = []
         error: dict[str, Any] | None = None
         done: dict[str, Any] | None = None
+        asked = ""
         async for event in turns.subscribe_turn(turn_id):
             kind = str(event.get("type") or "")
-            if kind == StreamEventType.CONTENT.value:
+            if kind == StreamEventType.WAIT_FOR_INPUT.value:
+                # 模型用 ask_user 向学生提问：网页弹出卡片，回合停在那里等回答。微信没有卡片，
+                # 不能让学生干等到超时：问题就是这一轮的回答，回合停掉，学生的下一条消息接着聊。
+                asked = _ask_text(event) or ASK_FALLBACK
+                break
+            elif kind == StreamEventType.CONTENT.value:
                 wire = StreamEvent(
                     type=StreamEventType.CONTENT,
                     content=str(event.get("content") or ""),
@@ -242,6 +277,8 @@ class ApplicationTurnRunner:
                 done = event
                 break
 
+        if asked:
+            return await self._question_as_answer(turns, turn_id, session_id, segments, asked)
         await self._wait_for_release(turns, turn_id)
         answer = _assemble_persisted_answer(segments).strip()
         done_meta = dict((done or {}).get("metadata") or {})
@@ -269,6 +306,21 @@ class ApplicationTurnRunner:
             code=code,
             retryable=retryable,
         )
+
+    @staticmethod
+    async def _question_as_answer(
+        turns: Any,
+        turn_id: str,
+        session_id: str,
+        segments: list[tuple[str | None, str]],
+        asked: str,
+    ) -> TurnOutcome:
+        """模型提了问题、回合停着等回答：把停着的回合收掉，问题连同它之前写的话当作回答。"""
+        with contextlib.suppress(Exception):
+            await turns.cancel_turn_and_wait(turn_id, timeout_seconds=CANCEL_WAIT_S)
+        lead = _assemble_persisted_answer(segments).strip()
+        text = "\n\n".join(part for part in (lead, asked) if part)
+        return TurnOutcome(status="ok", text=text, session_id=session_id)
 
     @staticmethod
     async def _wait_for_release(turns: Any, turn_id: str) -> None:

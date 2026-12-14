@@ -156,6 +156,19 @@ def test_plain_chinese_answer_is_unchanged() -> None:
     assert to_plain_text(text) == text
 
 
+def test_answer_card_markers_are_dropped_because_wechat_has_no_card() -> None:
+    """网页把单独一行的 [[answer:q1]] 换成答题卡；微信里留着就是一行怪字。"""
+    text = "做做看：\n1. 2+3 等于几？\n[[answer:q1]]\n2. 4+5 等于几？\n[[answer:q2]]\n"
+    assert to_plain_text(text) == "做做看：\n1. 2+3 等于几？\n2. 4+5 等于几？"
+    assert to_plain_text("写出答案 [[answer:q-1]] 谢谢") == "写出答案 谢谢"
+    assert to_plain_text("  [[answer:q1]]  \n只剩一句") == "只剩一句"
+
+
+def test_answer_card_markers_inside_code_are_left_alone() -> None:
+    text = "标记长这样：\n```\n[[answer:q1]]\n```"
+    assert to_plain_text(text) == "标记长这样：\n[[answer:q1]]"
+
+
 # ---------------------------------------------------------------------------
 # 切段
 # ---------------------------------------------------------------------------

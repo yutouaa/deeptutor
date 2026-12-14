@@ -353,6 +353,12 @@ _BULLET = re.compile(r"^([ \t]*)[-*+][ \t]+", re.MULTILINE)
 _TABLE_SEPARATOR = re.compile(
     r"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$"
 )
+# 网页把单独一行的 [[answer:q1]] 换成答题卡；微信里没有答题卡，留着只是一行莫名其妙的字。
+# 题目本身就写在标记上面的文字里，学生直接回一条消息就是回答。
+_ANSWER_MARKER_LINE = re.compile(
+    r"^[ \t]*\[\[answer:[A-Za-z0-9_-]+\]\][ \t]*(?:\n|\Z)", re.MULTILINE
+)
+_ANSWER_MARKER = re.compile(r"[ \t]*\[\[answer:[A-Za-z0-9_-]+\]\]")
 _BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _HTML_INLINE = re.compile(
     r"</?(?:b|i|u|em|strong|span|div|p|sup|sub|small|font)\b[^>]*>", re.IGNORECASE
@@ -384,6 +390,7 @@ def _tables(text: str) -> str:
 
 
 def _prose(text: str) -> str:
+    text = _ANSWER_MARKER.sub("", _ANSWER_MARKER_LINE.sub("", text))
     text = _math_in_prose(text)
     text = _tables(text)
     text = _BR.sub("\n", text)

@@ -468,6 +468,10 @@ async def test_the_conversation_survives_a_gateway_restart(world):
         ),
         (TurnOutcome(status="refused"), messages.REFUSED),
         (TurnOutcome(status="timeout"), messages.TIMED_OUT),
+        (
+            TurnOutcome(status="failed", code="history_budget_exceeded"),
+            messages.HISTORY_FULL,
+        ),
         (TurnOutcome(status="failed", retryable=True), messages.FAILED_RETRY),
         (TurnOutcome(status="failed", retryable=False), messages.FAILED_GENERIC),
         (TurnOutcome(status="ok", text="   "), messages.FAILED_GENERIC),
@@ -487,6 +491,8 @@ def test_each_reason_the_plan_cannot_answer_has_its_own_words():
     assert messages.plan_refusal("something_new") not in texts
     # 看不了图那句要告诉学生怎么办：改用文字
     assert "文字" in messages.plan_refusal("no_vision")
+    # 对话太长装不下：要告诉学生怎么办，而不是让他一遍遍重试
+    assert "/新对话" in messages.HISTORY_FULL
 
 
 @pytest.mark.asyncio
