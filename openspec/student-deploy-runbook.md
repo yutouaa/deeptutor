@@ -62,20 +62,25 @@ EOF
 
 ## 4. 启动（容器只绑本机）⚠️
 
-用学生版覆盖文件 `docker-compose.student.yml`：它把 8001 / 3782 收回到 `127.0.0.1`、不发布 PocketBase 端口、给日志加滚动上限。
+用学生版覆盖文件 `docker-compose.student.yml`：它把 8001 / 3782 收回到 `127.0.0.1`、不启动 PocketBase（学生版用不到它，省一个要从 ghcr.io 拉的镜像）、给所有容器的日志加滚动上限。
+所以只会有三个容器：`deeptutor`、`deeptutor-redis`、`deeptutor-sandbox-runner`。
 
 ```bash
 cd /srv/deeptutor
 python3 scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d --build
 ```
 
-第一次要拉镜像并构建前端，耗时取决于网络和机器。**预期结果：**
+第一次要拉镜像并构建前端，耗时取决于网络和机器。构建里装 apt / pip / npm 包时已经先走国内镜像、不通再回官方源（见 `Dockerfile` 开头的 `ARG`）；
+但基础镜像（`python:3.11-slim`、`node:22.23.4-slim`、`redis:7.4-alpine`）来自 Docker Hub，大陆服务器上常常拉到一半超时。
+遇到 `pull access denied`、`TLS handshake timeout` 或一直卡在 `Pulling`：在云厂商控制台找到你账号专属的"镜像加速器"地址，写进 `/etc/docker/daemon.json`
+（`{"registry-mirrors": ["<加速器地址>"]}`，已有别的配置就合并进去），`systemctl restart docker` 后重试。这条没有在大陆服务器上实测过，加速器地址各厂商不同、也会失效，以控制台当前给的为准。
+**预期结果：**
 
 ```bash
 docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
-#   deeptutor 一栏是 healthy，Ports 只出现 127.0.0.1:3782->3782/tcp 和 127.0.0.1:8001->8001/tcp
-#   不应出现 0.0.0.0:xxxx
-ss -ltn | grep -E ':(3782|8001|8090)\b'      # 监听地址只有 127.0.0.1
+#   三个容器都是 healthy；deeptutor 的 Ports 只出现 127.0.0.1:3782->3782/tcp 和 127.0.0.1:8001->8001/tcp
+#   不应出现 0.0.0.0:xxxx，也不应有名叫 pocketbase 的容器
+ss -ltn | grep -E ':(3782|8001|8090)\b'      # 只有 3782 和 8001，监听地址都是 127.0.0.1；没有 8090
 curl -s http://127.0.0.1:8001/health/ready   # {"status":"ready"}
 ```
 
