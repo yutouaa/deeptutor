@@ -197,6 +197,28 @@ describe("resetting a password", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("closes on Escape or a press outside while it is still the form, and focuses the message once reset", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    await waitFor(() => expect(screen.getByLabelText("New password (≥ 8 chars)")).toHaveFocus());
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
+      target: { value: "a-fine-password" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset password" }));
+    await screen.findByTestId("password-reset-result");
+    // The form's submit button is gone; focus must not fall out of the dialog.
+    await waitFor(() => expect(within(dialog).getByLabelText("Message to send")).toHaveFocus());
+  });
+
   it("does not throw the one-time password away when the click lands outside the card", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
@@ -207,7 +229,8 @@ describe("resetting a password", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Reset password" }));
     await screen.findByTestId("password-reset-result");
 
-    fireEvent.click(screen.getByRole("dialog"));
+    // The new password is shown once: a press outside the card must not close it.
+    fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.getByTestId("password-reset-result")).toBeInTheDocument();
   });
 });
