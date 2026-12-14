@@ -153,21 +153,28 @@ async def test_runner_carries_picker_result_to_feishu_delivery(monkeypatch, part
     )
     runner = PartnerRunner("ada", PartnerConfig(name="Ada"), MessageBus())
     outbound_metadata: dict = {}
+    # 走完整的回合要进工作区，所以得是真的用户对象；SimpleNamespace 没有 scope。
+    from deeptutor.multi_user.paths import local_admin_user
+
     listing = await runner.process_message(
-        _message("/model", actor=SimpleNamespace(is_admin=True)),
+        _message("/model", actor=local_admin_user()),
         delivery_meta=outbound_metadata,
     )
     assert "Available models" in listing
     assert len(outbound_metadata["_feishu_model_options"]) == 8
 
     callback_metadata: dict = {}
-    denied = await runner.process_message(
-        _message("/model profile model-1"), delivery_meta=callback_metadata
-    )
-    assert "Link this chat" in denied
+    # 没绑账号的聊天只放行 /help 和 /link：没有付费账号，别的命令连回合都不开始。
+    from deeptutor.services.plans.access import PlanAccessError
+
+    with pytest.raises(PlanAccessError) as denied:
+        await runner.process_message(
+            _message("/model profile model-1"), delivery_meta=callback_metadata
+        )
+    assert denied.value.code == "billing_identity_missing"
     assert "_feishu_model_switch_success" not in callback_metadata
 
-    callback = _message("/model profile model-1", actor=SimpleNamespace(is_admin=True))
+    callback = _message("/model profile model-1", actor=local_admin_user())
     callback.metadata.update(
         {"_feishu_model_picker_message_id": "om_picker", "_feishu_model_picker_id": "picker"}
     )

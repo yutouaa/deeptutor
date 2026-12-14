@@ -28,16 +28,14 @@ pre-commit run --all-files
 - CI 在跑测试前会生成 `data/user/settings/main.yaml`，并把 `tests/fixtures/ci_model_catalog.json` 复制为 `data/user/settings/model_catalog.json`；干净检出的仓库可能需要同样的准备。
 - 本机（Windows）系统 Python 没装 pytest，可用 `.venv-06\Scripts\python.exe -m pytest`（该环境没有 ruff）。pytest 默认的 `%TEMP%` basetemp 会报 `PermissionError`，需要加 `--basetemp=<目录> -p no:cacheprovider`。**basetemp 必须是短路径**（如 `C:/dt/x`）：路径过深会触发 Windows MAX_PATH，出现 `WinError 206` / `FileNotFoundError`，看起来像大面积测试失败（实测能把 400 多个失败降到 100 多个）。
 - 本机基线不是全绿：缺 Slack/Telegram SDK（partners 测试收集失败）、`pywin32`（MinerU 进程生命周期测试）、部分 Windows 多进程 SQLite 用例本身不稳定，合计约 110 个失败。判断改动是否引入回归时，在同一环境下对比改动前后的失败集合，不要看绝对数；`pytest-xdist` 在这里会内部崩溃，不要用 `-n`，需要并行时按目录手动分片。
-- `tests/services/test_subagent_backends.py::test_native_partner_consult_stop_and_parent_cancellation` 在功能分支上会无限挂起（合并官方 v1.6.15 之前就如此，疑与计费身份有关，尚未排查）。整目录跑 `tests/services` 时用 `--deselect` 排除它，否则整个分片卡死。
 - `tests/services/test_suggestions.py` 在 `865ddd1e3`（合并官方 v1.7.2）上就会挂住：前 10 来个用例失败，之后无限等待。没装 `pytest-timeout`，整片 `tests/services` 会因此一直卡到外层超时，且得不到失败汇总。回归时用 `--ignore=tests/services/test_suggestions.py`，或按子目录拆成多组、每组外面套 `timeout`。
 - 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍，并可能让上面那类挂起用例更难定位。
-- `scripts/check_architecture.py` 目前在 HEAD 上就是失败的：`deeptutor/core/tool_protocol.py` 导入了 `deeptutor.i18n`，而 `core` 不允许这样做。这与未提交的改动无关。
 
 ### 持续集成（进 `develop` 的 PR）
 
-`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。另有独立的 `.github/workflows/student-e2e.yml`（同样对每个进 `develop` 的 PR 和每次推送）：用真浏览器点学生和管理员的主流程，后端和前端是真的、模型是模拟中转站，约 12 分钟；本机怎么跑见 `web/e2e/student/README.md`（`npm run e2e:student:build` 之后 `npm run e2e:student`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
+`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（分层检查 import-linter 加 `check_architecture.py`、本 fork 自己代码的 ruff、学生、套餐、计量、会话、运行时、接口、阅读扩展、伙伴这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。另有独立的 `.github/workflows/student-e2e.yml`（同样对每个进 `develop` 的 PR 和每次推送）：用真浏览器点学生和管理员的主流程，后端和前端是真的、模型是模拟中转站，约 12 分钟；本机怎么跑见 `web/e2e/student/README.md`（`npm run e2e:student:build` 之后 `npm run e2e:student`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
 
-下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：`ruff check` / `ruff format --check`、`scripts/check_architecture.py` 与 `tests/architecture`、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`、`tests/api/test_reading_quiz_help.py`。
+下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：整个仓库的 `ruff check` / `ruff format --check`（本 fork 自己的代码那份清单在 backend 任务里已守住，上游文件的红不去改）、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`。
 
 `npm run lint` 里 `react-hooks/set-state-in-effect` 是错误：effect 里调用一个在第一个 `await` 之前就设置状态的函数会让 CI 挂。先取数、在 `.then(...)` 里设状态；读地址参数用 `useSearchParams` 加 `<Suspense>`。
 

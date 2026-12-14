@@ -30,31 +30,56 @@ def plan_catalog(tmp_path, monkeypatch):
     from tests.services.plans.conftest import install_price_catalog, make_priced_payload
 
     config = LLMConfig(
-        model="gpt-4o-2024-08-06", api_key="offline-key",
-        base_url="https://api.openai.com/v1", binding="openai", provider_name="openai",
-        profile_id=CODEX_PROFILE, model_id="m-sol",
+        model="gpt-4o-2024-08-06",
+        api_key="offline-key",
+        base_url="https://api.openai.com/v1",
+        binding="openai",
+        provider_name="openai",
+        profile_id=CODEX_PROFILE,
+        model_id="m-sol",
     )
     _, catalog = install_price_catalog(monkeypatch, {"shared": config})
-    catalog["services"]["llm"].update(
-        active_profile_id=CODEX_PROFILE, active_model_id="m-sol"
-    )
+    catalog["services"]["llm"].update(active_profile_id=CODEX_PROFILE, active_model_id="m-sol")
     store = store_module.PlanStore(tmp_path / "plans.sqlite3", clock=lambda: 2000000)
     monkeypatch.setattr(store_module, "get_plan_store", lambda: store)
-    template = store.save_template("admin", make_priced_payload(store, "admin", {
-        "operation_id": "owner-bound-template", "kind": "plan", "enabled": True,
-        "name": "隔离套餐", "level": 1, "duration_days": 14,
-        "total_points": "10", "weekly_points": "10",
-        "models": [{
-            "profile_id": CODEX_PROFILE, "model_id": "m-sol", "meter_id": "openai_text_v1",
-            "rates": {"input": "1", "output": "2", "cache_read": "1"},
-        }],
-    }))
-    store.apply_action("admin", {
-        "operation_id": "activate-owner-bound-test", "action": "activate",
-        "account_id": "u_alice", "template_id": template["template_id"],
-        "version": template["version"], "period_id": None, "expected_revision": None,
-        "source_note": "离线隔离测试",
-    })
+    template = store.save_template(
+        "admin",
+        make_priced_payload(
+            store,
+            "admin",
+            {
+                "operation_id": "owner-bound-template",
+                "kind": "plan",
+                "enabled": True,
+                "name": "隔离套餐",
+                "level": 1,
+                "duration_days": 14,
+                "total_points": "10",
+                "weekly_points": "10",
+                "models": [
+                    {
+                        "profile_id": CODEX_PROFILE,
+                        "model_id": "m-sol",
+                        "meter_id": "openai_text_v1",
+                        "rates": {"input": "1", "output": "2", "cache_read": "1"},
+                    }
+                ],
+            },
+        ),
+    )
+    store.apply_action(
+        "admin",
+        {
+            "operation_id": "activate-owner-bound-test",
+            "action": "activate",
+            "account_id": "u_alice",
+            "template_id": template["template_id"],
+            "version": template["version"],
+            "period_id": None,
+            "expected_revision": None,
+            "source_note": "离线隔离测试",
+        },
+    )
     return catalog
 
 

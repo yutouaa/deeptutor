@@ -138,8 +138,13 @@ async def test_community_annotations_are_kept_in_their_own_evidence_layer():
 
 
 @pytest.mark.asyncio
-async def test_a_pooled_private_connection_cannot_invoke_after_admin_revocation(approval):
+async def test_a_pooled_private_connection_cannot_invoke_after_admin_revocation(
+    approval, known_accounts
+):
     from deeptutor.services.mcp.manager import MCPConnectionManager
+
+    # 私有 MCP 连接只属于管理员账号：先让「owner」在账号表里是个管理员，才轮得到授权被撤销这一步。
+    known_accounts("owner", role="admin")
 
     called = []
     cfg = MCPServerConfig(url="http://research.internal:8080/mcp", allow_private_network=True)

@@ -534,6 +534,53 @@ it("ignores a linked student who is not on the list", async () => {
   }
 });
 
+// 从用户页「开通套餐」过来：选好学生之后直接滚到「学生套餐操作」，手机上不用在模板表单里往下翻。
+function watchScrolling() {
+  const scrolled: Element[] = [];
+  Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value(this: Element) { scrolled.push(this); } });
+  return { scrolled, stop: () => { Reflect.deleteProperty(Element.prototype, "scrollIntoView"); window.history.pushState({}, "", "/"); } };
+}
+
+it("scrolls the linked student's plan operations into view once the list has loaded", async () => {
+  const watch = watchScrolling();
+  window.history.pushState({}, "", "/admin/plans?account=student");
+  try {
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    await waitFor(() => expect(watch.scrolled).toHaveLength(1));
+    expect(within(watch.scrolled[0] as HTMLElement).getByRole("heading", { name: "Student plan operations" })).toBeInTheDocument();
+  } finally { watch.stop(); }
+});
+
+it("brings an error at the top of the page into view for someone working further down", async () => {
+  const watch = watchScrolling();
+  mocks.preview.mockRejectedValue(new ApiError({ code: "revision_conflict", message: "stale fixture", scope: "network", retryable: false, status: 409 }));
+  try {
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+    fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "higher:3" } });
+    fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Offline source" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(watch.scrolled.some(element => element.contains(alert))).toBe(true));
+  } finally { watch.stop(); }
+});
+
+it("stays where it is when the link names nobody on the list, or there is no link", async () => {
+  const watch = watchScrolling();
+  try {
+    window.history.pushState({}, "", "/admin/plans?account=someone-else");
+    const { unmount } = render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    unmount();
+    window.history.pushState({}, "", "/admin/plans");
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Higher · v3/ });
+    expect(watch.scrolled).toEqual([]);
+  } finally { watch.stop(); }
+});
+
 it("explains next to the model list why a catalog model cannot be put on a plan", async () => {
   mocks.admin.mockResolvedValue({
     templates: [snapshot.plan],

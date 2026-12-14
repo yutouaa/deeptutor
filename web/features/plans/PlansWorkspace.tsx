@@ -59,6 +59,13 @@ export default function PlansWorkspace() {
   const pricingStateChanged = useCallback((state: { dirty: boolean; pending: boolean }) => setPricingState(state), []);
   const storageKey = useRef("");
   const currentHref = useRef("");
+  // 「开通套餐」从用户页带 ?account= 过来：选好学生后直接滚到「学生套餐操作」，不用在长长的模板表单里往下翻。
+  const operationsRef = useRef<HTMLElement>(null);
+  const deepLinkHandled = useRef(false);
+  const scrollToOperations = useRef(false);
+  // 报错、结果提示、「待确认」面板都在页面顶部，而管理员常常停在下面的「学生套餐操作」：
+  // 它们一出现就滚到能看见的位置，不然点了按钮像什么都没发生。
+  const messagesRef = useRef<HTMLDivElement>(null);
   const templateDirty = savedDraft !== JSON.stringify(draft);
   const dirty = templateDirty || !!source.trim() || pricingState.dirty || !!pending || restoreFailed;
   const disabled = loading || loadFailed || !data || busy || pending !== null || pricingState.pending || restoreFailed;
@@ -82,9 +89,21 @@ export default function PlansWorkspace() {
       setData(admin); setPricing(prices); setLoadFailed(false);
       // "Set up a plan" on the users page links here with the student chosen.
       const wanted = new URLSearchParams(window.location.search).get("account");
-      if (wanted && admin.accounts.some(item => item.account_id === wanted)) setAccountId(current => current || wanted);
+      if (wanted && !deepLinkHandled.current && admin.accounts.some(item => item.account_id === wanted)) {
+        deepLinkHandled.current = true;
+        scrollToOperations.current = true;
+        setAccountId(current => current || wanted);
+      }
     } catch (cause) { setLoadFailed(true); setError(t(planErrorKey(cause, "Failed to load plans"))); } finally { setLoading(false); }
   }, [t]);
+  useEffect(() => {
+    if (error || notice || pending) messagesRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, notice, pending]);
+  useEffect(() => {
+    if (!data || !scrollToOperations.current) return;
+    scrollToOperations.current = false;
+    operationsRef.current?.scrollIntoView?.({ block: "start" });
+  }, [data]);
   useEffect(() => {
     let live = true;
     void fetchAuthStatus().then(auth => {
@@ -256,12 +275,14 @@ export default function PlansWorkspace() {
     <Field label={t(label)}><input required inputMode={key === "level" || key === "duration_days" ? "numeric" : "decimal"} pattern={key === "level" || key === "duration_days" ? "[1-9][0-9]*" : "[0-9]+(\\.[0-9]{1,6})?"} className={inputClass} value={draft[key]} onChange={event => set(key, event.target.value)} /></Field>;
   return <div className="space-y-6">
     <SettingsPageHeader title={t("Plans and add-ons")} description={t("Manage saved templates and record approved offline activations.")} />
-    {restoreFailed && <InlineAlert tone="danger">{t("The pending operation could not be restored. Check the original operation before trying again.")}</InlineAlert>}
-    {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-    {notice && <p role="status" aria-live="polite">{notice}</p>}
-    {loading && <p role="status">{t("Loading plan information…")}</p>}
-    {(!data || error) && <Button variant="secondary" disabled={busy || !!pending} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
-    {pending && <div className="space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy || !canResend} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
+    <div ref={messagesRef} className="scroll-mt-4 space-y-6 empty:hidden">
+      {restoreFailed && <InlineAlert tone="danger">{t("The pending operation could not be restored. Check the original operation before trying again.")}</InlineAlert>}
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      {notice && <p role="status" aria-live="polite">{notice}</p>}
+      {loading && <p role="status">{t("Loading plan information…")}</p>}
+      {(!data || error) && <Button variant="secondary" disabled={busy || !!pending} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
+      {pending && <div className="space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy || !canResend} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
+    </div>
     <PricingWorkspace catalog={pricing} storageKey={storageKey.current} active={pricingOpen} blocked={!!pending || loading || loadFailed || restoreFailed} refreshCatalog={refreshPricing} onBack={() => navigate(() => setPricingOpen(false))} onStateChange={pricingStateChanged} />
     <div hidden={pricingOpen} className="space-y-6">
     <div className="grid min-w-0 gap-6 xl:grid-cols-[240px_minmax(0,1fr)]">
@@ -291,7 +312,7 @@ export default function PlansWorkspace() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs" role="status">{templateDirty ? t("Unsaved changes") : t("No unsaved changes")}</p><Button type="submit" disabled={disabled || !templateDirty} loading={busy}>{t("Save template")}</Button></div>
       </form>
     </div>
-    <section className="space-y-4 border-t border-border pt-6"><h2 className="text-lg font-semibold">{t("Student plan operations")}</h2><fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
+    <section ref={operationsRef} className="scroll-mt-4 space-y-4 border-t border-border pt-6"><h2 className="text-lg font-semibold">{t("Student plan operations")}</h2><fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
       <Field label={t("Student")}><select className={selectClass} value={accountId} onChange={event => { setAccountId(event.target.value); setTarget(""); setPreview(null); }}><option value="">{t("Select student")}</option>{data?.accounts.map(student => <option key={student.account_id} value={student.account_id}>{student.username}</option>)}</select></Field>
       <Field label={t("Operation")}><select className={selectClass} value={action} onChange={event => { setAction(event.target.value as PlanAction); setTarget(""); setPreview(null); }}><option value="activate">{t("Activate plan")}</option><option value="upgrade">{t("Upgrade plan")}</option><option value="addon">{t("Activate standard add-on")}</option></select></Field>
       <Field label={t("Saved enabled version")}><select className={selectClass} value={target} onChange={event => { setTarget(event.target.value); setPreview(null); }}><option value="">{t("Select template version")}</option>{options.map(template => <option key={template.template_id} value={`${template.template_id}:${template.version}`}>{template.name}{" · v"}{template.version}</option>)}</select></Field>

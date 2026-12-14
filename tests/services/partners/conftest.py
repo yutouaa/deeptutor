@@ -16,7 +16,7 @@ from deeptutor.core.stream import StreamEvent
 
 
 @pytest.fixture
-def partners_root(tmp_path, monkeypatch) -> Path:
+def partners_root(tmp_path, monkeypatch, known_accounts) -> Path:
     """Redirect the admin workspace (and multi-user roots) under ``tmp_path``.
 
     Everything the partners layer touches resolves through
@@ -50,6 +50,18 @@ def partners_root(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(identity, "LEGACY_SECRET_FILE", project_root / "legacy_secret")
 
     admin_root.mkdir(parents=True, exist_ok=True)
+    # 付费账号核对要在账号表里找到人：把这些测试里用到的普通账号登记进去。
+    known_accounts(
+        "u_alice",
+        "u_billing",
+        "u_bob",
+        "u_nested",
+        "u_other",
+        "u_owner",
+        "u_parent",
+        "u_student",
+        "u_user",
+    )
     # Workspace-aware services now resolve the authenticated account before
     # its content scope. Keep those lookups inside this test's temporary root
     # too, rather than falling through to the process-wide PathService.
