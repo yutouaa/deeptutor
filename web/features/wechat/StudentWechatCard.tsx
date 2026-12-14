@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState } from "react";
 import { Link2, Plus, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { inputClass, subPanelClass } from "@/components/settings/shared";
@@ -9,48 +9,20 @@ import { unbindWechatBot, WechatApiError, type WechatBot } from "@/lib/wechat-ap
 import { Button, cn } from "@/shared/ui";
 import { BindPanel } from "./BindPanel";
 import { formatWhen, wechatProblemText } from "./copy";
-import { BotStatus, BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE, StatusLabel } from "./ui";
+import {
+  BotStatus,
+  BUTTON_SIZE,
+  ConnectionRow,
+  HAIRLINE,
+  META_TEXT,
+  ROW_TEXT,
+  ROW_TITLE,
+  StatusLabel,
+} from "./ui";
 import { useBindingFlow } from "./use-binding-flow";
 import { useWechatOverview } from "./use-overview";
 
 const ERROR = "text-[12.5px] leading-relaxed text-red-600 dark:text-red-400";
-const WARN = "text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400";
-
-/**
- * 一个连接的一行：名字和状态在左，按钮在右（手机上按钮放在下面）。
- * 学生自己的和每位家长的都用它，所以长得一样。骨架照官方设置页的 `SettingRow`。
- */
-function ConnectionRow({
-  title,
-  heading = false,
-  status,
-  actions,
-  testId,
-  children,
-}: {
-  title: string;
-  /** 学生自己那一行的名字是小节标题，家长的只是名字。 */
-  heading?: boolean;
-  status?: ReactNode;
-  actions?: ReactNode;
-  testId?: string;
-  children?: ReactNode;
-}) {
-  const Title = heading ? "h3" : "p";
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6" data-testid={testId}>
-      <div className="min-w-0 flex-1">
-        {/* 状态会在后台刷新时变（等待配对 → 已连接），所以设成礼貌播报。 */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-live="polite">
-          <Title className={ROW_TITLE}>{title}</Title>
-          {status}
-        </div>
-        {children}
-      </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
-    </div>
-  );
-}
 
 /**
  * 学生账号页里的「微信」卡片：绑自己的学习机器人，也可以请家长绑一个，
@@ -201,6 +173,28 @@ export function StudentWechatCard() {
                     )
                   : undefined
             }
+            below={
+              studentPending ? (
+                <div className="mt-3">
+                  {studentPending.pair_code ? (
+                    <p
+                      className={cn(
+                        subPanelClass,
+                        "py-4 text-center text-4xl font-semibold tabular-nums tracking-[0.35em] text-[var(--foreground)]",
+                      )}
+                      data-testid="wechat-pair-code"
+                    >
+                      {studentPending.pair_code}
+                    </p>
+                  ) : (
+                    <p className={ROW_TEXT}>{t("Getting the pairing number…")}</p>
+                  )}
+                  <p className={cn(META_TEXT, "mt-2")}>
+                    {t("The number works for 10 minutes and only you can see it.")}
+                  </p>
+                </div>
+              ) : undefined
+            }
           >
             {studentActive ? (
               <div className="mt-1">
@@ -210,29 +204,13 @@ export function StudentWechatCard() {
             ) : null}
 
             {studentPending ? (
-              <>
-                <p className={cn(ROW_TEXT, "mt-1")}>
-                  {t("Last step: open the ClawBot chat in WeChat and send it this number.")}
-                </p>
-                {studentPending.pair_code ? (
-                  <p
-                    className={cn(
-                      subPanelClass,
-                      "my-3 py-4 text-center text-4xl font-semibold tabular-nums tracking-[0.35em] text-[var(--foreground)]",
-                    )}
-                    data-testid="wechat-pair-code"
-                  >
-                    {studentPending.pair_code}
-                  </p>
-                ) : (
-                  <p className={cn(ROW_TEXT, "my-3")}>{t("Getting the pairing number…")}</p>
-                )}
-                <p className={META_TEXT}>{t("The number works for 10 minutes and only you can see it.")}</p>
-              </>
+              <p className={cn(ROW_TEXT, "mt-1")}>
+                {t("Last step: open the ClawBot chat in WeChat and send it this number.")}
+              </p>
             ) : null}
 
             {studentRescan ? (
-              <p role="alert" className={cn(WARN, "mt-1")}>
+              <p role="alert" className={cn(ROW_TEXT, "mt-1")}>
                 {t("The connection has expired. Scan the QR code again to continue.")}
               </p>
             ) : null}
@@ -319,7 +297,7 @@ export function StudentWechatCard() {
                       <p className={cn(META_TEXT, "mt-1")}>{lastMessage(bot)}</p>
                     ) : null}
                     {bot.state === "needs_rescan" ? (
-                      <p role="alert" className={cn(WARN, "mt-1")}>
+                      <p role="alert" className={cn(ROW_TEXT, "mt-1")}>
                         {t("The connection has expired. Scan the QR code again to continue.")}
                       </p>
                     ) : null}
@@ -366,7 +344,7 @@ export function StudentWechatCard() {
             </form>
           ) : null}
           {!parentRoom ? (
-            <p className={cn(META_TEXT, "mt-4")}>
+            <p className={cn(META_TEXT, "mt-2")}>
               {t("You can connect up to {{count}} parents.", { count: overview.max_parent_bots })}
             </p>
           ) : null}

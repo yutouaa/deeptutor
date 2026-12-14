@@ -18,7 +18,7 @@ import {
 } from "@/lib/wechat-api";
 import { Button, cn, InlineAlert } from "@/shared/ui";
 import { formatWhen, wechatProblemText } from "./copy";
-import { BotStatus, BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE, StatusLabel } from "./ui";
+import { BotStatus, BUTTON_SIZE, ConnectionRow, HAIRLINE, META_TEXT, ROW_TEXT, StatusLabel } from "./ui";
 
 /** 需要人处理的排前面：要重新扫码的，其次还在等对方的，正常的放最后（同一档保持服务器给的顺序）。 */
 const URGENCY: Record<WechatBotState, number> = { needs_rescan: 0, pending: 1, active: 2 };
@@ -196,19 +196,32 @@ export function AdminWechat() {
                   const who = bot.username || bot.student_id;
                   const when = formatWhen(bot.last_active_at, i18n.language);
                   return (
-                    <li
-                      key={bot.id}
-                      className={cn(
-                        HAIRLINE,
-                        "flex flex-col gap-2 py-4 first:border-t-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
-                      )}
-                      data-testid="wechat-admin-row"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className={cn(ROW_TITLE, "break-all")}>{who}</span>
-                          <BotStatus bot={bot} />
-                        </div>
+                    <li key={bot.id} className={cn(HAIRLINE, "py-3.5 first:border-t-0 first:pt-0")}>
+                      <ConnectionRow
+                        testId="wechat-admin-row"
+                        title={who}
+                        status={<BotStatus bot={bot} />}
+                        actions={
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setRemoveError("");
+                              setTarget(bot);
+                            }}
+                            icon={<Unlink aria-hidden className="h-3.5 w-3.5" />}
+                            // 一页有很多行，每行都叫「解除关联」：读屏软件要能分清是谁的。
+                            aria-label={t("Disconnect: {{who}}", {
+                              who: [who, roleText, bot.label].filter(Boolean).join(" "),
+                            })}
+                            className={cn(
+                              BUTTON_SIZE,
+                              "-ml-3.5 hover:text-red-600 sm:ml-0 sm:-mr-3.5 dark:hover:text-red-400",
+                            )}
+                          >
+                            {t("Disconnect")}
+                          </Button>
+                        }
+                      >
                         <p className={cn(ROW_TEXT, "mt-1")}>
                           {roleText}
                           {bot.label ? <span className="text-[var(--foreground)]"> {bot.label}</span> : null}
@@ -216,28 +229,8 @@ export function AdminWechat() {
                         <p className={META_TEXT}>
                           {when ? t("Last message {{when}}", { when }) : t("No messages yet")}
                         </p>
-                        {bot.error ? <p className={META_TEXT}>{bot.error}</p> : null}
-                      </div>
-                      <div className="shrink-0">
-                        <Button
-                          variant="ghost"
-                          onClick={() => {
-                            setRemoveError("");
-                            setTarget(bot);
-                          }}
-                          icon={<Unlink aria-hidden className="h-3.5 w-3.5" />}
-                          // 一页有很多行，每行都叫「解除关联」：读屏软件要能分清是谁的。
-                          aria-label={t("Disconnect: {{who}}", {
-                            who: [who, roleText, bot.label].filter(Boolean).join(" "),
-                          })}
-                          className={cn(
-                            BUTTON_SIZE,
-                            "-ml-3.5 hover:text-red-600 sm:ml-0 sm:-mr-3.5 dark:hover:text-red-400",
-                          )}
-                        >
-                          {t("Disconnect")}
-                        </Button>
-                      </div>
+                        {bot.error ? <p className={META_TEXT}>{t("Last problem: {{error}}", { error: bot.error })}</p> : null}
+                      </ConnectionRow>
                     </li>
                   );
                 })}

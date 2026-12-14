@@ -7496,5 +7496,6 @@
   "A student connects from their own account page, and the bot shows up here.": "学生在自己的账号页里点“连接我的微信”后，机器人就会出现在这里。",
   "No messages yet": "还没有消息",
   "Disconnect: {{who}}": "解除关联：{{who}}",
-  "Master switch": "总开关"
+  "Master switch": "总开关",
+  "Last problem: {{error}}": "最近的问题：{{error}}"
 }

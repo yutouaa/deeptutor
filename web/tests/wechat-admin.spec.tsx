@@ -97,7 +97,8 @@ describe("the WeChat admin page", () => {
     expect(rows).toHaveLength(4);
     expect(within(rows[0]).getByText("lihua")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Needs a new scan")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("session_expired")).toBeInTheDocument();
+    // 原始的错误码前面带一句话，管理员看得出这是最近一次出的问题
+    expect(within(rows[0]).getByText("Last problem: session_expired")).toBeInTheDocument();
     expect(within(rows[0]).queryByText("No messages yet")).toBeNull();
     // 手机上时间前面带一句话，宽屏上只有时间（两个都在页面里，由样式二选一）
     expect(within(rows[0]).getByText(/^Last message .*2026/)).toBeInTheDocument();

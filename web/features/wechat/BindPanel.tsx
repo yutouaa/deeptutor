@@ -55,6 +55,7 @@ export function BindPanel({
   }
 
   const ended = ["expired", "blocked", "already_bound", "failed"].includes(flow.status);
+  const canRetry = ended && flow.status !== "blocked" && flow.status !== "already_bound";
 
   return (
     <div className={cn(subPanelClass, "mt-4 p-4")} data-testid="wechat-bind-panel" aria-live="polite">
@@ -91,6 +92,12 @@ export function BindPanel({
               <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
               {t("Waiting for a scan…")}
             </p>
+            {/* 取消放在文字下面，不单独占一行：窄屏居中，宽屏对齐到文字的左边。 */}
+            <div>
+              <Button variant="ghost" onClick={onCancel} className={cn(BUTTON_SIZE, "sm:-ml-3.5")}>
+                {t("Cancel")}
+              </Button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -114,7 +121,7 @@ export function BindPanel({
               {wechatProblemText(t, codeProblem)}
             </p>
           ) : null}
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
             <label className="block text-[12px] font-medium text-[var(--foreground)]">
               {t("Verification code")}
               <input
@@ -132,6 +139,9 @@ export function BindPanel({
             </label>
             <Button type="submit" disabled={!code.trim()} loading={sending} className={BUTTON_SIZE}>
               {t("Send code")}
+            </Button>
+            <Button type="button" variant="ghost" onClick={onCancel} className={BUTTON_SIZE}>
+              {t("Cancel")}
             </Button>
           </div>
         </form>
@@ -157,24 +167,24 @@ export function BindPanel({
         </p>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-        {ended && flow.status !== "blocked" && flow.status !== "already_bound" ? (
-          <Button
-            variant="secondary"
-            onClick={onRetry}
-            disabled={busy}
-            icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
-            className={BUTTON_SIZE}
-          >
-            {t("Show a new QR code")}
-          </Button>
-        ) : null}
-        {flow.status !== "connected" ? (
+      {ended ? (
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          {canRetry ? (
+            <Button
+              variant="secondary"
+              onClick={onRetry}
+              disabled={busy}
+              icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
+              className={BUTTON_SIZE}
+            >
+              {t("Show a new QR code")}
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={onCancel} className={BUTTON_SIZE}>
-            {ended ? t("Close") : t("Cancel")}
+            {t("Close")}
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
