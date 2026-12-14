@@ -56,6 +56,23 @@ it("restores a disabled meter with a reason", async () => {
   await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith("relay_chat_v1:relay-a:tutor", "已核对"));
 });
 
+it("explains in plain words why an attempt is pending, keeping the code for the logs", async () => {
+  mocks.pending.mockResolvedValue([row, { ...row, attempt_id: "attempt-2", operation_id: "op-2", reason: "brand_new_code" }]);
+  render(<PendingPanel />);
+  expect(await screen.findByText("The streamed answer was interrupted before the final usage arrived.")).toBeTruthy();
+  expect(screen.getByText("stream_interrupted")).toBeTruthy();
+  // A code the page has no sentence for is shown as it is, not hidden.
+  expect(screen.getByText("brand_new_code")).toBeTruthy();
+});
+
+it("tells the administrator what to check before restoring a meter", async () => {
+  mocks.meters.mockResolvedValue([{ meter_id: "relay_chat_v1:relay-a:tutor", reason: "raw_token_contract_exceeded" }]);
+  render(<MetersPanel />);
+  expect(await screen.findByText("The provider reported more tokens than the model's declared context window or output cap.")).toBeTruthy();
+  expect(screen.getByText("Check the model's context window in Settings, Models, then restore.")).toBeTruthy();
+  expect(screen.getByText("raw_token_contract_exceeded")).toBeTruthy();
+});
+
 it("shows unknown cost instead of zero", async () => {
   render(<UsagePanel />);
   expect((await screen.findAllByText("Unknown cost")).length).toBeGreaterThan(0);

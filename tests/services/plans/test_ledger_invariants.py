@@ -201,3 +201,61 @@ def test_random_operations_keep_every_pool_reconcilable(plan_store, template, cl
             audit_ledger(plan_store)
         except AssertionError as exc:
             raise AssertionError(f"seed {seed} step {index} after {log[-8:]}: {exc}") from exc
+
+
+def test_concurrent_writers_never_overspend_or_misfile_a_hold(plan_store, template):
+    """多个线程同时对同一个学生预占、发出、结算、挂起：额度不能超发，账本仍能逐项对账。"""
+    import threading
+
+    plan = template(operation="plan", total="0.000300", weekly="0.000080", duration=15)
+    apply(plan_store, "open", plan, "activate")
+    package = template(operation="package", kind="addon", grant="0.000040")
+    apply(plan_store, "addon", package, "addon", plan_store.snapshot("student"))
+    errors: list[BaseException] = []
+    codes: set[str] = set()
+
+    def worker(index: int) -> None:
+        rng = random.Random(index)
+        try:
+            for turn in range(25):
+                identity = BillingIdentity("student", f"w{index}-{turn}", f"e{index}", "stress")
+                try:
+                    attempt = plan_store.reserve_attempt(
+                        identity, "p", "m", rng.randint(1, 20), "openai_text_v1"
+                    )
+                    plan_store.mark_sent(attempt["attempt_id"], attempt["fence"])
+                except PlanAccessError as exc:
+                    codes.add(exc.code)
+                    continue
+                roll = rng.random()
+                if roll < 0.15:
+                    plan_store.pending(attempt["attempt_id"], attempt["fence"], "stress")
+                elif roll < 0.25:
+                    plan_store.release_rejected(attempt["attempt_id"], attempt["fence"], 502)
+                else:
+                    plan_store.settle(
+                        attempt["attempt_id"],
+                        attempt["fence"],
+                        meter_usage(input=rng.randint(0, attempt["upper_bound_units"])),
+                        {"reliable": True, "provider_request_id": f"{index}-{turn}"},
+                    )
+        except BaseException as exc:  # noqa: BLE001 - 让主线程看到任何线程里的失败
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(index,)) for index in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+    assert not errors, errors
+    assert codes == {"admission_insufficient"}, codes  # 周额度和加油包都被真的用到了上限
+    audit_ledger(plan_store)
+    final = plan_store.snapshot("student")
+    spent = int(final["base"]["consumed_units"]) + sum(
+        int(addon["consumed_units"]) for addon in final["addons"]
+    )
+    assert spent == sum(
+        a.get("consumed_units") or 0 for a in _rows(plan_store, "attempts") if "holds" in a
+    )
+    assert int(final["base"]["consumed_units"]) <= 300
+    assert int(final["week"]["consumed_units"]) <= 80
