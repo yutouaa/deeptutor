@@ -30,7 +30,7 @@ from deeptutor.services.partners.manager import (
 
 
 @pytest.fixture
-def partners_root(tmp_path, monkeypatch):
+def partners_root(tmp_path, monkeypatch, known_accounts):
     """Keep both global Partners and user-scoped Group files under tmp_path."""
     from deeptutor.multi_user import paths
 
@@ -41,6 +41,9 @@ def partners_root(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "SYSTEM_ROOT", admin_root / "system")
     monkeypatch.setattr(paths, "_path_services", {})
     admin_root.mkdir(parents=True, exist_ok=True)
+    # 付费账号核对要在账号表里找到人；这里的管理员只存在于 CurrentUser 里。
+    known_accounts("test-admin", role="admin")
+    known_accounts("u_student")
     from deeptutor.multi_user.context import reset_current_user, set_current_user
     from deeptutor.multi_user.models import CurrentUser, UserScope
 
@@ -684,7 +687,7 @@ async def test_cancel_cleans_active_turn_and_keeps_completed_answers(
     assert len(marker["event_id"]) == 32
     from deeptutor.services.plans.store import get_plan_store
 
-    receipt = get_plan_store().operation("group-cancel-stable", "test-admin")
+    receipt = get_plan_store().operation("group-cancel-stable", "test-admin", is_admin=True)
     assert receipt["status"] == "unknown"
     assert receipt["result"] is None
     frames = receipt["partial_result"]["frames"]
@@ -1540,7 +1543,7 @@ async def test_sdk_partial_failure_keeps_original_error_and_unknown_group_receip
 
     live = start()
     await live.task
-    receipt = get_plan_store().operation(operation_id, "test-admin")
+    receipt = get_plan_store().operation(operation_id, "test-admin", is_admin=True)
     assert receipt["status"] == "unknown" and receipt["result"] is None
     partial = receipt["partial_result"]["partial_results"][0]
     assert partial["partner_id"] == failing_partner
