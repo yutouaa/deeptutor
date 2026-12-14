@@ -10,9 +10,9 @@
 
 ## 2. 绑定记录、接口与网页
 
-- [ ] 2.1 `multi_user/wechat_bindings.py`：机器人与绑定关系、主人、状态、同意时间；0600 文件，原子写
-- [ ] 2.2 `api/routers/wechat.py`：学生开始绑定、查询、解绑；管理员总开关和总览；路由锁定测试更新
-- [ ] 2.3 学生账号页的绑定卡片；管理员学生页的状态行；中英文案
+- [x] 2.1 `multi_user/wechat_bindings.py`：机器人与绑定关系、主人、状态、同意时间；0600 文件，原子写
+- [x] 2.2 `api/routers/wechat.py`：学生开始绑定、查询、解绑；管理员总开关和总览；路由锁定测试更新
+- [x] 2.3 学生账号页的绑定卡片（`features/wechat/StudentWechatCard.tsx`）；管理员页 `/admin/wechat`（总开关、机器人一览、解绑）；各语言文案
 
 ## 3. 网关与学生机器人
 

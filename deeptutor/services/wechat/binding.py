@@ -143,8 +143,9 @@ async def begin(
     _student_record(student_id)
 
     bots = store.list_bots(student_id=student_id, now=moment)
+    replaced = next((b for b in bots if b.id == replace_bot_id and b.role == role), None)
     if replace_bot_id:
-        if not any(b.id == replace_bot_id and b.role == role for b in bots):
+        if replaced is None:
             raise BindingRefused("unknown_replace")
     else:
         taken = [b for b in bots if b.role == role]
@@ -157,6 +158,8 @@ async def begin(
     if role == store.ROLE_STUDENT:
         if guardian_confirmed:
             guardian_via = "web"
+        elif replaced is not None and replaced.guardian_via:
+            guardian_via = replaced.guardian_via  # 重新扫自己的机器人：第一次已经确认过
         elif parent_has_agreed(bots):
             guardian_via = "parent"
         else:
@@ -164,7 +167,13 @@ async def begin(
 
     _throttle(student_id, moment)
     ilink = client or get_ilink_client()
-    qr = await ilink.begin_login(local_tokens=[b.token for b in bots if b.token])
+    # 被换掉的机器人和已失效的令牌不随请求发出：否则微信会把同一个微信号认作「已连接」。
+    live_tokens = [
+        b.token
+        for b in bots
+        if b.token and b.id != replace_bot_id and b.state != store.STATE_NEEDS_RESCAN
+    ]
+    qr = await ilink.begin_login(local_tokens=live_tokens)
     session = store.create_session(
         student_id=student_id,
         role=role,

@@ -399,6 +399,75 @@ async def test_rescan_replaces_the_expired_bot(world):
     assert new.id != old.id and new.state == store.STATE_PENDING
 
 
+@pytest.mark.asyncio
+async def test_rescanning_your_own_student_bot_needs_no_new_guardian_tick(world):
+    old = store.create_bot(
+        student_id=world.student,
+        role=store.ROLE_STUDENT,
+        token="old-token",
+        ilink_bot_id="b",
+        owner_id="wx-student",
+        base_url="https://ilinkai.weixin.qq.com/",
+        guardian_via="web",
+    )
+    store.activate_bot(old.id)
+    store.mark_needs_rescan(old.id)
+    began = await binding.begin(
+        world.student,
+        store.ROLE_STUDENT,
+        replace_bot_id=old.id,
+        guardian_confirmed=False,
+        client=world.client,
+    )
+    assert store.get_session(began.session_id, world.student).guardian_via == "web"
+
+
+@pytest.mark.asyncio
+async def test_a_rescan_of_a_bot_with_no_recorded_guardian_asks_again(world):
+    old = store.create_bot(
+        student_id=world.student,
+        role=store.ROLE_STUDENT,
+        token="old-token",
+        ilink_bot_id="b",
+        owner_id="wx-student",
+        base_url="https://ilinkai.weixin.qq.com/",
+    )
+    store.mark_needs_rescan(old.id)
+    with pytest.raises(binding.BindingRefused) as caught:
+        await binding.begin(
+            world.student,
+            store.ROLE_STUDENT,
+            replace_bot_id=old.id,
+            guardian_confirmed=False,
+            client=world.client,
+        )
+    assert caught.value.code == "guardian_required"
+
+
+@pytest.mark.asyncio
+async def test_the_replaced_and_expired_tokens_are_not_sent_with_a_rescan(world):
+    old = store.create_bot(
+        student_id=world.student,
+        role=store.ROLE_STUDENT,
+        token="dead-token",
+        ilink_bot_id="b",
+        owner_id="wx-student",
+        base_url="https://ilinkai.weixin.qq.com/",
+        guardian_via="web",
+    )
+    store.mark_needs_rescan(old.id)
+    store.create_bot(
+        student_id=world.student,
+        role=store.ROLE_PARENT,
+        token="parent-token",
+        ilink_bot_id="b2",
+        owner_id="wx-parent",
+        base_url="https://ilinkai.weixin.qq.com/",
+    )
+    await start(world, replace_bot_id=old.id)
+    assert world.fake.qr_begin_bodies[0]["local_token_list"] == ["parent-token"]
+
+
 # ---------------------------------------------------------------------------
 # 解绑
 # ---------------------------------------------------------------------------
