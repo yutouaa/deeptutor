@@ -135,7 +135,6 @@ import {
   type DeepResearchFormConfig,
   type OutlineItem,
 } from "@/lib/research-types";
-import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { getSubagentSettings } from "@/lib/subagents-api";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import { sameLLMSelection } from "@/lib/llm-options";
@@ -1483,6 +1482,8 @@ export default function ChatWorkspace() {
       setKnowledgeBasesLoaded(false);
       setKnowledgeBasesFailed(false);
       try {
+        // 知识库客户端有一百多个接口，聊天首屏只需要这一个；用到时才下载。
+        const { listKnowledgeBases } = await import("@/features/knowledge/api/catalog");
         const list = await listKnowledgeBases({ force: options?.force });
         if (request !== knowledgeBasesRequest.current) return;
         setKnowledgeBases(list);

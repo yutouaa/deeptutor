@@ -12,7 +12,7 @@ import { ApiError } from "@/shared/api/errors";
 import { applyPlanAction, fetchAdminPlans, fetchPlanOperation, fetchPricing, formatPoints, operationIsUnknown, planErrorKey, previewErrorKey, previewModelRates, previewPlanAction, saveTemplate } from "./api";
 import { latestTemplates } from "./latest-templates";
 import { draftFromTemplate, freshDraft, isValidPrice, operationTemplates, templateSaveBody, type Draft } from "./plan-draft";
-import { PlanBalances } from "./MyPlanSection";
+import { PlanBalances } from "./MyPlanPanel";
 import PricingWorkspace from "./PricingWorkspace";
 import { UnsellableModels } from "./UnsellableModels";
 import type { ActionPreview, AdminPlans, PlanAction, PricingIndex, RatesPreview, TemplateVersion } from "./types";

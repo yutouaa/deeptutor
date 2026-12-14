@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import MyPlanSection, { PlanAdmissionStatus } from "@/features/plans/MyPlanSection";
+import MyPlanSection from "@/features/plans/MyPlanPanel";
+import { PlanAdmissionStatus } from "@/features/plans/MyPlanSection";
 import zh from "../locales/zh/app.json";
 const snapshot = {
   account_id: "student", updated_at: "2026-10-13T00:00:00Z", status: "active" as const,

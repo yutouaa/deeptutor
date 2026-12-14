@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const NEXT_OUTPUT_DIR = path.join(WEB_ROOT, ".next");
+// 和 build.mjs 一样认 DEEPTUTOR_NEXT_DIST_DIR，方便对着另一个构建目录量体积。
+const NEXT_OUTPUT_DIR = path.resolve(WEB_ROOT, process.env.DEEPTUTOR_NEXT_DIST_DIR || ".next");
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
 
