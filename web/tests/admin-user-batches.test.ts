@@ -7,10 +7,16 @@ const adminApi = readFileSync(
   path.resolve(process.cwd(), "lib/admin-api.ts"),
   "utf8",
 );
-const usersPage = readFileSync(
-  path.resolve(process.cwd(), "app/(admin)/admin/users/page.tsx"),
-  "utf8",
-);
+// The page and the components split out of it (table, rows, dialogs) are read as one.
+const usersPage = [
+  "app/(admin)/admin/users/page.tsx",
+  "features/admin-users/UsersTable.tsx",
+  "features/admin-users/UserRow.tsx",
+  "features/admin-users/CreateUserDialog.tsx",
+  "features/admin-users/ImportUsersDialog.tsx",
+]
+  .map((file) => readFileSync(path.resolve(process.cwd(), file), "utf8"))
+  .join("\n");
 const authRouter = readFileSync(
   path.resolve(process.cwd(), "..", "deeptutor", "api", "routers", "auth.py"),
   "utf8",
