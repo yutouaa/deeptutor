@@ -65,7 +65,12 @@ async def test_shared_turn_reads_live_resources_and_preserves_private_memory(
                 (root / "notes.txt").write_text(text)
                 await runner.process_message(
                     InboundMessage(
-                        channel="web", sender_id="42", chat_id="42", content="Read notes"
+                        channel="web",
+                        sender_id="42",
+                        chat_id="42",
+                        content="Read notes",
+                        # 伙伴回合要有付费账号才会开始（没绑账号就只认 /help 和 /link）。
+                        actor=local_admin_user(),
                     )
                 )
                 assert current_workspace_id() == other["workspace_id"]
@@ -206,7 +211,13 @@ async def test_copied_ima_pointer_reaches_partner_rag_with_source(
 
     monkeypatch.setattr(fake_orchestrator, "handle", handle)
     await runner.process_message(
-        InboundMessage(channel="web", sender_id="42", chat_id="42", content="检索三年级乘法")
+        InboundMessage(
+            channel="web",
+            sender_id="42",
+            chat_id="42",
+            content="检索三年级乘法",
+            actor=local_admin_user(),
+        )
     )
 
     assert len(seen) == 1

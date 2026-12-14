@@ -10,6 +10,7 @@ import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
+import { presetLabel } from "@/features/admin-users/preset-label";
 import { StudentAccessNote } from "@/features/student-shell/StudentAccessNote";
 
 type LeaveAction =
@@ -117,17 +118,6 @@ function AccessWorkspace() {
   }, [dirty, t]);
 
   const selected = users.find((user) => user.id === selectedId) ?? null;
-  // 账号类型的叫法与学生用户页一致；没有 preset 的老账号按普通账号算。
-  const presetLabel = (preset: UserRecord["preset"]) =>
-    t(
-      preset === "student"
-        ? "Student"
-        : preset === "learner"
-          ? "Learner"
-          : preset === "custom"
-            ? "Custom"
-            : "Standard",
-    );
   function selectUser(userId: string) {
     if (userId === selectedId) return;
     if (dirty) {
@@ -193,7 +183,7 @@ function AccessWorkspace() {
                   className={`shrink-0 rounded-lg px-3 py-2.5 text-left text-sm transition-colors md:w-full md:py-3 ${user.id === selectedId ? "bg-[var(--accent)] font-medium" : "text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"}`}
                 >
                   <span className="block max-w-[9rem] truncate md:max-w-none">{user.username}</span>
-                  <span className="mt-1 block text-xs opacity-70">{presetLabel(user.preset)}</span>
+                  <span className="mt-1 block text-xs">{presetLabel(t, user.preset)}</span>
                 </button>
               ))}
             </div>
@@ -204,7 +194,7 @@ function AccessWorkspace() {
                 <div className="mb-6 flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <h2 className="truncate font-serif text-2xl font-semibold">{selected.username}</h2>
-                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">{presetLabel(selected.preset)}</p>
+                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">{presetLabel(t, selected.preset)}</p>
                   </div>
                   <span className="shrink-0 rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs">{selected.disabled ? t("Disabled") : t("Active")}</span>
                 </div>

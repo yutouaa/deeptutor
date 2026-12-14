@@ -10,26 +10,14 @@ import { browserStorage } from "@/shared/storage";
 import { randomUuid } from "@/lib/random-uuid";
 import { ApiError } from "@/shared/api/errors";
 import { applyPlanAction, fetchAdminPlans, fetchPlanOperation, fetchPricing, formatPoints, operationIsUnknown, planErrorKey, previewErrorKey, previewModelRates, previewPlanAction, saveTemplate } from "./api";
+import { latestTemplates } from "./latest-templates";
+import { draftFromTemplate, freshDraft, isValidPrice, operationTemplates, templateSaveBody, type Draft } from "./plan-draft";
 import { PlanBalances } from "./MyPlanSection";
 import PricingWorkspace from "./PricingWorkspace";
 import { UnsellableModels } from "./UnsellableModels";
-import type { ActionPreview, AdminPlans, ModelIdentity, PlanAction, PricingIndex, PricingReference, RatesPreview, TemplateVersion } from "./types";
+import type { ActionPreview, AdminPlans, PlanAction, PricingIndex, RatesPreview, TemplateVersion } from "./types";
 
-type Draft = {
-  kind: "plan" | "addon"; name: string; enabled: boolean; level: string;
-  total_points: string; weekly_points: string; duration_days: string;
-  grant_points: string; models: ModelIdentity[]; price: string; pricing_ref: PricingReference | null;
-};
 type Pending = { kind: "save" | PlanAction; body: Record<string, unknown> };
-const fresh = (kind: Draft["kind"]): Draft => ({ kind, name: "", enabled: true, level: "", total_points: "", weekly_points: "", duration_days: "", grant_points: "", models: [], price: "", pricing_ref: null });
-const points = (units: string | null) => units == null ? "" : formatPoints(units, "en-US").replaceAll(",", "");
-const toDraft = (template: TemplateVersion): Draft => ({
-  kind: template.kind, name: template.name, enabled: template.enabled,
-  level: template.level?.toString() ?? "", duration_days: template.duration_days?.toString() ?? "",
-  total_points: points(template.total_units), weekly_points: points(template.weekly_units), grant_points: points(template.grant_units),
-  models: template.models.map(model => ({ profile_id: model.profile_id, model_id: model.model_id })),
-  price: template.price ?? "", pricing_ref: template.pricing_ref ?? null,
-});
 
 export default function PlansWorkspace() {
   const { t } = useTranslation();
@@ -40,8 +28,8 @@ export default function PlansWorkspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<TemplateVersion | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => fresh("plan"));
-  const [savedDraft, setSavedDraft] = useState(() => JSON.stringify(fresh("plan")));
+  const [draft, setDraft] = useState<Draft>(() => freshDraft("plan"));
+  const [savedDraft, setSavedDraft] = useState(() => JSON.stringify(freshDraft("plan")));
   const [pending, setPending] = useState<Pending | null>(null);
   const [canResend, setCanResend] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
@@ -59,21 +47,22 @@ export default function PlansWorkspace() {
   const pricingStateChanged = useCallback((state: { dirty: boolean; pending: boolean }) => setPricingState(state), []);
   const storageKey = useRef("");
   const currentHref = useRef("");
+  // 「开通套餐」从用户页带 ?account= 过来：选好学生后直接滚到「学生套餐操作」，不用在长长的模板表单里往下翻。
+  const operationsRef = useRef<HTMLElement>(null);
+  const deepLinkHandled = useRef(false);
+  const scrollToOperations = useRef(false);
+  // 报错、结果提示、「待确认」面板都在页面顶部，而管理员常常停在下面的「学生套餐操作」：
+  // 它们一出现就滚到能看见的位置，不然点了按钮像什么都没发生。
+  const messagesRef = useRef<HTMLDivElement>(null);
   const templateDirty = savedDraft !== JSON.stringify(draft);
   const dirty = templateDirty || !!source.trim() || pricingState.dirty || !!pending || restoreFailed;
   const disabled = loading || loadFailed || !data || busy || pending !== null || pricingState.pending || restoreFailed;
   const pricingRef = draft.pricing_ref;
   const ratesCurrent = !!pricingRef?.rate_preview_digest && pricingRef.price_version === pricing?.current_price_version && pricingRef.conversion_version === pricing?.current_conversion_version && pricingRef.expected_price_revision === pricing?.price_revision && pricingRef.expected_conversion_revision === pricing?.conversion_revision;
   const refreshPricing = useCallback(async () => { setPricing(await fetchPricing()); }, []);
-  const latest = useMemo(() => {
-    const map = new Map<string, TemplateVersion>();
-    for (const template of data?.templates ?? []) {
-      if (!map.has(template.template_id) || map.get(template.template_id)!.version < template.version) map.set(template.template_id, template);
-    }
-    return [...map.values()];
-  }, [data]);
+  const latest = useMemo(() => latestTemplates(data?.templates ?? []), [data]);
   const account = data?.accounts.find(item => item.account_id === accountId);
-  const options = latest.filter(template => template.enabled && (action === "addon" ? template.kind === "addon" : template.kind === "plan" && (action !== "upgrade" || (template.level ?? 0) > (account?.snapshot.plan?.level ?? Infinity))));
+  const options = operationTemplates(latest, action, account?.snapshot.plan?.level);
   const targetTemplate = options.find(template => `${template.template_id}:${template.version}` === target);
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -82,9 +71,21 @@ export default function PlansWorkspace() {
       setData(admin); setPricing(prices); setLoadFailed(false);
       // "Set up a plan" on the users page links here with the student chosen.
       const wanted = new URLSearchParams(window.location.search).get("account");
-      if (wanted && admin.accounts.some(item => item.account_id === wanted)) setAccountId(current => current || wanted);
+      if (wanted && !deepLinkHandled.current && admin.accounts.some(item => item.account_id === wanted)) {
+        deepLinkHandled.current = true;
+        scrollToOperations.current = true;
+        setAccountId(current => current || wanted);
+      }
     } catch (cause) { setLoadFailed(true); setError(t(planErrorKey(cause, "Failed to load plans"))); } finally { setLoading(false); }
   }, [t]);
+  useEffect(() => {
+    if (error || notice || pending) messagesRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, notice, pending]);
+  useEffect(() => {
+    if (!data || !scrollToOperations.current) return;
+    scrollToOperations.current = false;
+    operationsRef.current?.scrollIntoView?.({ block: "start" });
+  }, [data]);
   useEffect(() => {
     let live = true;
     void fetchAuthStatus().then(auth => {
@@ -117,7 +118,7 @@ export default function PlansWorkspace() {
     setNotice(t(kind === "save" ? "Plan template saved" : kind === "upgrade" ? "Plan upgraded" : kind === "addon" ? "Add-on activated" : "Plan activated"));
     if (kind === "save" && result && "template_id" in result && "models" in result) {
       const saved = result as unknown as TemplateVersion;
-      const next = toDraft(saved);
+      const next = draftFromTemplate(saved);
       setSelected(saved); setDraft(next); setSavedDraft(JSON.stringify(next));
     }
     setPreview(null); setSource("");
@@ -186,12 +187,12 @@ export default function PlansWorkspace() {
   const choose = (template: TemplateVersion | null, kind: Draft["kind"] = "plan") => navigate(() => {
     if (pending) return;
     setSelected(template);
-    const next = template ? toDraft(template) : fresh(kind);
+    const next = template ? draftFromTemplate(template) : freshDraft(kind);
     setDraft(next); setSavedDraft(JSON.stringify(next)); setRates(null); setNotice(""); setError("");
   });
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(current => ({ ...current, [key]: value }));
   const save = () => {
-    if (draft.price !== "" && !/^[0-9]+(\.[0-9]{1,2})?$/.test(draft.price)) {
+    if (!isValidPrice(draft.price)) {
       setError(t("Enter a non-negative CNY price with at most two decimal places."));
       return;
     }
@@ -199,17 +200,7 @@ export default function PlansWorkspace() {
       setError(t("Select current saved price and conversion versions, then review server-generated rates."));
       return;
     }
-    const content = {
-      ...draft, name: draft.name.trim(), level: draft.kind === "plan" ? Number(draft.level) : null,
-      duration_days: draft.kind === "plan" ? Number(draft.duration_days) : null,
-      total_points: draft.kind === "plan" ? draft.total_points : null,
-      weekly_points: draft.kind === "plan" ? draft.weekly_points : null,
-      grant_points: draft.kind === "addon" ? draft.grant_points : null,
-      models: draft.kind === "plan" ? draft.models.map(({ profile_id, model_id }) => ({ profile_id, model_id })) : [], price: draft.price || null, currency: "CNY",
-      pricing_ref: draft.kind === "plan" ? draft.pricing_ref : null,
-      operation_id: randomUuid(), template_id: selected?.template_id ?? null,
-      expected_revision: selected?.revision ?? null,
-    };
+    const content = { ...templateSaveBody(draft, selected), operation_id: randomUuid() };
     void submitPending({ kind: "save", body: content });
   };
   const setPricingVersion = (kind: "price" | "conversion", version: string) => {
@@ -256,12 +247,14 @@ export default function PlansWorkspace() {
     <Field label={t(label)}><input required inputMode={key === "level" || key === "duration_days" ? "numeric" : "decimal"} pattern={key === "level" || key === "duration_days" ? "[1-9][0-9]*" : "[0-9]+(\\.[0-9]{1,6})?"} className={inputClass} value={draft[key]} onChange={event => set(key, event.target.value)} /></Field>;
   return <div className="space-y-6">
     <SettingsPageHeader title={t("Plans and add-ons")} description={t("Manage saved templates and record approved offline activations.")} />
-    {restoreFailed && <InlineAlert tone="danger">{t("The pending operation could not be restored. Check the original operation before trying again.")}</InlineAlert>}
-    {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-    {notice && <p role="status" aria-live="polite">{notice}</p>}
-    {loading && <p role="status">{t("Loading plan information…")}</p>}
-    {(!data || error) && <Button variant="secondary" disabled={busy || !!pending} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
-    {pending && <div className="space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy || !canResend} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
+    <div ref={messagesRef} className="scroll-mt-4 space-y-6 empty:hidden">
+      {restoreFailed && <InlineAlert tone="danger">{t("The pending operation could not be restored. Check the original operation before trying again.")}</InlineAlert>}
+      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+      {notice && <p role="status" aria-live="polite">{notice}</p>}
+      {loading && <p role="status">{t("Loading plan information…")}</p>}
+      {(!data || error) && <Button variant="secondary" disabled={busy || !!pending} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
+      {pending && <div className="space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy || !canResend} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
+    </div>
     <PricingWorkspace catalog={pricing} storageKey={storageKey.current} active={pricingOpen} blocked={!!pending || loading || loadFailed || restoreFailed} refreshCatalog={refreshPricing} onBack={() => navigate(() => setPricingOpen(false))} onStateChange={pricingStateChanged} />
     <div hidden={pricingOpen} className="space-y-6">
     <div className="grid min-w-0 gap-6 xl:grid-cols-[240px_minmax(0,1fr)]">
@@ -291,7 +284,7 @@ export default function PlansWorkspace() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs" role="status">{templateDirty ? t("Unsaved changes") : t("No unsaved changes")}</p><Button type="submit" disabled={disabled || !templateDirty} loading={busy}>{t("Save template")}</Button></div>
       </form>
     </div>
-    <section className="space-y-4 border-t border-border pt-6"><h2 className="text-lg font-semibold">{t("Student plan operations")}</h2><fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
+    <section ref={operationsRef} className="scroll-mt-4 space-y-4 border-t border-border pt-6"><h2 className="text-lg font-semibold">{t("Student plan operations")}</h2><fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
       <Field label={t("Student")}><select className={selectClass} value={accountId} onChange={event => { setAccountId(event.target.value); setTarget(""); setPreview(null); }}><option value="">{t("Select student")}</option>{data?.accounts.map(student => <option key={student.account_id} value={student.account_id}>{student.username}</option>)}</select></Field>
       <Field label={t("Operation")}><select className={selectClass} value={action} onChange={event => { setAction(event.target.value as PlanAction); setTarget(""); setPreview(null); }}><option value="activate">{t("Activate plan")}</option><option value="upgrade">{t("Upgrade plan")}</option><option value="addon">{t("Activate standard add-on")}</option></select></Field>
       <Field label={t("Saved enabled version")}><select className={selectClass} value={target} onChange={event => { setTarget(event.target.value); setPreview(null); }}><option value="">{t("Select template version")}</option>{options.map(template => <option key={template.template_id} value={`${template.template_id}:${template.version}`}>{template.name}{" · v"}{template.version}</option>)}</select></Field>

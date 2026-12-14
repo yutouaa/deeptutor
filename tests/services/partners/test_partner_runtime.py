@@ -1943,6 +1943,7 @@ async def test_failed_sdk_partial_text_remains_unknown_without_backup_or_complet
         if manager is not None:
             await manager.stop_partner("ada")
 
+
 def test_a_finished_activity_keeps_its_question_and_answer_not_every_delta() -> None:
     from deeptutor.services.partners.manager import PartnerActivityFeed
 
@@ -1981,9 +1982,7 @@ def test_a_finished_web_turn_is_not_kept(monkeypatch) -> None:
         def finish_execution(self, *_args, **_kwargs):
             return None
 
-    monkeypatch.setattr(
-        "deeptutor.services.plans.store.get_plan_store", lambda: Ledger()
-    )
+    monkeypatch.setattr("deeptutor.services.plans.store.get_plan_store", lambda: Ledger())
 
     async def run() -> None:
         manager = object.__new__(PartnerManager)
@@ -2009,4 +2008,3 @@ def test_a_finished_web_turn_is_not_kept(monkeypatch) -> None:
         assert kinds == ["stream_event", "content", "done"]
 
     asyncio.run(run())
-

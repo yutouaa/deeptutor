@@ -22,11 +22,14 @@ export function StudentInviteCard({
   username,
   password,
   onDone,
+  showHeading = true,
 }: {
   userId: string;
   username: string;
   password: string;
   onDone: () => void;
+  /** Turn off when a dialog title above already says "Account created". */
+  showHeading?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -69,8 +72,10 @@ export function StudentInviteCard({
   return (
     <div className="space-y-3" data-testid="student-invite">
       <div>
-        <h2 className="text-base font-semibold text-[var(--foreground)]">{t("Account created")}</h2>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
+        {showHeading ? (
+          <h2 className="text-base font-semibold text-[var(--foreground)]">{t("Account created")}</h2>
+        ) : null}
+        <p className={`${showHeading ? "mt-1 " : ""}text-xs leading-relaxed text-[var(--muted-foreground)]`}>
           {t("Send this to the student. The password is only shown here.")}
         </p>
       </div>

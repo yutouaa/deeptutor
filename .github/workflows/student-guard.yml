@@ -9,12 +9,11 @@ name: Student Guard
 #
 # 这里只放「现在能稳定通过、又和学生版直接相关」的部分，不去碰上游文件里本来就有的红。
 # 已知仍是红的、因此没有放进来的检查：
-#   - ruff check / ruff format --check（上游文件里有 12 处导入顺序、29 个文件格式不符）
-#   - scripts/check_architecture.py 与 tests/architecture（core 与运行时之间有一条循环依赖）
+#   - 整个仓库的 ruff check / ruff format --check（上游文件里有 12 处导入顺序、28 个文件格式不符；
+#     本 fork 自己的代码那份清单已经在 backend 任务里守着）
 #   - npm run i18n:audit（pt 缺约 246 条，16 个文件有写死的文案）
 #   - npm run perf:check（/chat 路由 1242KB，超出 1120KB 的预算）
 #   - tests/i18n（pt、fr、hu、tr 的语言包覆盖率，同样是翻译欠账）
-#   - tests/api/test_reading_quiz_help.py（学习者阅读提示：测试还按旧的「不计量也放行」写）
 # 修好其中一项，就把对应的检查加进来。
 
 on:
@@ -69,6 +68,63 @@ jobs:
       - name: Layer boundaries (import-linter)
         run: lint-imports
 
+      # core 不得导入 i18n 等领域包（AST 级检查，函数里的延迟导入也抓得到）。
+      - name: Layer boundaries (AST)
+        run: python scripts/check_architecture.py
+
+      # 上游文件里本来就有一批 ruff 红（导入顺序、格式），不去重写它们，免得下次同步官方更新时冲突；
+      # 本 fork 自己写的代码和已经修干净的测试目录要守住，不让它们再变红。
+      # 版本固定 0.16.0，和上游 tests.yml 一致。
+      - name: ruff（本 fork 自己的代码）
+        run: |
+          pip install ruff==0.16.0
+          ruff check \
+            deeptutor/multi_user \
+            deeptutor/services/plans \
+            deeptutor/services/llm/metrics.py \
+            deeptutor/services/llm/routing.py \
+            deeptutor/services/login_throttle.py \
+            deeptutor/api/routers/plans.py \
+            scripts/backup_data.py \
+            scripts/reset_admin_password.py \
+            scripts/relay_smoke.py \
+            scripts/relay_latency_probe.py \
+            web/e2e/student/stack \
+            tests/multi_user \
+            tests/services/plans \
+            tests/services/test_login_throttle.py \
+            tests/agents/chat/test_student_tutoring_policy.py \
+            tests/scripts \
+            tests/reading \
+            tests/services/partner_groups \
+            tests/services/partners \
+            tests/services/test_subagent_backends.py \
+            tests/conftest.py \
+            tests/api/test_reading_quiz_help.py
+          ruff format --check \
+            deeptutor/multi_user \
+            deeptutor/services/plans \
+            deeptutor/services/llm/metrics.py \
+            deeptutor/services/llm/routing.py \
+            deeptutor/services/login_throttle.py \
+            deeptutor/api/routers/plans.py \
+            scripts/backup_data.py \
+            scripts/reset_admin_password.py \
+            scripts/relay_smoke.py \
+            scripts/relay_latency_probe.py \
+            web/e2e/student/stack \
+            tests/multi_user \
+            tests/services/plans \
+            tests/services/test_login_throttle.py \
+            tests/agents/chat/test_student_tutoring_policy.py \
+            tests/scripts \
+            tests/reading \
+            tests/services/partner_groups \
+            tests/services/partners \
+            tests/services/test_subagent_backends.py \
+            tests/conftest.py \
+            tests/api/test_reading_quiz_help.py
+
       # 改了路由、契约或命令行之后，这几份生成文件必须一起重新生成：
       #   scripts/build_router_index.py、scripts/export_docs_surface.py、
       #   docs/scripts/generate_reference.py、scripts/export_frontend_contracts.py + npm run contracts:generate
@@ -94,7 +150,8 @@ jobs:
           done
 
       # 学生能调用哪些接口、登录何时失效、套餐点数与计量、中转站路由、会话与对话主流程、
-      # 学生问答的辅导守则，以及部署脚本（备份、重置密码、探测）。
+      # 学生问答的辅导守则，以及部署脚本（备份、重置密码、探测）；
+      # 阅读扩展、伙伴与伙伴小组、子代理咨询也要过计量门和账号核对，一并放进来。
       - name: Student, account, plan and chat tests
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -111,9 +168,14 @@ jobs:
             tests/agents/chat/test_student_tutoring_policy.py \
             tests/runtime \
             tests/core \
+            tests/architecture \
             tests/events \
             tests/config \
-            tests/api --ignore=tests/api/test_reading_quiz_help.py \
+            tests/api \
+            tests/reading \
+            tests/services/partner_groups \
+            tests/services/partners \
+            tests/services/test_subagent_backends.py \
             tests/scripts \
             tests/test_packaging_metadata.py
 

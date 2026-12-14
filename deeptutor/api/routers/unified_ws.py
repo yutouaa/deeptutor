@@ -43,7 +43,11 @@ def _clean_answers(value: Any) -> list[dict[str, Any]] | None:
 
 @router.websocket("/ws")
 async def unified_websocket(ws: WebSocket) -> None:
-    from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
+    from deeptutor.api.routers.auth import (
+        ws_auth_failed,
+        ws_login_still_valid,
+        ws_require_auth,
+    )
     from deeptutor.app.container import get_application_container
     from deeptutor.multi_user.context import reset_current_user
 
@@ -180,6 +184,13 @@ async def unified_websocket(ws: WebSocket) -> None:
     try:
         while not closed:
             raw = await ws.receive_text()
+            if not ws_login_still_valid(ws):
+                # The account was deleted, suspended or given a new password
+                # since this socket opened: accept nothing more from it. 4001
+                # is the code a refused connection already gets, so the page
+                # handles it the way it handles an expired login.
+                await ws.close(code=4001)
+                break
             try:
                 decoded = json.loads(raw)
             except json.JSONDecodeError:

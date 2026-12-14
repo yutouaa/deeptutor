@@ -44,6 +44,7 @@ def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
             "/tests/api/test_co_writer.py",
             "/tests/api/test_memory_router_contract.py",
             "/tests/services/test_suggestions.py",
+            "/tests/services/test_subagent_backends.py",
         )
     )
     token = set_current_user(local_admin_user()) if maintenance else None
@@ -54,6 +55,91 @@ def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
         yield
     if token is not None:
         reset_current_user(token)
+
+
+@pytest.fixture
+def known_accounts(monkeypatch):
+    """让一批账号编号在账号表里「存在」，供付费账号核对用。
+
+    本 fork 在每次发给模型之前都会核对付费账号确实存在、没被停用
+    （``services.plans.access.require_billing_account_active``）。很多测试只在
+    ``CurrentUser`` 里造一个 ``u_alice``，账号表是空的，于是回合被拦成「账号不可用」。
+    用法：``known_accounts("u_alice", "u_bob")``；管理员传 ``role="admin"``，停用的传
+    ``disabled=True``。核对本身照常执行，只是账号表多了这几行。
+    """
+    from deeptutor.multi_user import identity
+
+    accounts: dict[str, dict] = {}
+    real_get_user_by_id = identity.get_user_by_id
+
+    def get_user_by_id(user_id):
+        if user_id in accounts:
+            return user_id, accounts[user_id]
+        return real_get_user_by_id(user_id)
+
+    monkeypatch.setattr(identity, "get_user_by_id", get_user_by_id)
+
+    def register(*user_ids: str, role: str = "user", disabled: bool = False) -> None:
+        for user_id in user_ids:
+            accounts[user_id] = {
+                "id": user_id,
+                "username": user_id,
+                "role": role,
+                "disabled": disabled,
+            }
+
+    return register
+
+
+#: 这些测试直接调服务或路由、没有登录依赖，而本 fork 在这些路径上要求调用者是管理员
+#: （OAuth 配置、私有 MCP、知识库重建）。没有当前用户就一律被拒；给它们一个本地管理员。
+_LOCAL_ADMIN_USER_FILES = (
+    "/tests/services/codex_auth/test_catalog_refresh.py",
+    "/tests/services/research/test_mcp_boundaries.py",
+)
+
+
+@pytest.fixture(autouse=True)
+def _local_admin_user_for_admin_gated_services(request):
+    from deeptutor.multi_user.paths import local_admin_user, user_context
+
+    filename = str(request.node.path).replace("\\", "/")
+    if not any(filename.endswith(part) for part in _LOCAL_ADMIN_USER_FILES):
+        yield
+        return
+    with user_context(local_admin_user()):
+        yield
+
+
+#: 阅读扩展的动作路由对「不是 ReadAloud 的扩展」要求调用者是管理员（学生没有可信的计量器，
+#: 见 ``require_student_llm_path``）。这些测试直接挂路由、没有登录依赖，调用者既不是管理员也不是
+#: 学生，于是全部 403。这里只补一个管理员付费身份，不切换当前用户：切到本地管理员会把工作区
+#: 换成真实的 ``data/user``，测试之间就会互相看到对方写的阅读材料。
+_ADMIN_PAYER_ONLY_FILES = (
+    "/tests/reading/test_extension_router.py",
+    "/tests/reading/test_quiz.py",
+    "/tests/reading/test_study_guidance.py",
+    "/tests/reading/test_translation.py",
+    "/tests/reading/test_vocabulary.py",
+    "/tests/api/test_reading_quiz_help.py",
+)
+
+
+@pytest.fixture(autouse=True)
+def _admin_payer_for_reading_extension_routes(request):
+    from uuid import uuid4
+
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    filename = str(request.node.path).replace("\\", "/")
+    if not any(filename.endswith(part) for part in _ADMIN_PAYER_ONLY_FILES):
+        yield
+        return
+    identity = BillingIdentity(
+        "local-admin", uuid4().hex, uuid4().hex, "offline_maintenance_test", True
+    )
+    with billing_scope(identity):
+        yield
 
 
 # ---------------------------------------------------------------------------

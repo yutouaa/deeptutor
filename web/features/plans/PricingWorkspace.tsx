@@ -9,43 +9,15 @@ import { ApiError } from "@/shared/api/errors";
 import { browserStorage } from "@/shared/storage";
 import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
 import { fetchPlanOperation, operationIsUnknown, planErrorKey, previewPricing, saveConversionVersion, savePriceVersion } from "./api";
+import { entrySummary, findEntry } from "./pricing-summary";
 import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex } from "./types";
 
 type Kind = "price" | "conversion";
 type Pending = { kind: "price"; body: PriceSaveRequest; text: string } | { kind: "conversion"; body: ConversionSaveRequest; text: string };
-type JsonRecord = Record<string, unknown>;
 type Props = {
   catalog: PricingIndex | null; storageKey: string; active: boolean; blocked: boolean;
   refreshCatalog: () => Promise<void>; onBack: () => void;
   onStateChange: (state: { dirty: boolean; pending: boolean }) => void;
-};
-
-const asRecord = (value: unknown): JsonRecord => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
-const documentEntries = (document: JsonRecord | null | undefined): JsonRecord[] => Array.isArray(document?.entries) ? document.entries.filter(entry => entry && typeof entry === "object" && !Array.isArray(entry)) as JsonRecord[] : [];
-const findEntry = (document: JsonRecord | null | undefined, profileId: string, modelId: string) => documentEntries(document).find(entry => String(entry.profile_id ?? "") === profileId && String(entry.model_id ?? "") === modelId);
-const categorySummary = (categories: unknown, t: (key: string) => string) => {
-  const values = asRecord(categories);
-  return ["input", "output", "cache_read", "cache_write", "reasoning"].map(category => {
-    const item = asRecord(values[category]);
-    const status = String(item.status ?? "unknown");
-    const label = t(`Rate: ${category}`);
-    if (status === "priced") return `${label}: ${status} ${String(item.price_cny ?? "—")} CNY`;
-    if (status === "included") return `${label}: ${status} (${String(item.included_in ?? "—")})`;
-    return `${label}: ${status}`;
-  }).join(" · ");
-};
-const entrySummary = (document: JsonRecord | null | undefined, entry: JsonRecord | undefined, t: (key: string) => string) => {
-  if (!entry) return "—";
-  const pricing = asRecord(entry.pricing);
-  const kind = String(pricing.kind ?? "unknown");
-  if (kind === "daily_bands" && Array.isArray(pricing.bands)) {
-    const bands = pricing.bands.map(band => {
-      const value = asRecord(band);
-      return `${String(value.start ?? "—")}–${String(value.end ?? "—")}: ${categorySummary(value.categories, t)}`;
-    }).join(" · ");
-    return `unit ${String(document?.unit ?? "—")}; ${kind}; ${bands || "unknown"}`;
-  }
-  return `unit ${String(document?.unit ?? "—")}; ${kind}; ${categorySummary(pricing.categories, t)}`;
 };
 
 export default function PricingWorkspace({ catalog, storageKey, active, blocked, refreshCatalog, onBack, onStateChange }: Props) {

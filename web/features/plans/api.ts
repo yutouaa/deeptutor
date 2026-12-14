@@ -76,14 +76,25 @@ export const fetchRelayStatus = () =>
 export const formatCny = (value: string | null | undefined, unknown: string) =>
   value == null ? unknown : `¥${value.replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1")}`;
 
+// 一个语言只造一次格式化器：学生列表一屏要格式化几百次点数，每次都 new Intl.NumberFormat 太贵。
+const numberFormats = new Map<string, { format: Intl.NumberFormat; decimal: string }>();
+function numberFormat(locale: string) {
+  let entry = numberFormats.get(locale);
+  if (!entry) {
+    const format = new Intl.NumberFormat(locale);
+    entry = { format, decimal: format.formatToParts(1.1).find(part => part.type === "decimal")?.value ?? "." };
+    numberFormats.set(locale, entry);
+  }
+  return entry;
+}
+
 /** Keep the fractional digits as text; integer units never pass through float. */
 export function formatPoints(units: string | null | undefined, locale = "zh-CN") {
   if (units == null || !/^\d+$/.test(units)) return "—";
   const value = units.padStart(7, "0");
   const fraction = value.slice(-6).replace(/0+$/, "");
-  const integer = new Intl.NumberFormat(locale).format(BigInt(value.slice(0, -6)));
-  const separator = new Intl.NumberFormat(locale).formatToParts(1.1).find(part => part.type === "decimal")?.value ?? ".";
-  return integer + (fraction ? separator + fraction : "");
+  const { format, decimal } = numberFormat(locale);
+  return format.format(BigInt(value.slice(0, -6))) + (fraction ? decimal + fraction : "");
 }
 
 export function operationIsUnknown(error: unknown) {

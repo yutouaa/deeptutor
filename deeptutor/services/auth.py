@@ -99,6 +99,27 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
+#: bcrypt reads at most 72 bytes of a password; bcrypt 5 refuses a longer one
+#: instead of silently cutting it, which used to surface as a 500 when an
+#: administrator typed a long password. Chinese characters take three bytes.
+PASSWORD_MAX_BYTES = 72
+
+_dummy_hash: str | None = None
+
+
+def _burn_password_check(plain: str) -> None:
+    """Spend the time of one password check on a name that has no account.
+
+    ``authenticate`` answers an unknown username the same way as a wrong
+    password, but without this it answers about 300 ms sooner, and that
+    difference tells anyone who times the login form which usernames exist.
+    """
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = hash_password("not-a-real-account")
+    verify_password(plain, _dummy_hash)
+
+
 # ---------------------------------------------------------------------------
 # User store — multi-user JSON store plus optional auth.json bootstrap user
 # ---------------------------------------------------------------------------
@@ -480,6 +501,7 @@ def authenticate(username: str, password: str) -> TokenPayload | None:
 
     record = users.get(username)
     if not record:
+        _burn_password_check(password)
         return None
 
     hashed = record.get("hash", "") if isinstance(record, dict) else record

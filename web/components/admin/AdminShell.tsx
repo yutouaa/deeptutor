@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import Wordmark from "@/components/brand/Wordmark";
 import { fetchAuthStatus } from "@/lib/auth";
 import { LayoutDashboard, ShieldCheck, Users, ListChecks, MessageCircle } from "lucide-react";
 
@@ -79,8 +79,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen min-w-0 flex-col bg-[var(--background)] text-[var(--foreground)] md:flex-row">
       <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:flex md:w-[232px] md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-4">
         <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 md:mb-8" aria-label="DeepTutor">
-          <Image src="/logo.png" alt="DeepTutor" width={24} height={24} className="h-6 w-6 rounded-md" />
-          <span className="font-serif text-base font-semibold tracking-tight">DeepTutor</span>
+          <Wordmark height={22} priority />
         </Link>
         <p className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)] md:block">{t("Administrator")}</p>
         <nav ref={navRef} className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:block md:space-y-1 md:overflow-visible md:p-0" aria-label={t("Admin navigation")}>
