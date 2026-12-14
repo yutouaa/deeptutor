@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Dialog, EmptyState, Field, InlineAlert, StatusChip } from "@/shared/ui";
 import type { StatusTone } from "@/shared/ui";
@@ -40,9 +40,17 @@ function useLoaded<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState(""); // untranslated key; panels render t(error)
   const [busy, setBusy] = useState(false);
+  // 只认最后一次发出的读取：慢的旧请求晚到，不能盖掉新数据。
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
+    const request = ++latest.current;
     setBusy(true); setError("");
-    try { setData(await load()); } catch (cause) { setError(planErrorKey(cause, "Failed to load")); } finally { setBusy(false); }
+    try {
+      const next = await load();
+      if (request === latest.current) setData(next);
+    } catch (cause) {
+      if (request === latest.current) setError(planErrorKey(cause, "Failed to load"));
+    } finally { if (request === latest.current) setBusy(false); }
   }, [load]);
   useEffect(() => { void refresh(); }, [refresh]);
   return { data, error, setError, busy, setBusy, refresh };
@@ -166,7 +174,10 @@ export function UsagePanel() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const unknown = t("Unknown cost");
+  // 筛选条件一改就重新读：只认最后一次发出的读取，慢的旧请求晚到不能盖掉新结果。
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const request = ++latest.current;
     setBusy(true); setError("");
     const range = { since: toIso(since), until: toIso(until) };
     try {
@@ -177,8 +188,11 @@ export function UsagePanel() {
         fetchUsageAttempts({ ...range, ...filters, offset, limit: PAGE }),
         fetchRelayStatus(),
       ]);
+      if (request !== latest.current) return;
       setSummary(grouped); setOptions({ accounts: accounts.groups, models: models.groups }); setDetail(attempts); setRelays(relay);
-    } catch (cause) { setError(planErrorKey(cause, "Failed to load")); } finally { setBusy(false); }
+    } catch (cause) {
+      if (request === latest.current) setError(planErrorKey(cause, "Failed to load"));
+    } finally { if (request === latest.current) setBusy(false); }
   }, [since, until, groupBy, filters, offset]);
   useEffect(() => { void load(); }, [load]);
   const total = summary?.total;
@@ -194,7 +208,7 @@ export function UsagePanel() {
       </select></Field>
       <div className="flex items-end"><Button variant="secondary" disabled={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
     </div>
-    {total && <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    {total && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       <Stat label={t("Calls")} value={String(total.calls)} />
       <Stat label={t("Settled")} value={String(total.settled)} />
       <Stat label={t("Released after failure")} value={String(total.released)} />
