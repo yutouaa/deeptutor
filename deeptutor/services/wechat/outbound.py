@@ -88,6 +88,11 @@ class Outbound:
         context = self._contexts.get(user_id)
         return isinstance(context, dict) and bool(context.get("token"))
 
+    def context_token(self, user_id: str) -> str:
+        """这个用户最近一条入站消息的 ``context_token``，没有就是空串。"""
+        context = self._contexts.get(user_id)
+        return str(context.get("token") or "") if isinstance(context, dict) else ""
+
     def replies_left(self, user_id: str) -> int:
         context = self._contexts.get(user_id)
         if not isinstance(context, dict) or not context.get("token"):

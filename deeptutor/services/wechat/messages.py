@@ -41,11 +41,15 @@ PAIR_PROMPT = (
 PAIR_LOCKED = "输错次数太多，这个连接已经取消了。请回到网页重新连接。"
 PAIR_EXPIRED = "这个数字已经过期了。请回到网页重新连接。"
 
-BUSY = "上一个问题我还在回答，请稍等一下再发。"
 NEW_CHAT = "好的，换个话题。想问什么？"
+UNKNOWN_COMMAND = "这个命令我不认识。发 /帮助 看看有哪些。"
+ACCOUNT_OFF = "这个账号现在不能使用了。请联系管理员。"
+#: 只发了图片没写字时，替学生补的一句话。
+DEFAULT_IMAGE_PROMPT = "请看图片里的内容，帮我看看这道题。"
 
 IMAGE_LIMIT_NOTE = f"一次最多看 {MAX_IMAGES} 张图，多出来的我先略过了。"
 IMAGE_FAILED = "这张图片没能读出来，请再发一次，或者换一张小一点的。"
+INTERRUPTED_NOTE = "（回答中途断了，请再问一次。）"
 UNSUPPORTED = "我现在只能看文字、语音和图片。别的内容（文件、视频等）请到网页上发。"
 VOICE_EMPTY = "这条语音没听清，请再说一次，或者直接打字。"
 
@@ -64,6 +68,10 @@ _PLAN_REFUSALS = {
     "plan_expired": "你的套餐已到期。请联系管理员续费。",
 }
 _PLAN_REFUSAL_DEFAULT = "你的学习套餐暂时无法回答。请联系管理员。"
+
+
+def images_partly_failed(count: int) -> str:
+    return f"有 {count} 张图片没能读出来，我先看了其余的。"
 
 
 def pair_wrong(attempts_left: int) -> str:
