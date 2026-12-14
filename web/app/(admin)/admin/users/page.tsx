@@ -15,6 +15,7 @@ import {
 import { filterUsersByQuery } from "@/lib/admin-users";
 import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
+import { inputClass, SettingsPageHeader } from "@/components/settings/shared";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
   AccountActionDialog,
@@ -25,9 +26,7 @@ import { CreateUserDialog } from "@/features/admin-users/CreateUserDialog";
 import { ImportUsersDialog } from "@/features/admin-users/ImportUsersDialog";
 import { useUserSelection } from "@/features/admin-users/use-user-selection";
 import { UsersTable } from "@/features/admin-users/UsersTable";
-
-const HEADER_BUTTON =
-  "flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] transition-colors hover:bg-[var(--card)]";
+import { Button, cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
 
 export default function AdminUsersPage() {
   const router = useRouter();
@@ -189,42 +188,44 @@ export default function AdminUsersPage() {
   return (
     <div className="bg-[var(--background)]">
       <div className="mx-auto max-w-5xl">
-        {/* Header */}
-        <div className="mb-6 md:mb-8">
-          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-            <div className="min-w-0">
-              <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">{t("User Management")}</h1>
-              <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{t("Manage registered accounts")}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => setShowCreateDialog(true)} className={HEADER_BUTTON}>
-                <UserPlus size={14} />
+        <SettingsPageHeader
+          title={t("User Management")}
+          description={t("Manage registered accounts")}
+          actions={
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<UserPlus aria-hidden size={14} />}
+                onClick={() => setShowCreateDialog(true)}
+              >
                 {t("Add user")}
-              </button>
-              <button type="button" onClick={() => setShowImportDialog(true)} className={HEADER_BUTTON}>
-                <Upload size={14} />
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Upload aria-hidden size={14} />}
+                onClick={() => setShowImportDialog(true)}
+              >
                 {t("Import users")}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<RefreshCw aria-hidden size={14} className={loading ? "animate-spin" : ""} />}
                 onClick={load}
                 disabled={loading}
-                className={`${HEADER_BUTTON} !text-[var(--muted-foreground)] hover:!text-[var(--foreground)] disabled:opacity-50`}
               >
-                <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
                 {t("Refresh")}
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          }
+        />
 
         {actionError && (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
-          >
+          <InlineAlert tone="danger" className="mb-4">
             {actionError}
-          </div>
+          </InlineAlert>
         )}
 
         {!loading && !error && studentUsers.length > 0 && (
@@ -243,9 +244,7 @@ export default function AdminUsersPage() {
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t("Search users…")}
                 aria-label={t("Search users")}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-2 pl-9 pr-3 text-sm
-                           text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/70
-                           outline-none focus:border-[var(--ring)] transition-colors"
+                className={cn(inputClass, "pl-9")}
               />
             </div>
             <span className="shrink-0 text-xs text-[var(--muted-foreground)]">
@@ -267,21 +266,17 @@ export default function AdminUsersPage() {
               {t("{{count}} users selected", { count: selection.selected.length })}
             </span>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={selection.clear}
-                className="rounded-lg px-3 py-1.5 text-sm text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
-              >
+              <Button variant="ghost" size="sm" onClick={selection.clear}>
                 {t("Clear selection")}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                icon={<Trash2 aria-hidden size={14} />}
                 onClick={() => setShowBatchDeleteConfirm(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-1.5 text-sm text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400"
               >
-                <Trash2 size={14} />
                 {t("Delete selected")}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -291,51 +286,46 @@ export default function AdminUsersPage() {
             <div className="divide-y divide-[var(--border)]" role="status">
               <span className="sr-only">{t("Loading users…")}</span>
               {[0, 1, 2].map((row) => (
-                <div key={row} aria-hidden className="flex animate-pulse items-center gap-3 px-5 py-4">
-                  <div className="h-8 w-8 rounded-full bg-[var(--muted)]/60" />
+                <div key={row} className="flex items-center gap-3 px-5 py-4">
+                  <Skeleton className="h-8 w-8 rounded-full" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3 w-36 rounded bg-[var(--muted)]/60" />
-                    <div className="h-2.5 w-24 rounded bg-[var(--muted)]/40" />
+                    <Skeleton className="h-3 w-36" />
+                    <Skeleton className="h-2.5 w-24" />
                   </div>
-                  <div className="h-5 w-16 rounded-full bg-[var(--muted)]/40" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
                 </div>
               ))}
             </div>
           ) : error ? (
-            <div role="alert" className="flex items-center justify-center py-16 text-sm text-red-500">
-              {error}
+            <div className="p-4">
+              <InlineAlert tone="danger">{error}</InlineAlert>
             </div>
           ) : studentUsers.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-              <Users size={28} strokeWidth={1.5} className="text-[var(--muted-foreground)]/50" />
-              <p className="mt-3 text-sm font-medium text-[var(--foreground)]">{t("No student users yet")}</p>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                {t("Create a student account before editing authorization.")}
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowCreateDialog(true)}
-                className={`mt-4 ${HEADER_BUTTON} hover:!bg-[var(--background)]/60`}
-              >
-                <UserPlus size={14} />
-                {t("Add user")}
-              </button>
-            </div>
+            <EmptyState
+              icon={<Users aria-hidden size={20} strokeWidth={1.5} />}
+              title={t("No student users yet")}
+              description={t("Create a student account before editing authorization.")}
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<UserPlus aria-hidden size={14} />}
+                  onClick={() => setShowCreateDialog(true)}
+                >
+                  {t("Add user")}
+                </Button>
+              }
+            />
           ) : filteredUsers.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-              <Search size={28} strokeWidth={1.5} className="text-[var(--muted-foreground)]/50" />
-              <p className="mt-3 text-sm font-medium text-[var(--foreground)]">
-                {t("No users match “{{query}}”", { query: query.trim() })}
-              </p>
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="mt-4 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted-foreground)]
-                           transition-colors hover:bg-[var(--background)]/60 hover:text-[var(--foreground)]"
-              >
-                {t("Clear search")}
-              </button>
-            </div>
+            <EmptyState
+              icon={<Search aria-hidden size={20} strokeWidth={1.5} />}
+              title={t("No users match “{{query}}”", { query: query.trim() })}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+                  {t("Clear search")}
+                </Button>
+              }
+            />
           ) : (
             <UsersTable
               allUsers={users}

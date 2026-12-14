@@ -143,6 +143,8 @@ describe("the add-user dialog", () => {
     });
     // One heading for the step, not two (the card's own heading is off inside the dialog).
     expect(screen.getAllByRole("heading", { name: "Account created" })).toHaveLength(1);
+    // The Create button is gone with the form; focus moves to the message instead of the page behind.
+    await waitFor(() => expect(within(invite).getByLabelText("Message for the student")).toHaveFocus());
 
     // A mouse-down on the backdrop must not throw the password away.
     fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
