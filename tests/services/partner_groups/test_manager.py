@@ -30,7 +30,7 @@ from deeptutor.services.partners.manager import (
 
 
 @pytest.fixture
-def partners_root(tmp_path, monkeypatch):
+def partners_root(tmp_path, monkeypatch, known_accounts):
     """Keep both global Partners and user-scoped Group files under tmp_path."""
     from deeptutor.multi_user import paths
 
@@ -41,25 +41,9 @@ def partners_root(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "SYSTEM_ROOT", admin_root / "system")
     monkeypatch.setattr(paths, "_path_services", {})
     admin_root.mkdir(parents=True, exist_ok=True)
-    # 本 fork 在每次发给模型之前都会核对付费账号确实存在、没被停用
-    # （services.plans.access.require_billing_account_active）。这里的管理员只存在于
-    # CurrentUser 里，账号表是空的，于是每个伙伴回合都被拦成「账号不可用」。
-    # 给账号表里补上这个管理员，核对本身照常执行。
-    from deeptutor.multi_user import identity
-
-    real_get_user_by_id = identity.get_user_by_id
-
-    known_accounts = {
-        "test-admin": {"id": "test-admin", "role": "admin", "disabled": False},
-        "u_student": {"id": "u_student", "role": "user", "disabled": False},
-    }
-
-    def get_user_by_id(user_id):
-        if user_id in known_accounts:
-            return user_id, known_accounts[user_id]
-        return real_get_user_by_id(user_id)
-
-    monkeypatch.setattr(identity, "get_user_by_id", get_user_by_id)
+    # 付费账号核对要在账号表里找到人；这里的管理员只存在于 CurrentUser 里。
+    known_accounts("test-admin", role="admin")
+    known_accounts("u_student")
     from deeptutor.multi_user.context import reset_current_user, set_current_user
     from deeptutor.multi_user.models import CurrentUser, UserScope
 

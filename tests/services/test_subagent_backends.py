@@ -984,6 +984,10 @@ class _FakePartnerManager:
     def partner_exists(self, pid: str) -> bool:
         return self._exists
 
+    def load_config(self, pid: str):
+        # 咨询前会读伙伴配置去核对它保存的模型是否在套餐内；替身没有配置，就没有可核对的选择。
+        return None
+
     def get_partner(self, pid: str):
         return _FakePartnerInstance(self._running) if self._running else None
 
@@ -998,9 +1002,24 @@ class _FakePartnerManager:
     def start_web_turn(self, pid, session_key, content, media=None):
         import asyncio
 
-        from deeptutor.services.partners.manager import LiveTurn, PartnerManager
+        from uuid import uuid4
 
-        turn = LiveTurn(user_content=content)
+        from deeptutor.services.partners.manager import LiveTurn, PartnerManager
+        from deeptutor.services.plans.access import capture_billing_identity
+        from deeptutor.services.plans.store import get_plan_store
+
+        # 真管理器在这里先取付费身份、再到账本里登记这一次执行，回合才能跑；替身照做。
+        identity = capture_billing_identity(f"partner-web:{uuid4().hex}", "partner_web")
+        get_plan_store().begin_execution(
+            identity,
+            {
+                "partner_id": pid,
+                "session_key": session_key,
+                "content": content,
+                "media": list(media or []),
+            },
+        )
+        turn = LiveTurn(user_content=content, billing_identity=identity)
         turn.task = asyncio.create_task(
             PartnerManager._drive_web_turn(self, pid, session_key, content, media or [], turn)
         )
@@ -1150,7 +1169,14 @@ async def test_partner_consult_rechecks_revoked_grant(monkeypatch, tmp_path) -> 
     async def on_event(ev):
         pass
 
-    with user_context(user):
+    # 通用的测试夹具给的是管理员付费身份；这里换成普通用户 alice，付费身份要跟着换，
+    # 否则咨询在查授权之前就先因为「付费人和当前用户的角色对不上」被拒绝。
+    from uuid import uuid4
+
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    payer = BillingIdentity("u_alice", uuid4().hex, uuid4().hex, "offline_maintenance_test", False)
+    with user_context(user), billing_scope(payer):
         result = await PartnerBackend().consult("q", on_event=on_event, partner_id="paul")
 
     assert result.success is False
