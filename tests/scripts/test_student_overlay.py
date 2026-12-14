@@ -69,9 +69,7 @@ def _render(*extra: str) -> dict:
 def test_student_stack_publishes_only_loopback_ports() -> None:
     services = _render()["services"]
     published = [
-        (name, port)
-        for name, service in services.items()
-        for port in service.get("ports", [])
+        (name, port) for name, service in services.items() for port in service.get("ports", [])
     ]
     assert published, "the app itself must still publish 8001 and 3782 for the reverse proxy"
     for name, port in published:
