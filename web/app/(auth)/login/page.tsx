@@ -125,8 +125,12 @@ function LoginPageContent() {
             </label>
             <input
               id="username"
+              name="username"
               type="text"
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -135,7 +139,6 @@ function LoginPageContent() {
                          placeholder:text-[var(--muted-foreground)]
                          focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:border-transparent
                          transition-shadow text-sm"
-              placeholder="you@example.com"
             />
           </div>
 
@@ -149,6 +152,7 @@ function LoginPageContent() {
             </label>
             <input
               id="password"
+              name="password"
               type="password"
               autoComplete="current-password"
               required
@@ -159,13 +163,15 @@ function LoginPageContent() {
                          placeholder:text-[var(--muted-foreground)]
                          focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:border-transparent
                          transition-shadow text-sm"
-              placeholder="••••••••"
             />
           </div>
 
           {/* Error message */}
           {error && (
-            <p className="text-sm text-red-500 bg-red-500/10 rounded-lg px-3 py-2">
+            <p
+              role="alert"
+              className="text-sm text-red-700 dark:text-red-300 bg-red-500/10 rounded-lg px-3 py-2"
+            >
               {error}
             </p>
           )}
