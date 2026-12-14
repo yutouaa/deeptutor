@@ -4,8 +4,26 @@ import type { ActionPreview, AdminPlans, PlanAction, PlanOperation, PlanSnapshot
 import type { DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary } from "./types";
 import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, RatesPreview, RatesPreviewRequest } from "./types";
 
-export const fetchMyPlan = (signal?: AbortSignal) =>
-  requestJson<PlanSnapshot>(apiUrl("/api/plans/me"), { signal, cache: "no-store" });
+// 聊天页里输入框、起始建议、额度卡片各自用 usePlanAdmission 取余额，页面一打开、
+// 窗口一回到前台、每 15 秒的轮询都会挤在几毫秒内各发一次同样的请求。紧挨着发出的
+// 请求共用同一次，服务器上每个学生每次只算一遍快照。超过这个间隔就是新的一次，
+// 套餐刚变动时的主动刷新不会拿到旧数据。
+const MY_PLAN_SHARE_WINDOW_MS = 100;
+let myPlanShared: { startedAt: number; promise: Promise<PlanSnapshot> } | null = null;
+
+export function fetchMyPlan(signal?: AbortSignal): Promise<PlanSnapshot> {
+  if (signal) return requestJson<PlanSnapshot>(apiUrl("/api/plans/me"), { signal, cache: "no-store" });
+  const now = Date.now();
+  if (myPlanShared && now - myPlanShared.startedAt < MY_PLAN_SHARE_WINDOW_MS) return myPlanShared.promise;
+  const promise = requestJson<PlanSnapshot>(apiUrl("/api/plans/me"), { cache: "no-store" });
+  const shared = { startedAt: now, promise };
+  myPlanShared = shared;
+  const release = () => {
+    if (myPlanShared === shared) myPlanShared = null;
+  };
+  promise.then(release, release);
+  return promise;
+}
 export const fetchAdminPlans = () =>
   requestJson<AdminPlans>(apiUrl("/api/plans/admin"), { cache: "no-store" });
 export const fetchPlanOperation = (id: string) =>
