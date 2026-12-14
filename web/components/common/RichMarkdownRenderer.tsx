@@ -64,7 +64,9 @@ const GeogebraOpenCTA = dynamic(
 
 type PluginBundle = {
   remarkMath?: unknown;
-  rehypeKatex?: unknown;
+  /** 把公式节点换成 <dt-math> 的 rehype 插件，配合下面的 MathNode（见 MathNode.tsx）。 */
+  rehypeMath?: unknown;
+  mathNode?: React.ComponentType<any>;
   rehypeRaw?: unknown;
 };
 
@@ -148,12 +150,13 @@ export default function RichMarkdownRenderer({
       const nextPlugins: PluginBundle = {};
 
       if (enableMath) {
-        const [remarkMathModule, rehypeKatexModule] = await Promise.all([
+        const [remarkMathModule, mathModule] = await Promise.all([
           import("remark-math"),
-          import("rehype-katex"),
+          import("./MathNode"),
         ]);
         nextPlugins.remarkMath = remarkMathModule.default;
-        nextPlugins.rehypeKatex = rehypeKatexModule.default;
+        nextPlugins.rehypeMath = mathModule.rehypeMathNode;
+        nextPlugins.mathNode = mathModule.MathNode;
       }
 
       if (allowHtml) {
@@ -679,8 +682,12 @@ export default function RichMarkdownRenderer({
       ) : null,
   };
 
+  const mathNode = plugins.mathNode;
   const components = useMemo(
-    () => (isTrace ? traceComponents : normalComponents),
+    () => {
+      const base = isTrace ? traceComponents : normalComponents;
+      return mathNode ? { ...base, "dt-math": mathNode } : base;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- components only change with variant/feature flags
     [
       isTrace,
@@ -689,6 +696,7 @@ export default function RichMarkdownRenderer({
       enableCode,
       enableImages,
       trackSourceLines,
+      mathNode,
     ],
   );
 
@@ -719,10 +727,10 @@ export default function RichMarkdownRenderer({
   const rehypePlugins = useMemo(() => {
     const p: Array<any> = [];
     if (allowHtml && plugins.rehypeRaw) p.push(plugins.rehypeRaw as never);
-    if (enableMath && plugins.rehypeKatex) p.push(plugins.rehypeKatex as never);
+    if (enableMath && plugins.rehypeMath) p.push(plugins.rehypeMath as never);
     p.push(rehypeDirAuto);
     return p;
-  }, [allowHtml, enableMath, plugins.rehypeRaw, plugins.rehypeKatex]);
+  }, [allowHtml, enableMath, plugins.rehypeRaw, plugins.rehypeMath]);
 
   return (
     <div

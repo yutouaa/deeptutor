@@ -8,11 +8,29 @@ export function intlLocale(language: string | undefined): string {
   return language;
 }
 
+// Intl.DateTimeFormat 创建一次要几十到上百微秒，而额度条在学生聊天里每次渲染都会走到这里，
+// 流式输出时一秒几十次。同一种语言、同一组选项的格式器只造一个。
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(
+  locale: string,
+  kind: "date" | "reset",
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const key = `${kind}:${locale}`;
+  let formatter = dateFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    dateFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatQuotaDate(value: string | null, language: string | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(intlLocale(language), {
+  return dateFormatter(intlLocale(language), "date", {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -28,7 +46,7 @@ function formatResetMoment(value: string | null, language: string | undefined): 
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat(intlLocale(language), {
+  return dateFormatter(intlLocale(language), "reset", {
     weekday: "long",
     month: "short",
     day: "numeric",

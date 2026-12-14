@@ -25,7 +25,6 @@ import { getCliApps } from "@/lib/cli-apps-api";
 import { listSessions } from "@/lib/session-api";
 import { listNotebooks, listNotebookEntries } from "@/lib/notebook-api";
 import { listPersonas } from "@/lib/personas-api";
-import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
 import { listSkills } from "@/lib/skills-api";
 import { listSubagentConnections } from "@/lib/subagents-api";
 
@@ -145,7 +144,8 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         },
         unit: { zh: "个知识库", en: "knowledge bases" },
         tile: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-        load: async () => (await listKnowledgeBases({ library: true })).length,
+        load: async () =>
+          (await (await import("@/features/knowledge/api/catalog")).listKnowledgeBases({ library: true })).length,
       },
     ],
   },

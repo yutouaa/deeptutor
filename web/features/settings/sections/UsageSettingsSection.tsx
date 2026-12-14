@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { SettingsPageHeader } from '@/components/settings/shared'
 import { fetchUsageStatistics, usageYear, type UsageStatistics } from '@/lib/usage-statistics'
 import UsageActivity from '../components/UsageActivity'
-import MyPlanSection from '@/features/plans/MyPlanSection'
+import MyPlanSection from '@/features/plans/MyPlanPanel'
 import { isApiError } from '@/shared/api/errors'
 
 export default function UsageSettingsSection() {
