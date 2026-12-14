@@ -9,7 +9,7 @@ import { fetchAuthStatus } from "@/lib/auth";
 import { browserStorage } from "@/shared/storage";
 import { randomUuid } from "@/lib/random-uuid";
 import { ApiError } from "@/shared/api/errors";
-import { applyPlanAction, fetchAdminPlans, fetchPlanOperation, fetchPricing, formatPoints, operationIsUnknown, planErrorKey, previewModelRates, previewPlanAction, saveTemplate } from "./api";
+import { applyPlanAction, fetchAdminPlans, fetchPlanOperation, fetchPricing, formatPoints, operationIsUnknown, planErrorKey, previewErrorKey, previewModelRates, previewPlanAction, saveTemplate } from "./api";
 import { PlanBalances } from "./MyPlanSection";
 import PricingWorkspace from "./PricingWorkspace";
 import { UnsellableModels } from "./UnsellableModels";
@@ -241,7 +241,7 @@ export default function PlansWorkspace() {
     if (!targetTemplate) return;
     setBusy(true); setError("");
     try { setPreview(await previewPlanAction({ action, account_id: accountId, template_id: targetTemplate.template_id, version: targetTemplate.version })); }
-    catch (cause) { setError(t(planErrorKey(cause, "Failed to load plan preview"))); }
+    catch (cause) { setError(t(previewErrorKey(cause))); }
     finally { setBusy(false); }
   };
   const confirmAction = () => {
