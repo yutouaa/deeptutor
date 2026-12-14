@@ -99,3 +99,32 @@ it("knows a sentence for every pending reason the server can write", () => {
   expect(attemptReasonKey("not_a_reason")).toBeNull();
   expect(attemptReasonKey(null)).toBeNull();
 });
+
+it("keeps the newest usage list when an older request answers late", async () => {
+  const item = (model: string) => ({
+    attempt_id: model, operation_id: model, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: model,
+    meter_id: "m", status: "settled", upper_bound_units: "1000000", consumed_units: "1000000", cost_cny: "0.01",
+    created_at: "2026-11-20T00:00:00Z", settled_at: "2026-11-20T00:01:00Z", pending_reason: null, manual_action: null,
+  });
+  let answerOld: (value: unknown) => void = () => undefined;
+  mocks.attempts
+    .mockImplementationOnce(() => new Promise(resolve => { answerOld = resolve; }))
+    .mockResolvedValue({ total: 1, currency: "CNY", items: [item("model-new")] });
+  render(<UsagePanel />);
+  await waitFor(() => expect(mocks.attempts).toHaveBeenCalledTimes(1));
+
+  fireEvent.change(screen.getByLabelText("Group by"), { target: { value: "model" } });
+  expect(await screen.findByText("model-new")).toBeInTheDocument();
+
+  // The slow first request finally answers: it must not replace what the newer one showed.
+  answerOld({ total: 1, currency: "CNY", items: [item("model-old")] });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+  expect(screen.queryByText("model-old")).toBeNull();
+  expect(screen.getByText("model-new")).toBeInTheDocument();
+});
+
+it("shows the usage totals two to a row on a phone", async () => {
+  render(<UsagePanel />);
+  const calls = await screen.findByText("Calls", { selector: "p" });
+  expect(calls.parentElement!.parentElement).toHaveClass("grid-cols-2");
+});
