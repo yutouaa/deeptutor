@@ -130,3 +130,57 @@ const planErrorKeys: Record<string, string> = {
 export function planErrorKey(error: unknown, fallback = "The plan operation could not be completed. Please retry.") {
   return error instanceof ApiError && Object.hasOwn(planErrorKeys, error.code) ? planErrorKeys[error.code] : fallback;
 }
+
+/**
+ * The message for a failed "Review server preview" of an activation, upgrade or add-on.
+ * A price saved after the template (even a draft) makes the template's frozen prices
+ * stale; the generic pricing text talks about saving prices, which is not what to do here.
+ */
+export function previewErrorKey(error: unknown): string {
+  if (error instanceof ApiError && error.code === "pricing_conflict") {
+    return "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.";
+  }
+  return planErrorKey(error, "Failed to load plan preview");
+}
+
+/**
+ * Why a call is pending or a meter was switched off, in words an administrator can act on.
+ * The server writes these as short codes; an unknown code is shown as it is.
+ */
+const attemptReasonKeys: Record<string, string> = {
+  worker_lost: "The server restarted or stopped while this call was running, so its final usage is unknown.",
+  reliable_final_usage_missing: "The provider did not return a reliable final usage figure.",
+  usage_categories_invalid: "The usage figures include a category this plan does not price.",
+  upper_bound_exceeded: "The final usage was higher than the points reserved for the call.",
+  raw_token_contract_exceeded: "The provider reported more tokens than the model's declared context window or output cap.",
+  raw_usage_unavailable: "The provider's raw usage was missing or could not be read.",
+  thinking_not_disabled: "The provider ignored the request to turn thinking off and returned reasoning usage.",
+  provider_dispatch_failed: "The request may have reached the provider, but the connection broke before usage came back.",
+  opaque_sdk_raw_usage_unavailable: "This call path cannot report the provider's raw usage.",
+  unmetered_raw_usage_unavailable: "This call path cannot report the provider's raw usage.",
+  stream_interrupted: "The streamed answer was interrupted before the final usage arrived.",
+  stream_ended_without_raw_usage: "The streamed answer ended without a final usage report.",
+  stream_closed_without_raw_usage: "The streamed answer ended without a final usage report.",
+  stream_drain_failed: "The stream was closed early and the rest could not be read to get the final usage.",
+  stream_drain_timeout: "The stream was closed early and the rest could not be read to get the final usage.",
+  stream_drain_cancelled: "The stream was closed early and the rest could not be read to get the final usage.",
+  settlement_failed: "Writing the final usage to the ledger failed.",
+  server_receipt_missing: "There is no saved server receipt for this call.",
+  server_receipt_conflict: "The saved server receipt conflicts with the call and needs manual handling.",
+};
+
+/** The English key of a plain-language reason, or null when the code is not known. */
+export function attemptReasonKey(code: string | null | undefined): string | null {
+  return code && Object.hasOwn(attemptReasonKeys, code) ? attemptReasonKeys[code] : null;
+}
+
+const meterReasonHints: Record<string, string> = {
+  upper_bound_exceeded: "Compare the provider's bill with the points consumed, then restore.",
+  raw_token_contract_exceeded: "Check the model's context window in Settings, Models, then restore.",
+  thinking_not_disabled: "Check that the provider turns thinking off for this model, then restore.",
+};
+
+/** What to check before restoring a meter that was switched off, or null when there is no advice. */
+export function meterReasonHint(code: string | null | undefined): string | null {
+  return code && Object.hasOwn(meterReasonHints, code) ? meterReasonHints[code] : null;
+}

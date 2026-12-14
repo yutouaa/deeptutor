@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import Wordmark from "@/components/brand/Wordmark";
 import { register, checkIsFirstUser, fetchAuthStatus } from "@/lib/auth";
 
 export default function RegisterPage() {
@@ -62,8 +63,8 @@ export default function RegisterPage() {
     <div className="w-full max-w-[480px]">
       {/* Logo / Title */}
       <div className="text-center mb-8">
-        <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
-          DeepTutor
+        <h1 className="flex justify-center">
+          <Wordmark height={32} priority />
         </h1>
         <p className="mt-1 text-sm text-[var(--muted-foreground)]">
           {t("Create your account")}
@@ -169,7 +170,10 @@ export default function RegisterPage() {
 
           {/* Error message */}
           {error && (
-            <p className="text-sm text-red-500 bg-red-500/10 rounded-lg px-3 py-2">
+            <p
+              role="alert"
+              className="text-sm text-red-700 dark:text-red-300 bg-red-500/10 rounded-lg px-3 py-2"
+            >
               {error}
             </p>
           )}

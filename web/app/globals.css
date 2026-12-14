@@ -1729,3 +1729,19 @@ a[href^="#dt-locator-"]:hover {
     box-shadow: var(--dt-desktop-card-shadow);
   }
 }
+
+/* ─── Phones: text fields never go below 16px ───
+   iOS Safari zooms the whole page when a field with a computed font size under
+   16px takes focus, and does not zoom back out. The sign-in fields (14px), the
+   password form (14px) and the chat composer (15.5px) all did. The page keeps
+   its pinch-zoom; only the jump on focus goes away. Phones only: tablets and
+   desktops keep the compact sizes the dense admin forms were drawn with. */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+      [type='color']
+    ):not([type='file']):not([type='button']):not([type='submit']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

@@ -1,0 +1,61 @@
+import { expect, test } from "./fixtures";
+import { createStudent, signInAdminByApi, signInByForm } from "./helpers";
+
+// 管理员在后台对学生账号做的事，从浏览器里点一遍。后台界面说的是管理员的语言（全新目录里是英文）。
+
+async function openUsersPage(page: import("@playwright/test").Page) {
+  await signInAdminByApi(page);
+  await page.goto("/admin/users");
+  await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
+}
+
+test.describe("管理员后台：学生账号", () => {
+  test("用户页列出学生，重置密码后学生用新密码登录", async ({ page, browser }) => {
+    const student = await createStudent({ passwordChanged: true });
+    await openUsersPage(page);
+    await expect(page.getByText(student.username, { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: `Reset password for ${student.username}` }).click();
+    const dialog = page.getByRole("dialog");
+    const newPassword = "admin-set-pass-7";
+    await dialog.locator('input[type="text"]').fill(newPassword);
+    await dialog.getByRole("button", { name: "Reset password" }).click();
+
+    // 新密码只在结果里出现这一次，管理员据此转告学生。
+    const result = page.getByTestId("password-reset-result");
+    await expect(result).toBeVisible();
+    await expect(result.getByRole("textbox")).toHaveValue(new RegExp(newPassword));
+    await result.getByRole("button", { name: "Done" }).click();
+
+    // 学生在另一个浏览器里用新密码登录，被要求先改密码。
+    const context = await browser.newContext();
+    const studentPage = await context.newPage();
+    await signInByForm(studentPage, student.username, newPassword);
+    await expect(studentPage).toHaveURL(/\/account\?change=1/);
+    await context.close();
+  });
+
+  test("停用再启用，状态列跟着变，学生登录也跟着变", async ({ page, browser }) => {
+    const student = await createStudent({ passwordChanged: true });
+    await openUsersPage(page);
+    const row = page.getByRole("row").filter({ hasText: student.username });
+    await expect(row).not.toContainText("Account disabled");
+
+    await page.getByRole("button", { name: `Disable ${student.username}` }).click();
+    // 停用要确认。
+    await page.getByRole("alertdialog").getByRole("button", { name: "Disable account" }).click();
+    await expect(row).toContainText("Account disabled");
+
+    const context = await browser.newContext();
+    const studentPage = await context.newPage();
+    await signInByForm(studentPage, student.username, student.password);
+    await expect(studentPage.getByText(/已停用|has been disabled/)).toBeVisible();
+
+    await page.getByRole("button", { name: `Enable ${student.username}` }).click();
+    await expect(row).not.toContainText("Account disabled");
+
+    await signInByForm(studentPage, student.username, student.password);
+    await expect(studentPage).toHaveURL(/\/chat/);
+    await context.close();
+  });
+});
