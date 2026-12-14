@@ -10,6 +10,12 @@ test("points retain six decimal places and integers beyond float precision", () 
   assert.equal(formatPoints(null), "—");
   assert.equal(formatPoints("not-loaded"), "—");
 });
+test("points follow the locale's separators, and a cached formatter gives the same answer twice", () => {
+  assert.equal(formatPoints("1500000", "de-DE"), "1,5");
+  assert.equal(formatPoints("1500000", "en-US"), "1.5");
+  assert.equal(formatPoints("1234567000000", "de-DE"), "1.234.567");
+  assert.equal(formatPoints("1234567000000", "de-DE"), formatPoints("1234567000000", "de-DE"));
+});
 test("only an explicit refusal is a known failure", () => {
   const error = (status: number) => new ApiError({ code: "fixture", message: "fixture", scope: "network", retryable: true, status });
   for (const status of [400, 401, 403, 409, 422, 429]) assert.equal(operationIsUnknown(error(status)), false);

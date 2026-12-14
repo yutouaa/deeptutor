@@ -1,3 +1,4 @@
+import { latestTemplates } from "./latest-templates";
 import type { TemplateVersion } from "./types";
 
 export type SetupStepId = "model" | "template" | "student" | "plan";
@@ -24,12 +25,7 @@ export interface SetupInput {
 
 /** 每个模板只看最新版本：旧版本还开着、最新版本已停用，不算有可用的套餐模板。 */
 function hasEnabledPlanTemplate(templates: SetupInput["templates"]): boolean {
-  const latest = new Map<string, SetupInput["templates"][number]>();
-  for (const template of templates) {
-    const seen = latest.get(template.template_id);
-    if (!seen || template.version > seen.version) latest.set(template.template_id, template);
-  }
-  return [...latest.values()].some((template) => template.kind === "plan" && template.enabled);
+  return latestTemplates(templates).some((template) => template.kind === "plan" && template.enabled);
 }
 
 /**
