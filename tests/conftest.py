@@ -56,6 +56,37 @@ def _explicit_maintenance_payer_for_legacy_llm_fixtures(request):
         reset_current_user(token)
 
 
+#: 阅读扩展的动作路由对「不是 ReadAloud 的扩展」要求调用者是管理员（学生没有可信的计量器，
+#: 见 ``require_student_llm_path``）。这些测试直接挂路由、没有登录依赖，调用者既不是管理员也不是
+#: 学生，于是全部 403。这里只补一个管理员付费身份，不切换当前用户：切到本地管理员会把工作区
+#: 换成真实的 ``data/user``，测试之间就会互相看到对方写的阅读材料。
+_ADMIN_PAYER_ONLY_FILES = (
+    "/tests/reading/test_extension_router.py",
+    "/tests/reading/test_quiz.py",
+    "/tests/reading/test_study_guidance.py",
+    "/tests/reading/test_translation.py",
+    "/tests/reading/test_vocabulary.py",
+    "/tests/api/test_reading_quiz_help.py",
+)
+
+
+@pytest.fixture(autouse=True)
+def _admin_payer_for_reading_extension_routes(request):
+    from uuid import uuid4
+
+    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+
+    filename = str(request.node.path).replace("\\", "/")
+    if not any(filename.endswith(part) for part in _ADMIN_PAYER_ONLY_FILES):
+        yield
+        return
+    identity = BillingIdentity(
+        "local-admin", uuid4().hex, uuid4().hex, "offline_maintenance_test", True
+    )
+    with billing_scope(identity):
+        yield
+
+
 # ---------------------------------------------------------------------------
 # Multi-user legacy migration guard
 # ---------------------------------------------------------------------------
