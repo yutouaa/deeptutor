@@ -2624,7 +2624,6 @@
   "Demoting…": "Wird herabgestuft…",
   "{{role}} · joined {{date}}": "{{role}} · dabei seit {{date}}",
   "This permanently removes the account and its assignments. This cannot be undone.": "Dies entfernt das Konto und seine Zuweisungen dauerhaft. Dies kann nicht rückgängig gemacht werden.",
-  "This permanently removes {{count}} accounts and their assignments. This cannot be undone.": "Dies entfernt dauerhaft {{count}} Konten und ihre Zuweisungen. Dies kann nicht rückgängig gemacht werden.",
   "Admins can manage users and assignments, and work in the shared main workspace.": "Admins können Benutzer und Zuweisungen verwalten und im gemeinsamen Haupt-Workspace arbeiten.",
   "They will lose access to the admin area and switch to their own assigned workspace.": "Sie verlieren den Zugriff auf den Admin-Bereich und wechseln in ihren eigenen zugewiesenen Workspace.",
   "Username (or email)": "Benutzername (oder E-Mail)",
@@ -7406,5 +7405,8 @@
   "Give a student a plan": "Give a student a plan",
   "See why models cannot be sold": "See why models cannot be sold",
   "Open students": "Open students",
-  "Open plans": "Open plans"
+  "Open plans": "Open plans",
+  "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.": "This permanently removes the student account together with their chats and photos. The plan record is kept. This cannot be undone.",
+  "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.": "This permanently removes {{count}} accounts. A student's chats and photos are deleted with the account; plan records are kept. This cannot be undone.",
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.": "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again."
 }

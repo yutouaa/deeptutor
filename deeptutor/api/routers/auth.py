@@ -1,5 +1,6 @@
 """Auth router — login, logout, status, registration, profile, and user-management endpoints."""
 
+import asyncio
 from contextvars import Token as _CtxToken
 import csv
 from datetime import datetime, timedelta, timezone
@@ -2128,6 +2129,14 @@ async def admin_import_users(
     }
 
 
+# Shown to the administrator when a student's data could not be fully removed. The web app
+# translates it by this exact text (a locale key), so reword both together.
+_PURGE_FAILED_DETAIL = (
+    "The account was switched off, but some of its chats or photos could not be removed. "
+    "Check the server log, then delete the account again."
+)
+
+
 def _delete_admin_user(username: str, current: TokenPayload | None) -> tuple[int, str]:
     if current and username == current.username:
         return 400, "You cannot delete your own account"
@@ -2137,6 +2146,33 @@ def _delete_admin_user(username: str, current: TokenPayload | None) -> tuple[int
     if info and str(info.get("role") or "user") == "admin":
         return 400, "You cannot delete the administrator account"
 
+    user_id = str(info.get("id") or "") if info else ""
+
+    # A student's chats and photos are deleted with the account; only the plan ledger and the
+    # audit log stay. The account is switched off first, so nothing new is written while the data
+    # goes, and a clean-up that fails leaves a disabled account that deleting again can retry.
+    purged: tuple[str, ...] | None = None
+    from deeptutor.multi_user.student_access import STUDENT_PRESET
+
+    if info and str(info.get("preset") or "") == STUDENT_PRESET:
+        from deeptutor.multi_user.identity import set_disabled
+        from deeptutor.multi_user.purge import purge_student_data
+
+        result = None
+        try:
+            set_disabled(username, True)
+            result = purge_student_data(user_id)
+        except ValueError:
+            logger.exception("Refused to purge the data of student '%s'", username)
+        if result is None or not result.complete:
+            log_admin_action(
+                "user_delete_incomplete",
+                target_user_id=user_id,
+                summary={"failed": list(result.failed) if result else ["account_id"]},
+            )
+            return 500, _PURGE_FAILED_DETAIL
+        purged = result.removed
+
     try:
         removed = delete_user(username)
     except ValueError as exc:
@@ -2144,12 +2180,15 @@ def _delete_admin_user(username: str, current: TokenPayload | None) -> tuple[int
     if not removed:
         return 404, "User not found"
 
-    user_id = str(info.get("id") or "") if info else ""
     if user_id and _USER_ID_RE.match(user_id):
         from deeptutor.multi_user.identity import delete_avatar_file
 
         delete_avatar_file(user_id)
-    log_admin_action("user_delete", target_user_id=user_id)
+    log_admin_action(
+        "user_delete",
+        target_user_id=user_id,
+        summary={"purged": list(purged)} if purged is not None else None,
+    )
 
     actor = current.username if current else "local"
     logger.info("Admin '%s' deleted user '%s'", actor, username)
@@ -2162,7 +2201,8 @@ async def remove_user(
     current: TokenPayload = Depends(require_admin),
 ) -> dict:
     """Delete a user. Admins cannot delete their own account."""
-    status_code, detail = _delete_admin_user(username, current)
+    # Off the event loop: removing a student's photos is file work.
+    status_code, detail = await asyncio.to_thread(_delete_admin_user, username, current)
     if status_code != 200:
         raise HTTPException(status_code=status_code, detail=detail)
     return {"ok": True}
@@ -2176,7 +2216,7 @@ async def batch_remove_users(
     """Delete selected users and report each outcome separately."""
     results: list[dict] = []
     for username in body.usernames:
-        _status_code, detail = _delete_admin_user(username, current)
+        _status_code, detail = await asyncio.to_thread(_delete_admin_user, username, current)
         results.append({"username": username, "ok": not detail, "error": detail or None})
 
     deleted_count = sum(1 for result in results if result["ok"])

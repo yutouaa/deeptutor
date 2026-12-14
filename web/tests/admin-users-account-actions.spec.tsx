@@ -267,6 +267,109 @@ describe("disabling and enabling an account", () => {
   });
 });
 
+// 删除：学生的聊天记录和照片随账号一起删（服务器端先停用账号，再清数据）。
+const PURGE_FAILED =
+  "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.";
+
+/** A server with the delete routes; `refuse` answers 500 and leaves the account switched off, as the real one does. */
+function serveDeletes({ refuse }: { refuse?: string } = {}) {
+  let accounts: Array<Record<string, unknown>> = ACCOUNTS.map((account) => ({ ...account }));
+  mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (url === "/api/auth/users" && method === "GET") return answer(200, accounts);
+    const target = /^\/api\/auth\/users\/([^/]+)$/.exec(url);
+    if (target && method === "DELETE") {
+      const name = decodeURIComponent(target[1]);
+      if (refuse) {
+        accounts = accounts.map((a) => (a.username === name ? { ...a, disabled: true } : a));
+        return answer(500, { detail: refuse });
+      }
+      accounts = accounts.filter((a) => a.username !== name);
+      return answer(200, { ok: true });
+    }
+    if (url === "/api/auth/users/batch-delete" && method === "POST") {
+      const names: string[] = JSON.parse(String(init?.body)).usernames;
+      accounts = accounts.filter((a) => !names.includes(String(a.username)));
+      return answer(200, {
+        ok: true,
+        deleted_count: names.length,
+        failed_count: 0,
+        results: names.map((username) => ({ username, ok: true, error: null })),
+      });
+    }
+    return answer(404, {});
+  });
+}
+
+/** Paths of the delete requests the page sent. */
+function deleted() {
+  return mocks.fetch.mock.calls
+    .filter(([, init]) => init?.method === "DELETE")
+    .map(([url]) => String(url));
+}
+
+describe("deleting an account", () => {
+  it("says that a student's chats and photos are deleted with the account, before anything is sent", async () => {
+    serveDeletes();
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toHaveTextContent("together with their chats and photos");
+    expect(confirm).toHaveTextContent("The plan record is kept");
+    expect(deleted()).toEqual([]);
+  });
+
+  it("does not say that about an ordinary account, whose data is not deleted", async () => {
+    serveDeletes();
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Delete wang" }));
+
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toHaveTextContent("and its assignments");
+    expect(confirm).not.toHaveTextContent("chats and photos");
+  });
+
+  it("sends the delete and takes the account off the list", async () => {
+    serveDeletes();
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete user" }));
+
+    await waitFor(() => expect(screen.queryByText("xiaoming")).toBeNull());
+    expect(deleted()).toEqual(["/api/auth/users/xiaoming"]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("says so when the data could not be removed, and shows the account as switched off", async () => {
+    serveDeletes({ refuse: PURGE_FAILED });
+    await mount();
+    expect(screen.getAllByText("Account disabled")).toHaveLength(1); // lihua already is
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete user" }));
+
+    expect(await screen.findByText(PURGE_FAILED)).toBeInTheDocument();
+    // The server switched the account off before it tried; the list says so instead of
+    // showing a student who can still sign in.
+    await waitFor(() => expect(screen.getAllByText("Account disabled")).toHaveLength(2));
+    expect(screen.getByText("xiaoming")).toBeInTheDocument();
+  });
+
+  it("tells the administrator in the batch question that students' chats and photos go too", async () => {
+    serveDeletes();
+    await mount();
+    fireEvent.click(screen.getByLabelText("Select xiaoming"));
+    fireEvent.click(screen.getByLabelText("Select wang"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toHaveTextContent("removes 2 accounts");
+    expect(confirm).toHaveTextContent("chats and photos are deleted with the account");
+    expect(confirm).toHaveTextContent("plan records are kept");
+  });
+});
+
 describe("the account list", () => {
   it("does not call a student's access 'not configured': it is fixed by the account type", async () => {
     await mount();
