@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
+import Wordmark from "@/components/brand/Wordmark";
 import { adoptStudentLanguage } from "@/features/student-shell/language";
 import { login, fetchAuthStatus, checkIsFirstUser, type LoginResult } from "@/lib/auth";
 import { shellProfileForStatus } from "@/lib/shell-profile";
@@ -97,8 +98,8 @@ function LoginPageContent() {
     <div className="w-full max-w-[480px]">
       {/* Logo / Title */}
       <div className="text-center mb-8">
-        <h1 className="font-serif text-2xl font-semibold text-[var(--foreground)] tracking-tight">
-          DeepTutor
+        <h1 className="flex justify-center">
+          <Wordmark height={32} priority />
         </h1>
         <p className="mt-1 text-sm text-[var(--muted-foreground)]">
           {t("Sign in to your account")}
