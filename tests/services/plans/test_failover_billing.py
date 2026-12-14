@@ -13,7 +13,10 @@ import pytest
 
 from deeptutor.services.llm import failover
 from deeptutor.services.plans.access import PlanAccessError, billing_scope
-from tests.services.plans.test_call_wiring import raw_response, wired  # noqa: F401 - 复用计费接线夹具
+from tests.services.plans.test_call_wiring import (  # noqa: F401 - 复用计费接线夹具
+    raw_response,
+    wired,
+)
 
 
 @pytest.fixture(autouse=True)

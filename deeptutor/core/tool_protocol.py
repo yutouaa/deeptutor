@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from deeptutor.i18n.tool_schema_i18n import localize_openai_schema
+from deeptutor.core.tool_schema_i18n import localize_openai_schema
 
 
 @dataclass

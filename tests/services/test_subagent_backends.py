@@ -1001,7 +1001,6 @@ class _FakePartnerManager:
 
     def start_web_turn(self, pid, session_key, content, media=None):
         import asyncio
-
         from uuid import uuid4
 
         from deeptutor.services.partners.manager import LiveTurn, PartnerManager

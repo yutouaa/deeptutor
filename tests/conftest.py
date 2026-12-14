@@ -91,6 +91,26 @@ def known_accounts(monkeypatch):
     return register
 
 
+#: 这些测试直接调服务或路由、没有登录依赖，而本 fork 在这些路径上要求调用者是管理员
+#: （OAuth 配置、私有 MCP、知识库重建）。没有当前用户就一律被拒；给它们一个本地管理员。
+_LOCAL_ADMIN_USER_FILES = (
+    "/tests/services/codex_auth/test_catalog_refresh.py",
+    "/tests/services/research/test_mcp_boundaries.py",
+)
+
+
+@pytest.fixture(autouse=True)
+def _local_admin_user_for_admin_gated_services(request):
+    from deeptutor.multi_user.paths import local_admin_user, user_context
+
+    filename = str(request.node.path).replace("\\", "/")
+    if not any(filename.endswith(part) for part in _LOCAL_ADMIN_USER_FILES):
+        yield
+        return
+    with user_context(local_admin_user()):
+        yield
+
+
 #: 阅读扩展的动作路由对「不是 ReadAloud 的扩展」要求调用者是管理员（学生没有可信的计量器，
 #: 见 ``require_student_llm_path``）。这些测试直接挂路由、没有登录依赖，调用者既不是管理员也不是
 #: 学生，于是全部 403。这里只补一个管理员付费身份，不切换当前用户：切到本地管理员会把工作区
