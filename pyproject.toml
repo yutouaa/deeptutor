@@ -160,9 +160,10 @@ extend-exclude = '''
 target-version = "py311"
 line-length = 100
 
-# Public docs pages (illustrative Python snippets in Markdown) and community
-# EduHub skill packages (third-party authored scripts validated by validate_eduhub.py).
-extend-exclude = ["docs/pages", "eduhub/skills"]
+# Public docs pages (illustrative Python snippets in Markdown), community
+# EduHub skill packages (third-party authored scripts validated by validate_eduhub.py),
+# and the vendored development skills under .claude/skills (kept byte-identical to upstream).
+extend-exclude = ["docs/pages", "eduhub/skills", ".claude/skills"]
 
 [tool.ruff.lint]
 # Enable only foundational lint rules (intentionally relaxed)
