@@ -14,6 +14,7 @@ import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
+import { MountOnFirstOpen } from "@/components/common/MountOnFirstOpen";
 import {
   type KeyboardEvent,
   useCallback,
@@ -3385,51 +3386,67 @@ export default function ChatWorkspace() {
                 }}
               />
             </div>
-            <NotebookRecordPicker
-              open={showNotebookPicker}
-              onClose={handleCloseNotebookPicker}
-              onApply={handleApplyNotebookRecords}
-            />
-            <BookReferencePicker
-              open={showBookPicker}
-              initialReferences={selectedBookReferences}
-              onClose={handleCloseBookPicker}
-              onApply={handleApplyBookReferences}
-            />
-            <ReadingReferencePicker
-              open={showReadingPicker}
-              initialReferences={selectedReadingReferences}
-              onClose={handleCloseReadingPicker}
-              onApply={handleApplyReadingReferences}
-            />
-            <HistorySessionPicker
-              open={showHistoryPicker}
-              onClose={handleCloseHistoryPicker}
-              onApply={handleApplyHistorySessions}
-            />
-            <MyAgentsPicker
-              open={showAgentsPicker}
-              onClose={handleCloseAgentsPicker}
-              onApply={handleApplyAgentSessions}
-            />
-            <QuestionBankPicker
-              open={showQuestionBankPicker}
-              initialSelected={selectedQuestionEntries}
-              onClose={handleCloseQuestionBankPicker}
-              onApply={handleApplyQuestionEntries}
-            />
-            <MemoryPicker
-              open={showMemoryPicker}
-              initialFiles={selectedMemoryFiles}
-              onClose={handleCloseMemoryPicker}
-              onApply={handleApplyMemoryFiles}
-            />
-            <SaveToNotebookModal
-              open={showSaveModal}
-              payload={chatSavePayload}
-              messages={chatSaveMessages}
-              onClose={handleCloseSaveModal}
-            />
+            <MountOnFirstOpen open={showNotebookPicker}>
+              <NotebookRecordPicker
+                open={showNotebookPicker}
+                onClose={handleCloseNotebookPicker}
+                onApply={handleApplyNotebookRecords}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showBookPicker}>
+              <BookReferencePicker
+                open={showBookPicker}
+                initialReferences={selectedBookReferences}
+                onClose={handleCloseBookPicker}
+                onApply={handleApplyBookReferences}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showReadingPicker}>
+              <ReadingReferencePicker
+                open={showReadingPicker}
+                initialReferences={selectedReadingReferences}
+                onClose={handleCloseReadingPicker}
+                onApply={handleApplyReadingReferences}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showHistoryPicker}>
+              <HistorySessionPicker
+                open={showHistoryPicker}
+                onClose={handleCloseHistoryPicker}
+                onApply={handleApplyHistorySessions}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showAgentsPicker}>
+              <MyAgentsPicker
+                open={showAgentsPicker}
+                onClose={handleCloseAgentsPicker}
+                onApply={handleApplyAgentSessions}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showQuestionBankPicker}>
+              <QuestionBankPicker
+                open={showQuestionBankPicker}
+                initialSelected={selectedQuestionEntries}
+                onClose={handleCloseQuestionBankPicker}
+                onApply={handleApplyQuestionEntries}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showMemoryPicker}>
+              <MemoryPicker
+                open={showMemoryPicker}
+                initialFiles={selectedMemoryFiles}
+                onClose={handleCloseMemoryPicker}
+                onApply={handleApplyMemoryFiles}
+              />
+            </MountOnFirstOpen>
+            <MountOnFirstOpen open={showSaveModal}>
+              <SaveToNotebookModal
+                open={showSaveModal}
+                payload={chatSavePayload}
+                messages={chatSaveMessages}
+                onClose={handleCloseSaveModal}
+              />
+            </MountOnFirstOpen>
             {/* Mount off-screen once a pending file can be previewed. Keep the
                 shell mounted after first use so it can slide out on close. */}
             {attachments.length > 0 || previewDrawerOpened ? (
