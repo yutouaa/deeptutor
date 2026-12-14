@@ -18,6 +18,7 @@ from typing import Any
 
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.core.context import UnifiedContext
+from deeptutor.multi_user.student_access import is_student_turn
 from deeptutor.runtime.agentic.tool_dispatch import MAX_PARALLEL_TOOL_CALLS
 from deeptutor.services.prompt.language import append_language_directive
 
@@ -176,6 +177,11 @@ class LoopPromptAssembler:
                     "tool_call_policy", tool_call_policy.format(limit=MAX_PARALLEL_TOOL_CALLS)
                 )
             )
+        # A student's plain-chat turn is a tutoring conversation: the rules for
+        # reading their work and pacing the help frame everything below.
+        tutoring_policy = self._student_tutoring_policy(context)
+        if tutoring_policy:
+            blocks.append(PromptBlock("student_tutoring_policy", tutoring_policy))
         # Capability playbooks sit high so they frame the whole turn when active;
         # empty blocks are omitted by ``system_prompt``'s join.
         blocks.extend(capability_blocks or [])
@@ -336,6 +342,21 @@ class LoopPromptAssembler:
         if not self._is_partner_turn(context):
             return ""
         return self._t("partner_turn_policy", default="")
+
+    def _student_tutoring_policy(self, context: UnifiedContext) -> str:
+        """Tutoring rules for a student account's plain-chat (问答) turn.
+
+        Empty for every other account, and for the student's own solve and
+        question modes: those run their own playbooks (a full worked solution,
+        a question set), and "give a hint and wait" would fight them. The text
+        is static per language, so it adds no bytes that change between turns
+        and keeps the prompt-cache prefix intact.
+        """
+        if not is_student_turn(context):
+            return ""
+        if (context.active_capability or "chat") != "chat":
+            return ""
+        return self._t("student_tutoring_policy", default="")
 
     def user_message(
         self,
