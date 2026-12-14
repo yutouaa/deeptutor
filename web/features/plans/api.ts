@@ -132,6 +132,18 @@ export function planErrorKey(error: unknown, fallback = "The plan operation coul
 }
 
 /**
+ * The message for a failed "Review server preview" of an activation, upgrade or add-on.
+ * A price saved after the template (even a draft) makes the template's frozen prices
+ * stale; the generic pricing text talks about saving prices, which is not what to do here.
+ */
+export function previewErrorKey(error: unknown): string {
+  if (error instanceof ApiError && error.code === "pricing_conflict") {
+    return "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.";
+  }
+  return planErrorKey(error, "Failed to load plan preview");
+}
+
+/**
  * Why a call is pending or a meter was switched off, in words an administrator can act on.
  * The server writes these as short codes; an unknown code is shown as it is.
  */
@@ -150,6 +162,7 @@ const attemptReasonKeys: Record<string, string> = {
   stream_ended_without_raw_usage: "The streamed answer ended without a final usage report.",
   stream_closed_without_raw_usage: "The streamed answer ended without a final usage report.",
   stream_drain_failed: "The stream was closed early and the rest could not be read to get the final usage.",
+  stream_drain_timeout: "The stream was closed early and the rest could not be read to get the final usage.",
   stream_drain_cancelled: "The stream was closed early and the rest could not be read to get the final usage.",
   settlement_failed: "Writing the final usage to the ledger failed.",
   server_receipt_missing: "There is no saved server receipt for this call.",
