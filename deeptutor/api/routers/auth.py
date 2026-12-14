@@ -651,6 +651,23 @@ async def ws_require_auth(ws: WebSocket) -> _CtxToken | _WsAuthFailed:
     return user_token
 
 
+def ws_login_still_valid(ws: WebSocket) -> bool:
+    """Whether the login this socket opened with is still accepted.
+
+    ``ws_require_auth`` looks at the token once, when the socket connects, and a
+    chat socket then stays open for as long as the page does. Without this
+    second look an admin who deletes, disables or resets the password of an
+    account (a student who shared their login, a cookie left on a friend's
+    phone) would end every HTTP login at once and still leave the sockets that
+    were already open working. Long-lived handlers call it before each command
+    they accept. With auth off there is nothing to revoke.
+    """
+    if not AUTH_ENABLED:
+        return True
+    token = ws.query_params.get("token") or ws.cookies.get(_COOKIE_NAME)
+    return bool(token) and decode_token(token) is not None
+
+
 async def require_admin(
     payload: TokenPayload | None = Depends(require_auth),
 ) -> TokenPayload:
