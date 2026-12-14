@@ -139,7 +139,7 @@ def administration():
         rows.append(
             {**bot.public(), "student_id": bot.student_id, "username": names[bot.student_id]}
         )
-    return {"enabled": enabled, "bots": rows}
+    return {"enabled": enabled, "bots": rows, "gateway": store.read_gateway_beat()}
 
 
 @router.put("/admin/enabled", dependencies=[Depends(require_admin)])

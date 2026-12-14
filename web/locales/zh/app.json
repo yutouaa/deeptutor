@@ -7468,5 +7468,7 @@
   "This QR code has expired.": "二维码已过期。",
   "Too many wrong verification codes. Wait a while, then try again.": "验证码输错次数太多，请稍等一会儿再试。",
   "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.": "这个微信号已经在这里连接过了。如果想重新连接，请先解除旧的连接。",
-  "Show a new QR code": "显示新的二维码"
+  "Show a new QR code": "显示新的二维码",
+  "Gateway running. Bots connected: {{running}}": "网关运行中，已连接 {{running}} 个机器人。",
+  "The gateway is not responding. Check that the server is running; it may also be restarting.": "网关没有响应。请确认服务器在运行，也可能正在重启。"
 }

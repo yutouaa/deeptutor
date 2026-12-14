@@ -581,6 +581,46 @@ def remove_student(student_id: str) -> int:
     return len(doomed)
 
 
+#: 网关最近一次「我还在跑」的记号，管理员页据此显示网关有没有在工作。
+GATEWAY_ALIVE_S = 30
+
+
+def record_gateway_beat(running: int, *, now: float | None = None) -> None:
+    """网关（只有领导进程里那一个）每隔几秒写一次：几点了、连着几个机器人。"""
+    moment = _now() if now is None else now
+    _write_json(wechat_root() / "gateway.json", {"at": moment, "running": max(0, int(running))})
+
+
+def read_gateway_beat(*, now: float | None = None) -> dict[str, Any]:
+    """给管理员页：``alive`` 网关最近 30 秒内有动静，``running`` 连着几个机器人，``seen_ago_s`` 多久前。"""
+    moment = _now() if now is None else now
+    try:
+        data = _read_json(wechat_root() / "gateway.json", {})
+    except BindingStorageError:
+        data = {}
+    at = data.get("at")
+    running = data.get("running")
+    if not isinstance(at, int | float) or isinstance(at, bool):
+        return {"alive": False, "running": 0, "seen_ago_s": None}
+    ago = max(0, int(moment - at))
+    return {
+        "alive": ago <= GATEWAY_ALIVE_S,
+        "running": running if isinstance(running, int) and not isinstance(running, bool) else 0,
+        "seen_ago_s": ago,
+    }
+
+
+def has_student(student_id: str) -> bool:
+    """这个学生名下还有没有机器人记录或没扫完的二维码（包括已过期但还没清掉的）。"""
+    bots = _load_bots()["bots"]
+    if any(isinstance(rec, dict) and rec.get("student_id") == student_id for rec in bots.values()):
+        return True
+    sessions = _load_sessions()["sessions"]
+    return any(
+        isinstance(rec, dict) and rec.get("student_id") == student_id for rec in sessions.values()
+    )
+
+
 # ---------------------------------------------------------------------------
 # 还没扫完的二维码登录
 # ---------------------------------------------------------------------------
@@ -789,6 +829,7 @@ def prune_orphan_state() -> int:
 
 __all__ = [
     "ACTIVITY_WRITE_INTERVAL_S",
+    "GATEWAY_ALIVE_S",
     "MAX_PAIR_ATTEMPTS",
     "MAX_PARENT_BOTS",
     "PENDING_TTL_S",
@@ -812,6 +853,7 @@ __all__ = [
     "delete_session",
     "get_bot",
     "get_session",
+    "has_student",
     "is_enabled",
     "iso",
     "list_bots",
@@ -821,6 +863,8 @@ __all__ = [
     "pending_expired",
     "prune_expired",
     "prune_orphan_state",
+    "read_gateway_beat",
+    "record_gateway_beat",
     "record_pair_failure",
     "remove_bot",
     "remove_student",

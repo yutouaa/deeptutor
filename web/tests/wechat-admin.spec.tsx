@@ -123,6 +123,40 @@ describe("the WeChat admin page", () => {
     expect(screen.getByRole("switch", { name: "Allow WeChat connections" })).toHaveAttribute("aria-checked", "true");
   });
 
+  it("says whether the gateway is working while the switch is on", async () => {
+    serve({
+      enabled: true,
+      bots: [],
+      gateway: { alive: true, running: 3, seen_ago_s: 4 },
+    });
+    await mount();
+    expect(screen.getByTestId("wechat-gateway-status")).toHaveTextContent(
+      "Gateway running. Bots connected: 3",
+    );
+  });
+
+  it("warns when the switch is on but nothing in the background is answering", async () => {
+    serve({ enabled: true, bots: [], gateway: { alive: false, running: 0, seen_ago_s: null } });
+    await mount();
+    expect(screen.getByTestId("wechat-gateway-status")).toHaveTextContent(
+      "The gateway is not responding.",
+    );
+  });
+
+  it("still warns when an older server sends no gateway status at all", async () => {
+    serve({ enabled: true, bots: [] });
+    await mount();
+    expect(screen.getByTestId("wechat-gateway-status")).toHaveTextContent(
+      "The gateway is not responding.",
+    );
+  });
+
+  it("shows no gateway line while the switch is off", async () => {
+    serve({ enabled: false, bots: [], gateway: { alive: false, running: 0, seen_ago_s: null } });
+    await mount();
+    expect(screen.queryByTestId("wechat-gateway-status")).toBeNull();
+  });
+
   it("says when the switch could not be changed and leaves it as it was", async () => {
     const view: WechatAdminView = { enabled: false, bots: [] };
     serve(view);

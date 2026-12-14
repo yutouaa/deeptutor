@@ -576,3 +576,23 @@ async def test_a_server_that_answers_polls_instantly_is_not_hammered(world):
     assert all(0 < gap <= MIN_POLL_GAP_S for gap in sleeps)
     world.fake.inject_text(remote, "还能收到消息吗")
     await wait_for(lambda: remote.texts())
+
+
+@pytest.mark.asyncio
+async def test_the_gateway_leaves_a_heartbeat_for_the_admin_page(world):
+    assert store.read_gateway_beat()["alive"] is False
+    bot, remote = world.add_bot()
+    await world.gateway.reconcile_once()
+    first = store.read_gateway_beat()
+    assert first["alive"] is True and first["running"] == 1
+    store.remove_bot(bot.id)
+    await world.gateway.reconcile_once()  # 连着的数变了，马上再写一次
+    assert store.read_gateway_beat()["running"] == 0
+
+
+@pytest.mark.asyncio
+async def test_there_is_no_heartbeat_while_the_feature_is_off(world, mu_isolated_root):
+    store.set_enabled(False)
+    await world.gateway.reconcile_once()
+    assert not (store.wechat_root() / "gateway.json").exists()
+    assert store.read_gateway_beat()["alive"] is False

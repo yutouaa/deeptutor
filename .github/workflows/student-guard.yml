@@ -105,6 +105,7 @@ jobs:
             tests/services/llm \
             tests/services/model_selection \
             tests/services/test_login_throttle.py \
+            tests/services/wechat \
             tests/services/session \
             tests/app \
             tests/runtime \

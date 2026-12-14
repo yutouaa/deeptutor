@@ -7504,5 +7504,7 @@
   "This QR code has expired.": "This QR code has expired.",
   "Too many wrong verification codes. Wait a while, then try again.": "Too many wrong verification codes. Wait a while, then try again.",
   "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.": "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.",
-  "Show a new QR code": "Show a new QR code"
+  "Show a new QR code": "Show a new QR code",
+  "Gateway running. Bots connected: {{running}}": "Gateway running. Bots connected: {{running}}",
+  "The gateway is not responding. Check that the server is running; it may also be restarting.": "The gateway is not responding. Check that the server is running; it may also be restarting."
 }

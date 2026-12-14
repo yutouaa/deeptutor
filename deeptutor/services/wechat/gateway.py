@@ -60,6 +60,8 @@ COOLDOWN_MAX_S = 600.0
 STABLE_AFTER_S = 120.0
 #: 任何原因退出之后至少隔这么久才重开，免得对账循环里空转。
 MIN_RESTART_GAP_S = 3.0
+#: 管理员页看的「网关还在跑」记号，最多隔这么久写一次（连着的机器人数变了会马上写）。
+BEAT_INTERVAL_S = 10.0
 #: 退出时告诉微信「下线了」最多等多久。
 FAREWELL_TIMEOUT_S = 3.0
 #: 一次收消息没有消息又很快就回来（服务端没有按长轮询挂住），至少隔这么久再问，免得空转。
@@ -289,6 +291,7 @@ class WechatGateway:
         self._not_before: dict[str, float] = {}
         self._task: asyncio.Task[None] | None = None
         self._last_housekeeping = 0.0
+        self._last_beat = (0.0, -1)
         self._pass_failures = 0
 
     def _default_factories(self) -> dict[str, HandlerFactory]:
@@ -372,6 +375,13 @@ class WechatGateway:
             self._last_housekeeping = now
             await asyncio.to_thread(store.prune_expired)
             await asyncio.to_thread(store.prune_orphan_state)
+
+        if enabled:
+            running = len(self.running_bot_ids)
+            beat_at, beat_running = self._last_beat
+            if now - beat_at >= BEAT_INTERVAL_S or running != beat_running:
+                self._last_beat = (now, running)
+                await asyncio.to_thread(store.record_gateway_beat, running, now=now)
 
     async def _wanted_bots(self) -> dict[str, Bot]:
         bots = await asyncio.to_thread(store.list_bots)

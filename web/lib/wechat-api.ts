@@ -63,9 +63,19 @@ export interface WechatAdminBot extends WechatBot {
   username: string;
 }
 
+/** 网关（后台里收发微信消息的那一个服务）最近有没有动静。 */
+export interface WechatGatewayStatus {
+  alive: boolean;
+  /** 现在连着几个机器人。 */
+  running: number;
+  /** 上一次动静是几秒前；从来没有就是 null。 */
+  seen_ago_s: number | null;
+}
+
 export interface WechatAdminView {
   enabled: boolean;
   bots: WechatAdminBot[];
+  gateway?: WechatGatewayStatus;
 }
 
 /** 接口拒绝时抛出：``code`` 是服务端的稳定短码，界面按它写说法。 */

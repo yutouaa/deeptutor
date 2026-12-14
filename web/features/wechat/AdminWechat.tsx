@@ -142,6 +142,25 @@ export function AdminWechat() {
               />
             </section>
 
+            {view.enabled ? (
+              <p
+                data-testid="wechat-gateway-status"
+                className={`-mt-3 mb-6 px-1 text-sm ${
+                  view.gateway?.alive
+                    ? "text-[var(--muted-foreground)]"
+                    : "text-amber-700 dark:text-amber-400"
+                }`}
+              >
+                {view.gateway?.alive
+                  ? t("Gateway running. Bots connected: {{running}}", {
+                      running: view.gateway.running,
+                    })
+                  : t(
+                      "The gateway is not responding. Check that the server is running; it may also be restarting.",
+                    )}
+              </p>
+            ) : null}
+
             {view.bots.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-[var(--border)] p-8 text-center text-sm text-[var(--muted-foreground)]">
                 {t("No WeChat connections yet.")}

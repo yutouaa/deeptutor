@@ -443,3 +443,113 @@ def test_the_purge_looks_exactly_where_the_app_keeps_a_students_files(world, as_
         assert planted["photo"].is_relative_to(app_side)
     else:
         assert app_side is None
+
+
+# ---------------------------------------------------------------------------
+# 微信机器人：令牌和绑定记录不能留在服务器上
+# ---------------------------------------------------------------------------
+
+
+def _bind_wechat(world, username: str, owner: str) -> str:
+    """给学生绑一个微信机器人，再留一个没扫完的二维码和网关状态。返回机器人 id。"""
+    from deeptutor.multi_user import wechat_bindings as bindings
+
+    bindings.set_enabled(True)
+    uid = world.ids[username]
+    bot = bindings.create_bot(
+        student_id=uid,
+        role=bindings.ROLE_STUDENT,
+        token=f"secret-token-{username}",
+        ilink_bot_id=f"{username}@im.bot",
+        owner_id=owner,
+        base_url="https://ilinkai.weixin.qq.com/",
+    )
+    bindings.save_runtime_state(
+        bot.id, {"cursor": "9", "contexts": {}, "seen": ["m-1"], "extra": {"session": {"id": "s"}}}
+    )
+    bindings.create_session(
+        student_id=uid,
+        role=bindings.ROLE_PARENT,
+        qrcode="qr-" + username,
+        qr_url="https://example.invalid/qr",
+        base_url="https://ilinkai.weixin.qq.com/",
+    )
+    return bot.id
+
+
+def test_deleting_a_student_removes_their_wechat_bots_tokens_and_state(world):
+    from deeptutor.multi_user import wechat_bindings as bindings
+
+    mine = _bind_wechat(world, "xiaoming", "wx-ming")
+    theirs = _bind_wechat(world, "xiaohong", "wx-hong")
+    state_file = bindings.wechat_root() / "state" / f"{mine}.json"
+    assert state_file.exists()
+
+    response = world.client.delete("/api/auth/users/xiaoming")
+
+    assert response.status_code == 200, response.text
+    assert bindings.get_bot(mine) is None and not state_file.exists()
+    assert not bindings.has_student(world.ids["xiaoming"])
+    on_disk = (bindings.wechat_root() / "bots.json").read_text(encoding="utf-8")
+    assert "secret-token-xiaoming" not in on_disk and "wx-ming" not in on_disk
+    # 别人的绑定原样留着
+    assert bindings.get_bot(theirs) is not None
+    assert (bindings.wechat_root() / "state" / f"{theirs}.json").exists()
+    assert bindings.has_student(world.ids["xiaohong"])
+
+
+def test_the_purge_reports_the_wechat_area_once_and_is_harmless_to_repeat(world):
+    from deeptutor.multi_user.purge import purge_student_data
+
+    _bind_wechat(world, "xiaoming", "wx-ming")
+    uid = world.ids["xiaoming"]
+
+    first = purge_student_data(uid)
+    second = purge_student_data(uid)
+
+    assert "wechat" in first.removed and first.complete
+    assert "wechat" not in second.removed and second.complete
+
+
+def test_a_student_who_never_used_wechat_is_purged_without_touching_the_wechat_files(world):
+    from deeptutor.multi_user import wechat_bindings as bindings
+    from deeptutor.multi_user.purge import purge_student_data
+
+    assert not bindings.wechat_root().exists()
+    result = purge_student_data(world.ids["xiaoming"])
+    assert result.complete and "wechat" not in result.removed
+
+
+def test_a_wechat_record_that_cannot_be_cleared_keeps_the_account_disabled(world, monkeypatch):
+    from deeptutor.multi_user import wechat_bindings as bindings
+
+    mine = _bind_wechat(world, "xiaoming", "wx-ming")
+
+    def broken(_student_id: str) -> int:
+        raise bindings.BindingStorageError("bots.json is not valid JSON")
+
+    with (
+        monkeypatch.context() as patch
+    ):  # 不能用 monkeypatch.undo()：它会把整个测试环境的隔离也撤掉
+        patch.setattr(bindings, "remove_student", broken)
+        response = world.client.delete("/api/auth/users/xiaoming")
+
+    assert response.status_code == 500
+    assert world.users()["xiaoming"]["disabled"] is True
+    assert bindings.get_bot(mine) is not None  # 没清掉的如实报告，账号停用着等重试
+    incomplete = [e for e in world.audit() if e["action"] == "user_delete_incomplete"]
+    assert incomplete and "wechat" in json.dumps(incomplete[-1], ensure_ascii=False)
+
+    retry = world.client.delete("/api/auth/users/xiaoming")
+    assert retry.status_code == 200, retry.text
+    assert not bindings.has_student(world.ids["xiaoming"])
+
+
+def test_a_wechat_record_that_reappears_during_the_purge_is_reported(world, monkeypatch):
+    from deeptutor.multi_user import wechat_bindings as bindings
+    from deeptutor.multi_user.purge import purge_student_data
+
+    _bind_wechat(world, "xiaoming", "wx-ming")
+    monkeypatch.setattr(bindings, "remove_student", lambda _student_id: 0)
+    result = purge_student_data(world.ids["xiaoming"])
+    assert result.failed == ("wechat",)

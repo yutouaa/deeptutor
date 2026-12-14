@@ -7504,5 +7504,7 @@
   "This QR code has expired.": "Термін дії цього QR-коду минув.",
   "Too many wrong verification codes. Wait a while, then try again.": "Забагато неправильних кодів підтвердження. Зачекайте трохи й спробуйте ще раз.",
   "This WeChat account is already connected here. Disconnect the old connection first if you want to connect again.": "Цей обліковий запис WeChat уже підключено тут. Якщо хочете підключитися знову, спершу відʼєднайте старе підключення.",
-  "Show a new QR code": "Показати новий QR-код"
+  "Show a new QR code": "Показати новий QR-код",
+  "Gateway running. Bots connected: {{running}}": "Gateway running. Bots connected: {{running}}",
+  "The gateway is not responding. Check that the server is running; it may also be restarting.": "The gateway is not responding. Check that the server is running; it may also be restarting."
 }

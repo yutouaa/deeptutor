@@ -6,6 +6,8 @@ iLink 换成假服务。
 
 from __future__ import annotations
 
+import time
+
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 import pytest
@@ -122,6 +124,27 @@ def test_a_student_gets_a_plain_answer_not_a_server_error(world):
     body = response.json()
     assert body["enabled"] is False and body["bots"] == []
     assert body["max_parent_bots"] == 2 and body["guardian_confirmation_needed"] is True
+
+
+def test_the_admin_page_learns_whether_the_gateway_is_alive(world):
+    quiet = world.call("admin", "GET", "/admin").json()["gateway"]
+    assert quiet == {"alive": False, "running": 0, "seen_ago_s": None}
+
+    store.record_gateway_beat(3)
+    alive = world.call("admin", "GET", "/admin").json()["gateway"]
+    assert alive["alive"] is True and alive["running"] == 3 and alive["seen_ago_s"] <= 5
+
+    store.record_gateway_beat(3, now=time.time() - store.GATEWAY_ALIVE_S - 5)
+    stale = world.call("admin", "GET", "/admin").json()["gateway"]
+    assert stale["alive"] is False and stale["seen_ago_s"] >= store.GATEWAY_ALIVE_S
+
+
+def test_a_damaged_heartbeat_file_reads_as_not_alive(world):
+    store.record_gateway_beat(1)
+    (store.wechat_root() / "gateway.json").write_text("{not json", encoding="utf-8")
+    assert store.read_gateway_beat() == {"alive": False, "running": 0, "seen_ago_s": None}
+    (store.wechat_root() / "gateway.json").write_text('{"at": "yesterday"}', encoding="utf-8")
+    assert store.read_gateway_beat()["alive"] is False
 
 
 # ---------------------------------------------------------------------------
