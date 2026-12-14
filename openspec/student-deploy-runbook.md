@@ -3,16 +3,34 @@
 这份手册回答一个问题：拿到一台干净的 Linux 服务器，怎样把学生版安全地跑起来、备份好、出事能救回来。
 上线的定义和后台一次性设置见 `openspec/launch-plan.md`；这里只管服务器这一侧。
 
-**哪些写过实测，哪些没有。** 开发环境没有 Docker 守护进程，所以下面标 ⚠️ 的步骤（构建镜像、容器启动、Caddy 申请证书、防火墙）
-没有真正跑过，第一次上服务器时请逐条对照"预期结果"核对。已经实测过的：覆盖文件合并后的端口只绑 127.0.0.1
-（`docker compose config` 渲染结果）、全新服务器第一次打开会跳到注册页并在建好管理员后关闭注册、
-`cookie_secure` 打开后的 Cookie 属性、备份 / 校验 / 恢复脚本、忘记管理员密码脚本、探测脚本。
+**哪些写过实测，哪些没有。** 开发环境能起 Docker 守护进程，但构建不了完整的 `deeptutor` 镜像（拉不到 Debian 的软件源），
+所以下面标 ⚠️ 的步骤（构建镜像、`deeptutor` 容器启动、Caddy 申请证书、防火墙）没有真正跑过，第一次上服务器时请逐条对照"预期结果"核对，
+`python3 scripts/student_ops.py check` 会替你对其中能自动查的部分。已经实测过的：覆盖文件合并后的端口只绑 127.0.0.1、不拉 PocketBase、
+日志有上限（`docker compose config` 渲染结果，以及真起一个 redis 容器核对日志和端口）、`student_ops.py` 的自检对真 Docker 的输出（含故意把端口发布到所有网卡时报失败）、
+全新服务器第一次打开会跳到注册页并在建好管理员后关闭注册、`cookie_secure` 打开后的 Cookie 属性、
+备份 / 加密 / 同步 / 解密 / 校验 / 恢复整圈（真 gpg）、忘记管理员密码脚本、探测脚本。没实测的：真往企业微信、钉钉、飞书发告警消息（上线时用 `notify-test` 确认）。
 
 ## 0. 不在本手册范围、但会卡住上线的事
 
 域名与 ICP 备案（未备案的域名指到大陆服务器，云厂商通常会拦 80/443）、支付与商户号、生成式 AI 服务的备案或登记咨询、
 学生里是否有未成年人（条款、隐私、内容规则）、AI 提示文案过目、**吊销已泄露的旧密钥并换一把生产用的新中转站密钥**。
 这些都由 yu 来定或来办，见 `openspec/launch-plan.md`。
+
+## 速通版（照抄顺序，细节在各节）
+
+拿到一台装好 Docker 的干净服务器，要做的事按这个顺序，**不要调换**（调换会留下"谁先打开谁当管理员"的窗口）：
+
+```bash
+git clone <仓库地址> /srv/deeptutor && cd /srv/deeptutor && git checkout <yu 指定的提交>   # 第 2 节
+python3 scripts/student_ops.py init                  # 第 3 节：先写好认证配置
+python3 scripts/student_ops.py up                    # 第 4 节：启动并自检（此时只有本机能访问）
+# 在你自己的电脑上：ssh -L 3782:127.0.0.1:3782 <用户>@<服务器>，建管理员   # 第 5 节
+# 装 Caddy、写 Caddyfile、reload                       # 第 6 节
+python3 scripts/student_ops.py check --url https://student.example.com   # 第 8 节：全是通过才继续
+python3 scripts/student_ops.py cron --install --url https://student.example.com   # 第 9 节：备份和告警
+```
+
+在你自己的电脑上再跑一次 `python3 scripts/student_ops.py outside-check <服务器公网IP>`（第 4 节），然后做第 7 节的后台设置和第 8 节的人工检查。
 
 ## 1. 服务器
 
@@ -248,6 +266,18 @@ Docker 部署里照片不在学生自己的目录下，而在共用工作区（�
 清理没做完时（多半是文件权限）后台会提示"账号已停用，但部分聊天记录或照片没能删掉"，账号还在；按服务器日志处理后再删一次即可。
 备份里仍有删之前的数据，最长留 14 天（`--keep 14`，异地副本按各自的保留期）；用旧备份恢复时，已删的学生和他的数据会一起回来，恢复后要再删一遍。
 
+**常用命令速查**（都在 `/srv/deeptutor` 里；`docker compose` 后面都要带两个 `-f`，下面用 `$C` 代替）：
+
+```bash
+C="docker compose -f docker-compose.yml -f docker-compose.student.yml"
+python3 scripts/student_ops.py check                 # 一键自检：哪里不对一眼看到
+$C ps                                                # 三个容器的状态
+$C logs --tail 100 -f deeptutor                      # 应用日志（流式）；redis、sandbox-runner 同理
+docker restart deeptutor                             # 只重启应用（不重建）
+$C down && python3 scripts/student_ops.py up --no-build   # 全部停掉再起
+du -sh data; df -h /                                 # 数据和磁盘
+```
+
 升级流程：先备份，再换提交，再重建，最后做第 8 步的 3、4、6 条冒烟。
 
 ```bash
@@ -273,11 +303,15 @@ docker exec -it -u deeptutor -w /app deeptutor python scripts/reset_admin_passwo
 
 ```bash
 cd /srv/deeptutor
-docker compose -f docker-compose.yml -f docker-compose.student.yml down
-mv data data.broken-$(date +%Y%m%d-%H%M%S)
+docker compose -f docker-compose.yml -f docker-compose.student.yml down       # 整机重装时还没有容器，这条什么都不做
+mv data data.broken-$(date +%Y%m%d-%H%M%S)                                    # 整机重装时还没有 data，跳过这一行
 python3 scripts/backup_data.py restore /var/backups/deeptutor/<备份>.tar.gz --to .
-python3 scripts/docker_compose.py -f docker-compose.yml -f docker-compose.student.yml up -d
+python3 scripts/student_ops.py up --no-build                                  # 镜像还没构建过就去掉 --no-build
+python3 scripts/student_ops.py check --url https://student.example.com
 ```
+
+备份是从异地拿回来的加密文件（`.tar.gz.gpg`）时，先按第 9 节解密成 `.tar.gz` 再 `restore`。整机重装后还要重新装反向代理（第 6 节）和定时任务（第 9 节）；
+`auth.json` 在备份里，会跟着回来，所以 `up` 的认证保护不会拦你。
 
 `restore` 只会解到新位置：目标已有数据就拒绝，所以必须先把旧的挪走；解压前它会先把备份包完整检查一遍（包括里面每个 SQLite 库）。恢复后 `auth_secret` 也回来了，学生的登录继续有效。
 
