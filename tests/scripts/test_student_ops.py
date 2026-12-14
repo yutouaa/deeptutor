@@ -413,6 +413,60 @@ def test_secret_file_permissions(tmp_path: Path) -> None:
     assert "users.json" in results[0].detail
 
 
+def _wechat_dir(tmp_path: Path, enabled: object = True) -> Path:
+    directory = tmp_path / "data" / "system" / "wechat"
+    directory.mkdir(parents=True)
+    os.chmod(directory, 0o700)
+    for name, payload in (("bots.json", {"enabled": enabled, "bots": {}}), ("sessions.json", {})):
+        (directory / name).write_text(json.dumps(payload), encoding="utf-8")
+        os.chmod(directory / name, 0o600)
+    return directory
+
+
+def test_wechat_is_silent_when_the_feature_was_never_used(tmp_path: Path) -> None:
+    assert ops.check_wechat(tmp_path) == []
+
+
+def test_wechat_switch_off_is_only_information(tmp_path: Path, monkeypatch) -> None:
+    _wechat_dir(tmp_path, enabled=False)
+    probed: List[str] = []
+    monkeypatch.setattr(
+        ops, "tls_reachable", lambda host, port=443, timeout=6: probed.append(host) or ""
+    )
+    results = ops.check_wechat(tmp_path)
+    assert [r.level for r in results] == [ops.INFO]
+    assert not probed, "开关关着时不该对微信发起任何连接"
+
+
+def test_wechat_enabled_checks_both_hosts_and_token_permissions(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _wechat_dir(tmp_path)
+    monkeypatch.setattr(ops, "tls_reachable", lambda host, port=443, timeout=6: "")
+    results = ops.check_wechat(tmp_path)
+    assert {r.level for r in results} == {ops.OK}
+    assert {r.name for r in results} == {f"微信出网 {host}" for host in ops.WECHAT_HOSTS} | {
+        "微信令牌文件权限"
+    }
+
+
+def test_wechat_outage_or_blocked_egress_warns_but_never_fails(tmp_path: Path, monkeypatch) -> None:
+    _wechat_dir(tmp_path)
+    monkeypatch.setattr(ops, "tls_reachable", lambda host, port=443, timeout=6: "timed out")
+    results = ops.check_wechat(tmp_path)
+    assert [r.level for r in results].count(ops.WARN) == 2
+    assert ops.FAIL not in {r.level for r in results}, "微信那边的问题不该半夜把人叫醒"
+
+
+def test_wechat_token_files_readable_by_others_warn(tmp_path: Path, monkeypatch) -> None:
+    directory = _wechat_dir(tmp_path)
+    os.chmod(directory / "sessions.json", 0o644)
+    monkeypatch.setattr(ops, "tls_reachable", lambda host, port=443, timeout=6: "")
+    results = ops.check_wechat(tmp_path)
+    loose = [r for r in results if r.name == "微信令牌文件权限"][0]
+    assert loose.level == ops.WARN and "sessions.json" in loose.detail
+
+
 @pytest.mark.parametrize(
     ("free_gb", "expected"),
     [(50, ops.OK), (15, ops.WARN), (5, ops.FAIL)],

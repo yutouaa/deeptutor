@@ -60,6 +60,8 @@ DEFAULT_BACKEND_PORT = 8001
 DEFAULT_FRONTEND_PORT = 3782
 # 这些端口从外面必须连不上；80 / 443 是反向代理，应该连得上。
 INTERNAL_PORTS = (3782, 8001, 8090, 6379, 8900)
+# 微信机器人（总开关打开时）要从服务器主动连出去的两个地址。
+WECHAT_HOSTS = ("ilinkai.weixin.qq.com", "novac2c.cdn.weixin.qq.com")
 BACKUP_NAME_RE = re.compile(r"^deeptutor-backup-\d{8}-\d{6}\.tar\.gz$")
 DEFAULT_BACKUP_DIR = "/var/backups/deeptutor"
 DEFAULT_WEBHOOK_FILE = "/etc/deeptutor/alert-webhook"
@@ -143,6 +145,16 @@ def tcp_reachable(host: str, port: int, timeout: float = 4) -> bool:
             return True
     except OSError:
         return False
+
+
+def tls_reachable(host: str, port: int = 443, timeout: float = 6) -> str:
+    """能完成到 host 的 TLS 握手就返回空串，否则返回原因。只握手，不发任何请求。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            with ssl.create_default_context().wrap_socket(sock, server_hostname=host):
+                return ""
+    except (OSError, ssl.SSLError) as exc:
+        return str(exc) or type(exc).__name__
 
 
 def disk_usage(path: Path) -> Tuple[int, int]:
@@ -605,6 +617,50 @@ def check_files(root: Path) -> List[Result]:
     return results
 
 
+def check_wechat(root: Path) -> List[Result]:
+    """微信机器人：只在总开关打开时检查出网和令牌文件权限；没用过这个功能就什么都不说。"""
+    wechat_dir = root / "data" / "system" / "wechat"
+    bots = read_json_object(wechat_dir / "bots.json")
+    if bots is None:
+        return []
+    if bots.get("enabled") is not True:
+        return [Result(INFO, "微信机器人", "总开关关着（管理员后台 → 微信机器人）")]
+    results: List[Result] = []
+    for host in WECHAT_HOSTS:
+        reason = tls_reachable(host)
+        if reason:
+            results.append(
+                Result(
+                    WARN,
+                    f"微信出网 {host}",
+                    f"连不上：{reason}",
+                    "出网有白名单就放行 443；微信自己出问题时也会这样，学生仍可用网页",
+                )
+            )
+        else:
+            results.append(Result(OK, f"微信出网 {host}", "TLS 握手成功"))
+    loose = []
+    for path in (wechat_dir, wechat_dir / "bots.json", wechat_dir / "sessions.json"):
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError:
+            continue
+        if mode & 0o077:
+            loose.append(f"{path.name} {mode:o}")
+    if loose:
+        results.append(
+            Result(
+                WARN,
+                "微信令牌文件权限",
+                "同组或其他用户能读：" + "、".join(loose),
+                f"令牌等于微信登录态：chmod -R go-rwx {wechat_dir}",
+            )
+        )
+    else:
+        results.append(Result(OK, "微信令牌文件权限", "只有属主能读"))
+    return results
+
+
 def check_disk(root: Path) -> List[Result]:
     target = root / "data"
     if not target.exists():
@@ -757,6 +813,7 @@ def run_checks(options: CheckOptions) -> List[Result]:
         results += check_containers()
     results += check_local_http(options.root, options.before_admin)
     results += check_files(options.root)
+    results += check_wechat(options.root)
     results += check_disk(options.root)
     results += check_backup(options)
     if options.url:

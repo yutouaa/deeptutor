@@ -154,7 +154,7 @@ curl -sI http://student.example.com/login | head -3           # 自动跳到 htt
 
 ## 8. 上线前验收清单
 
-先在服务器上跑一遍自检，它替你核对下面第 1、2、9 条里能自动查的部分（容器 healthy、端口只绑本机、认证开着且注册已关、密钥文件权限；Cookie 的 `Secure` 属性仍要在浏览器里看），外加磁盘、备份和证书；失败项旁边写着怎么修：
+先在服务器上跑一遍自检，它替你核对下面第 1、2、9 条里能自动查的部分（容器 healthy、端口只绑本机、认证开着且注册已关、密钥文件权限；Cookie 的 `Secure` 属性仍要在浏览器里看），外加磁盘、备份和证书（微信机器人的总开关打开后，还会探两个微信地址能不能连出去、令牌文件的权限；微信那边的问题只算警告，不会半夜告警）；失败项旁边写着怎么修：
 
 ```bash
 python3 scripts/student_ops.py check --url https://student.example.com --verify-backup
