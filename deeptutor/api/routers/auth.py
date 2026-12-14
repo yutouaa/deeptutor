@@ -69,6 +69,7 @@ from deeptutor.multi_user.session_handoff import (
 )
 from deeptutor.services.auth import (
     AUTH_ENABLED,
+    PASSWORD_MAX_BYTES,
     POCKETBASE_ENABLED,
     TOKEN_EXPIRE_HOURS,
     AccountDisabledError,
@@ -212,6 +213,15 @@ class DeviceCredentialCreateRequest(BaseModel):
     daily_limit_minutes: int = Field(ge=5, le=1440)
 
 
+def _checked_new_password(value: str) -> str:
+    """The rule every place that sets a password shares: 8 characters, 72 bytes."""
+    if len(value) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    if len(value.encode()) > PASSWORD_MAX_BYTES:
+        raise ValueError("Password must be at most 72 bytes (about 24 Chinese characters)")
+    return value
+
+
 class RegisterRequest(BaseModel):
     """Payload for the POST /register endpoint."""
 
@@ -243,9 +253,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters")
-        return v
+        return _checked_new_password(v)
 
 
 class SessionHandoffCreateRequest(BaseModel):
@@ -275,9 +283,7 @@ class ChangePasswordRequest(BaseModel):
     @field_validator("new_password")
     @classmethod
     def new_password_valid(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters")
-        return v
+        return _checked_new_password(v)
 
 
 class AdminResetPasswordRequest(BaseModel):
@@ -288,9 +294,7 @@ class AdminResetPasswordRequest(BaseModel):
     @field_validator("new_password")
     @classmethod
     def new_password_valid(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters")
-        return v
+        return _checked_new_password(v)
 
 
 class SetRoleRequest(BaseModel):
@@ -649,6 +653,23 @@ async def ws_require_auth(ws: WebSocket) -> _CtxToken | _WsAuthFailed:
         await ws.close(code=4004)
         return ws_auth_failed
     return user_token
+
+
+def ws_login_still_valid(ws: WebSocket) -> bool:
+    """Whether the login this socket opened with is still accepted.
+
+    ``ws_require_auth`` looks at the token once, when the socket connects, and a
+    chat socket then stays open for as long as the page does. Without this
+    second look an admin who deletes, disables or resets the password of an
+    account (a student who shared their login, a cookie left on a friend's
+    phone) would end every HTTP login at once and still leave the sockets that
+    were already open working. Long-lived handlers call it before each command
+    they accept. With auth off there is nothing to revoke.
+    """
+    if not AUTH_ENABLED:
+        return True
+    token = ws.query_params.get("token") or ws.cookies.get(_COOKIE_NAME)
+    return bool(token) and decode_token(token) is not None
 
 
 async def require_admin(
@@ -1046,8 +1067,14 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
             detail=f"Too many failed sign-in attempts. Try again in {max(1, -(-wait // 60))} min.",
             headers={"Retry-After": str(wait)},
         )
+    # The attempt is counted before the slow check, not after it. bcrypt takes
+    # about 300 ms and runs in a worker thread so one sign-in does not freeze
+    # every student's chat stream; guesses sent at the same moment would then
+    # all read "not locked yet" before any of them failed. A right password
+    # clears the count again below, so an honest sign-in is not charged.
+    LOGIN_THROTTLE.record_failure(body.username)
     try:
-        result = authenticate(body.username, body.password)
+        result = await asyncio.to_thread(authenticate, body.username, body.password)
     except AccountDisabledError:
         # The password was right, so this is not a guess worth counting.
         LOGIN_THROTTLE.record_success(body.username)
@@ -1056,7 +1083,6 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
             detail="This account has been disabled. Please contact the administrator.",
         ) from None
     if not result:
-        LOGIN_THROTTLE.record_failure(body.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -1634,18 +1660,33 @@ async def change_password(
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
-    if not verify_password(body.current_password, record.get("hash", "")):
+    # Whoever holds the cookie (a classmate at an unlocked phone) is one wrong
+    # guess away from nothing, so guessing the current password is limited like
+    # signing in is. A key of its own: the owner's own sign-in must not be
+    # locked because someone else is guessing here.
+    guess_key = f"change-password:{current.username}"
+    wait = LOGIN_THROTTLE.retry_after(guess_key)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed attempts. Try again in {max(1, -(-wait // 60))} min.",
+            headers={"Retry-After": str(wait)},
+        )
+    LOGIN_THROTTLE.record_failure(guess_key)
+    if not await asyncio.to_thread(verify_password, body.current_password, record.get("hash", "")):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
+    LOGIN_THROTTLE.record_success(guess_key)
     if body.current_password == body.new_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="New password must differ from the current password",
         )
 
-    if _set_password(current.username, hash_password(body.new_password)) is None:
+    new_hash = await asyncio.to_thread(hash_password, body.new_password)
+    if _set_password(current.username, new_hash) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     from deeptutor.multi_user.identity import set_must_change_password

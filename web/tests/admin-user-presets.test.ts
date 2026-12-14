@@ -7,10 +7,16 @@ const adminApi = readFileSync(
   path.resolve(process.cwd(), "lib/admin-api.ts"),
   "utf8",
 );
-const usersPage = readFileSync(
-  path.resolve(process.cwd(), "app/(admin)/admin/users/page.tsx"),
-  "utf8",
-);
+// The page and the components split out of it (table, rows, dialogs) are read as one.
+const usersPage = [
+  "app/(admin)/admin/users/page.tsx",
+  "features/admin-users/UsersTable.tsx",
+  "features/admin-users/UserRow.tsx",
+  "features/admin-users/CreateUserDialog.tsx",
+  "features/admin-users/ImportUsersDialog.tsx",
+]
+  .map((file) => readFileSync(path.resolve(process.cwd(), file), "utf8"))
+  .join("\n");
 const grantEditor = readFileSync(
   path.resolve(process.cwd(), "features/multi-user/components/GrantEditor.tsx"),
   "utf8",
@@ -31,14 +37,14 @@ test("admin user creation sends the selected preset", () => {
     adminApi,
     /body: JSON\.stringify\(\{ username, password, preset \}\)/,
   );
-  assert.match(usersPage, /\["student", "standard", "learner", "custom"\] as const/);
-  assert.match(usersPage, /aria-pressed=\{createPreset === preset\}/);
+  assert.match(usersPage, /\["student", "standard", "learner", "custom"\]/);
+  assert.match(usersPage, /aria-pressed=\{preset === value\}/);
 });
 
 test("a new account is a student unless the administrator picks another type", () => {
   assert.match(adminApi, /export type AccountPreset = [^;]*"student"/);
+  // The dialog is mounted fresh each time it opens, so its first value is what a new account gets.
   assert.match(usersPage, /useState<AccountPreset>\("student"\)/);
-  assert.match(usersPage, /setCreatePreset\("student"\)/);
 });
 
 test("grant editing exposes the server-enforced learning policy controls", () => {
