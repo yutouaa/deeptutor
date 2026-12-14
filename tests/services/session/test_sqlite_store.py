@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import errno
 import json
 from pathlib import Path
@@ -89,8 +90,10 @@ def test_sqlite_store_migrates_legacy_chat_history_db(tmp_path: Path) -> None:
         service._user_data_dir = tmp_path / "data" / "user"
         legacy_db = tmp_path / "data" / "chat_history.db"
         legacy_db.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(legacy_db) as conn:
+        # A transaction context alone leaves the database open and blocks a move on Windows.
+        with closing(sqlite3.connect(legacy_db)) as conn:
             conn.execute("CREATE TABLE legacy (id INTEGER PRIMARY KEY)")
+            conn.execute("INSERT INTO legacy VALUES (42)")
             conn.commit()
         conn.close()
 
@@ -98,6 +101,8 @@ def test_sqlite_store_migrates_legacy_chat_history_db(tmp_path: Path) -> None:
 
         assert store.db_path.exists()
         assert not legacy_db.exists()
+        with closing(sqlite3.connect(store.db_path)) as migrated:
+            assert migrated.execute("SELECT id FROM legacy").fetchall() == [(42,)]
     finally:
         service._project_root = original_root
         service._user_data_dir = original_user_dir
