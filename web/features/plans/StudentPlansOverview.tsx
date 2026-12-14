@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { studentPlanPath } from "@/features/student-shell/invite";
@@ -108,8 +109,8 @@ export function AttentionPanel({
 export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
   const { t, i18n } = useTranslation();
   const locale = getLocale(normalizeLanguage(i18n.language));
-  const date = (value: string | null) =>
-    value ? new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(value)) : "—";
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
+  const date = (value: string | null) => (value ? dateFormat.format(new Date(value)) : "—");
   const points = (units: string | null | undefined) => formatPoints(units, locale);
 
   return (
