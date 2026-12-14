@@ -94,7 +94,7 @@ jobs:
           done
 
       # 学生能调用哪些接口、登录何时失效、套餐点数与计量、中转站路由、会话与对话主流程、
-      # 以及部署脚本（备份、重置密码、探测）。
+      # 学生问答的辅导守则，以及部署脚本（备份、重置密码、探测）。
       - name: Student, account, plan and chat tests
         env:
           PYTHONPATH: ${{ github.workspace }}
@@ -107,6 +107,7 @@ jobs:
             tests/services/test_login_throttle.py \
             tests/services/session \
             tests/app \
+            tests/agents/chat/test_student_tutoring_policy.py \
             tests/runtime \
             tests/core \
             tests/events \

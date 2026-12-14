@@ -111,3 +111,42 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## K12 Smart Teacher
+
+- Project: [shellery1988/k12-smart-teacher](https://github.com/shellery1988/k12-smart-teacher)
+- Source commit: `fb01eecb0d64c566ff8606802c9e586420708a7f`
+- License: MIT
+- Copyright: Copyright (c) 2026 K12 Smart Teacher
+- Adapted concepts: the tutoring sequence for a student's work (read the written work
+  before judging, locate the sticking point, give the smallest hint and wait, check with an
+  unseen problem, never count "I understand" as mastery) and the rule to grade only what can be
+  read clearly.
+
+DeepTutor's `student_tutoring_policy` prompt block (`deeptutor/agents/chat/prompts/*/agentic_chat.yaml`)
+restates these concepts in its own words and fits them to the student chat; no text or code of the
+skill is copied. The MIT license text from that source commit follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 K12 Smart Teacher
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
