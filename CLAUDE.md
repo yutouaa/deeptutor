@@ -35,7 +35,7 @@ pre-commit run --all-files
 
 ### 持续集成（进 `develop` 的 PR）
 
-`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
+`.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（学生、套餐、计量、会话、运行时、接口这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。另有独立的 `.github/workflows/student-e2e.yml`（同样对每个进 `develop` 的 PR 和每次推送）：用真浏览器点学生和管理员的主流程，后端和前端是真的、模型是模拟中转站，约 12 分钟；本机怎么跑见 `web/e2e/student/README.md`（`npm run e2e:student:build` 之后 `npm run e2e:student`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
 
 下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：`ruff check` / `ruff format --check`、`scripts/check_architecture.py` 与 `tests/architecture`、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`、`tests/api/test_reading_quiz_help.py`。
 

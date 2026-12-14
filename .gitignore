@@ -149,6 +149,8 @@ cache/
 # Written by `npm run audit` (the playwright ui-audit project).
 web/test-results/
 web/playwright-report/
+web/test-results-student/
+web/playwright-report-student/
 
 # Log files
 *.log
