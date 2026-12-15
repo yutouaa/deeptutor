@@ -124,6 +124,30 @@ test.describe("学生账号", () => {
     }
   });
 
+  test("账号页选年级：选了就存，刷新还在；后台看得到，管理员改了学生刷新也跟着变", async ({ page }) => {
+    const student = await createStudent({ passwordChanged: true, grade: 5 });
+    await signInByApi(page, student);
+    await page.goto("/account");
+    const select = page.getByLabel("年级");
+    await expect(select).toHaveValue("5");
+
+    await select.selectOption({ label: "初二" });
+    await expect(page.getByText("已保存")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("年级")).toHaveValue("8");
+
+    // 管理员改成高一，学生刷新后看到的就是高一。
+    await adminPut(`/api/auth/users/${student.username}/grade`, { grade: 10 });
+    await page.reload();
+    await expect(page.getByLabel("年级")).toHaveValue("10");
+
+    // 选回「没选」也存得下。
+    await page.getByLabel("年级").selectOption({ label: "没选" });
+    await expect(page.getByText("已保存")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("年级")).toHaveValue("");
+  });
+
   test("密码输错留在登录页并提示失败", async ({ page }) => {
     const student = await createStudent({ passwordChanged: true });
     await signInByForm(page, student.username, "definitely-wrong-1");

@@ -7619,5 +7619,12 @@
   "Valid": "Valid",
   "Valid for": "Valid for",
   "Valid until {{date}}": "Valid until {{date}}",
-  "Who can sign up": "Who can sign up"
+  "Who can sign up": "Who can sign up",
+  "Grade": "Grade",
+  "Not set": "Not set",
+  "Grade of {{username}}": "Grade of {{username}}",
+  "The tutor explains at this level. The student can change it on their account page.": "The tutor explains at this level. The student can change it on their account page.",
+  "Failed to save the grade": "Failed to save the grade",
+  "Tell the tutor your grade so the explanations fit what you are learning.": "Tell the tutor your grade so the explanations fit what you are learning.",
+  "Could not save. Please try again.": "Could not save. Please try again."
 }

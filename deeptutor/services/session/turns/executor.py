@@ -696,11 +696,12 @@ class TurnExecutor:
             learner_profile_prompt = ""
             if not current_user.is_admin:
                 from deeptutor.multi_user.identity import get_user_by_id
-                from deeptutor.multi_user.learner_profile import prompt_block
+                from deeptutor.multi_user.student_grades import account_profile_prompt
 
                 account = get_user_by_id(current_user.id)
-                if account and str(account[1].get("preset") or "standard") == "learner":
-                    learner_profile_prompt = prompt_block(account[1].get("learner_profile"))
+                if account:
+                    # 学习者账号读自己的资料；学生没有这张表，只有一个年级。
+                    learner_profile_prompt = account_profile_prompt(account[1])
             requested_persona = str(payload.get("persona") or "").strip()
             persona_context = (
                 load_visible_for_context(

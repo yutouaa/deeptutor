@@ -47,13 +47,18 @@ export async function adminApi(): Promise<APIRequestContext> {
  * 默认保持管理员给的初始密码，用来测第一次登录的流程。
  */
 export async function createStudent(
-  options: { prefix?: string; passwordChanged?: boolean } = {},
+  options: { prefix?: string; passwordChanged?: boolean; grade?: number } = {},
 ): Promise<Student> {
   const username = uniqueId(options.prefix ?? "stu");
   const admin = await adminApi();
   try {
     const created = await admin.post("/api/auth/users", {
-      data: { username, password: ASSIGNED_PASSWORD, preset: "student" },
+      data: {
+        username,
+        password: ASSIGNED_PASSWORD,
+        preset: "student",
+        ...(options.grade != null ? { grade: options.grade } : {}),
+      },
     });
     expect(created.status(), `建学生账号 ${username}`).toBe(201);
     const { user_id: userId } = (await created.json()) as { user_id: string };
@@ -131,6 +136,8 @@ export interface RelayCall {
   stream: boolean;
   maxTokens: number | null;
   model: string;
+  /** 整段发给模型的文字，系统提示和运行时资料都在里面（图片的 data: 地址已去掉）。 */
+  contextText: string;
 }
 
 /** 模拟中转站收到的全部调用。多个用例共用一个站，所以要按自己的独特文字过滤。 */

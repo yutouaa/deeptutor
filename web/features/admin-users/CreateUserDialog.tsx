@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { GradeSelect } from "@/features/student-shell/GradeSelect";
 import { StudentInviteCard } from "@/features/student-shell/InviteCard";
 import { createUser, type AccountPreset } from "@/lib/admin-api";
 import { generatePassword } from "@/lib/random-password";
@@ -34,6 +35,8 @@ export function CreateUserDialog({
   // Invited students are what this deployment hands out accounts for, so that
   // is what a new account is unless the administrator picks something else.
   const [preset, setPreset] = useState<AccountPreset>("student");
+  // 只有学生有年级，选填：不知道就留空，学生自己在账号页也能补。
+  const [grade, setGrade] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<{ userId: string; username: string; password: string } | null>(null);
@@ -60,7 +63,7 @@ export function CreateUserDialog({
     }
     setSubmitting(true);
     try {
-      const account = await createUser(name, password, preset);
+      const account = await createUser(name, password, preset, preset === "student" ? grade : null);
       if (preset === "student") {
         // Stay in the dialog: the next step is sending the student their login.
         setCreated({ userId: account.user_id, username: name, password });
@@ -194,6 +197,16 @@ export function CreateUserDialog({
                     : t("Create an ordinary account with the default workspace behavior.")}
             </p>
           </fieldset>
+
+          {preset === "student" && (
+            <Field
+              label={t("Grade")}
+              optionalLabel={t("(optional)")}
+              hint={t("The tutor explains at this level. The student can change it on their account page.")}
+            >
+              <GradeSelect value={grade} onChange={setGrade} disabled={submitting} />
+            </Field>
+          )}
 
           {error && <InlineAlert tone="danger">{error}</InlineAlert>}
         </form>

@@ -9,6 +9,7 @@ import {
   deleteUser,
   deleteUsers,
   listUsers,
+  setStudentGrade,
   setUserDisabled,
   type UserRecord,
 } from "@/lib/admin-api";
@@ -131,6 +132,22 @@ export default function AdminUsersPage() {
       setConfirmBusy(false);
     }
   }
+
+  // 年级改了就立刻存；存不上就把原来的年级放回去，不让下拉框和服务器不一致。
+  const handleSetGrade = useCallback(
+    async (user: UserRecord, grade: number | null) => {
+      setActionError("");
+      const before = user.grade ?? null;
+      setUsers((prev) => prev.map((u) => (u.username === user.username ? { ...u, grade } : u)));
+      try {
+        await setStudentGrade(user.username, grade);
+      } catch (e) {
+        setUsers((prev) => prev.map((u) => (u.username === user.username ? { ...u, grade: before } : u)));
+        setActionError(e instanceof Error ? t(e.message) : t("Failed to save the grade"));
+      }
+    },
+    [t],
+  );
 
   // Restoring an account loses nothing, so it needs no confirmation.
   const handleEnable = useCallback(
@@ -339,6 +356,7 @@ export default function AdminUsersPage() {
               onToggleAll={toggleAll}
               onToggleSelect={toggleSelected}
               onToggleExpand={toggleExpand}
+              onSetGrade={handleSetGrade}
               onResetPassword={setResetTarget}
               onEnable={handleEnable}
               onDisable={askDisable}

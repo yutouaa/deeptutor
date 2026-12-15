@@ -7,9 +7,10 @@ import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
-import { changeOwnPassword, getProfile, type ProfileInfo } from "@/lib/profile-api";
+import { changeOwnPassword, getProfile, setOwnGrade, type ProfileInfo } from "@/lib/profile-api";
 import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
 import { AiNoticePanel } from "./AiNotice";
+import { GradeSelect } from "./GradeSelect";
 import {
   acknowledgeAiNotice,
   hasAcknowledgedAiNotice,
@@ -43,6 +44,7 @@ export function AccountPanel() {
   const [acknowledged, setAcknowledged] = useState(false);
   // Remembered once seen, so the entry gate stays up after the password changes.
   const [assignedPassword, setAssignedPassword] = useState(false);
+  const [gradeStatus, setGradeStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
 
   useEffect(() => {
     let alive = true;
@@ -101,6 +103,22 @@ export function AccountPanel() {
     }
   }, [confirmPassword, currentPassword, newPassword, t]);
 
+  // 年级一改就存，存不上就放回去：下拉框上看到的永远是服务器记着的那个。
+  const changeGrade = useCallback(
+    (grade: number | null) => {
+      const before = profile?.grade ?? null;
+      setProfile((previous) => (previous ? { ...previous, grade } : previous));
+      setGradeStatus("saving");
+      void setOwnGrade(grade)
+        .then(() => setGradeStatus("saved"))
+        .catch(() => {
+          setProfile((previous) => (previous ? { ...previous, grade: before } : previous));
+          setGradeStatus("failed");
+        });
+    },
+    [profile?.grade],
+  );
+
   const enter = useCallback(() => {
     acknowledgeAiNotice(userId);
     router.replace(STUDENT_HOME);
@@ -140,6 +158,27 @@ export function AccountPanel() {
           {t("You are still using the password an administrator gave you. Please set your own below.")}
         </div>
       ) : null}
+
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+        <label htmlFor="student-grade" className="text-sm font-semibold text-[var(--foreground)]">
+          {t("Grade")}
+        </label>
+        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+          {t("Tell the tutor your grade so the explanations fit what you are learning.")}
+        </p>
+        <div className="mt-3 flex items-center gap-3">
+          <GradeSelect
+            id="student-grade"
+            value={profile?.grade}
+            onChange={changeGrade}
+            disabled={profile === null || gradeStatus === "saving"}
+            className={`${INPUT_CLASS} mt-0 max-w-[12rem] bg-[var(--card)]`}
+          />
+          <span role="status" className="text-xs text-[var(--muted-foreground)]">
+            {gradeStatus === "saved" ? t("Saved") : gradeStatus === "failed" ? t("Could not save. Please try again.") : ""}
+          </span>
+        </div>
+      </section>
 
       {canChangePassword ? (
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">

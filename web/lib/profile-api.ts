@@ -45,6 +45,8 @@ export interface ProfileInfo {
   can_change_password?: boolean;
   /** Avatar marker: "", "icon:<name>:<color>", or "img:<version>". */
   avatar?: string;
+  /** A student's grade, 1 (小学一年级) to 12 (高三); null when not set or not a student. */
+  grade?: number | null;
 }
 
 function extractDetail(data: unknown, fallback: string): string {
@@ -137,4 +139,14 @@ export function avatarImageUrl(userId: string, marker: string): string {
   return apiUrl(
     `/api/auth/avatar/${encodeURIComponent(userId)}?v=${encodeURIComponent(version)}`,
   );
+}
+
+/** A student sets (or, with null, clears) their own grade. */
+export async function setOwnGrade(grade: number | null): Promise<void> {
+  const res = await apiFetch(apiUrl("/api/auth/profile/grade"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ grade }),
+  });
+  if (!res.ok) throw new Error("Failed to save the grade");
 }

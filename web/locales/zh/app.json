@@ -7619,5 +7619,12 @@
   "Valid": "有效",
   "Valid for": "有效期",
   "Valid until {{date}}": "有效期至 {{date}}",
-  "Who can sign up": "谁可以注册"
+  "Who can sign up": "谁可以注册",
+  "Grade": "年级",
+  "Not set": "没选",
+  "Grade of {{username}}": "{{username}} 的年级",
+  "The tutor explains at this level. The student can change it on their account page.": "辅导会按这个年级讲。学生自己在账号页也能改。",
+  "Failed to save the grade": "没能保存年级",
+  "Tell the tutor your grade so the explanations fit what you are learning.": "告诉辅导老师你的年级，讲题会更贴合你正在学的内容。",
+  "Could not save. Please try again.": "没保存上，请再试一次。"
 }
