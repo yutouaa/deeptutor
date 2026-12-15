@@ -93,7 +93,7 @@ it("tells the administrator to save the template again when prices changed after
 });
 
 it("knows a sentence for every pending reason the server can write", () => {
-  for (const code of ["worker_lost", "stream_drain_timeout", "stream_drain_cancelled", "stream_interrupted", "settlement_failed", "server_receipt_missing"]) {
+  for (const code of ["worker_lost", "stale_in_flight", "stream_drain_timeout", "stream_drain_cancelled", "stream_interrupted", "settlement_failed", "server_receipt_missing"]) {
     expect(attemptReasonKey(code)).not.toBeNull();
   }
   expect(attemptReasonKey("not_a_reason")).toBeNull();

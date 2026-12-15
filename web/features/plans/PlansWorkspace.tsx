@@ -58,7 +58,8 @@ export default function PlansWorkspace() {
   const dirty = templateDirty || !!source.trim() || pricingState.dirty || !!pending || restoreFailed;
   const disabled = loading || loadFailed || !data || busy || pending !== null || pricingState.pending || restoreFailed;
   const pricingRef = draft.pricing_ref;
-  const ratesCurrent = !!pricingRef?.rate_preview_digest && pricingRef.price_version === pricing?.current_price_version && pricingRef.conversion_version === pricing?.current_conversion_version && pricingRef.expected_price_revision === pricing?.price_revision && pricingRef.expected_conversion_revision === pricing?.conversion_revision;
+  // 价格只认「当前就绪版本」：之后存的草稿不改任何费率，不会让已审过的费率过期。
+  const ratesCurrent = !!pricingRef?.rate_preview_digest && pricingRef.price_version === pricing?.current_price_version && pricingRef.conversion_version === pricing?.current_conversion_version && pricingRef.expected_conversion_revision === pricing?.conversion_revision;
   const refreshPricing = useCallback(async () => { setPricing(await fetchPricing()); }, []);
   const latest = useMemo(() => latestTemplates(data?.templates ?? []), [data]);
   const account = data?.accounts.find(item => item.account_id === accountId);

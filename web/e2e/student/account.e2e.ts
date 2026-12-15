@@ -72,6 +72,26 @@ test.describe("学生账号", () => {
     await expect(composer(page)).toBeVisible();
   });
 
+  test("手机一屏放不下「我的账号」：用滚轮（和手指同一条路）能滚到「退出登录」", async ({ page }) => {
+    // Playwright 的 click 会自己把藏在 overflow-hidden 里的按钮「滚」出来，点得到不等于手指够得着，
+    // 所以这里用滚轮。页面外壳不带滚动条时，滚轮什么也滚不动，「开始学习」永远在屏幕外。
+    await page.setViewportSize({ width: 390, height: 600 });
+    const student = await createStudent();
+    await signInByForm(page, student.username, student.password);
+    await expect(page).toHaveURL(/\/account\?change=1/);
+
+    const signOut = page.getByRole("main").getByRole("button", { name: /^(退出登录|Sign out)$/ });
+    await expect(signOut).toBeVisible();
+    await page.mouse.move(195, 300);
+    await page.mouse.wheel(0, 3000);
+    await expect
+      .poll(async () => {
+        const box = await signOut.boundingBox();
+        return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+      })
+      .toBeLessThanOrEqual(600);
+  });
+
   test("密码输错留在登录页并提示失败", async ({ page }) => {
     const student = await createStudent({ passwordChanged: true });
     await signInByForm(page, student.username, "definitely-wrong-1");

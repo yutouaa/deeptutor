@@ -26,6 +26,8 @@ from .contracts import PublicModelRate, PublicPlan, TemplateSave, validate_cash_
 from .points import POINT_SCALE, charge_units, parse_points, public_units
 
 WEEK_SECONDS = 7 * 24 * 60 * 60
+# 一次调用在「已预占」或「已发出」状态停留超过这么久，就认为发起它的进程已经没了。
+STALE_ATTEMPT_SECONDS = 30 * 60
 
 
 def iso(value: float) -> str:
@@ -545,7 +547,6 @@ class PlanStore:
             or not state["current_price_version"]
             or payload.get("conversion_version") != state["current_conversion_version"]
             or not state["current_conversion_version"]
-            or payload.get("expected_price_revision") != state["price_revision"]
             or payload.get("expected_conversion_revision") != state["conversion_revision"]
         ):
             raise PlanAccessError(
@@ -554,6 +555,17 @@ class PlanStore:
         source = next(
             p for p in state["price_versions"] if p["version"] == payload["price_version"]
         )
+        # 只认已就绪的价格版本：版本号已经钉住了内容，之后存的草稿不改任何费率，
+        # 所以不能让它把早先存好的模板挤掉。期望修订号只要落在「当前就绪版本」和「最新修订」之间
+        # （即那一版或它之后存的草稿）就算有效；早于它或超前的值照旧拒绝。
+        expected = payload.get("expected_price_revision")
+        if (
+            type(expected) is not int
+            or not source["revision"] <= expected <= state["price_revision"]
+        ):
+            raise PlanAccessError(
+                "pricing_conflict", "Select the current saved ready price and conversion versions"
+            )
         conversion = state["conversion_versions"][0]
         entries = {
             pricing.binding_key(e["profile_id"], e["model_id"]): e
@@ -1846,6 +1858,59 @@ class PlanStore:
                 (attempt_id, identity.account_id, identity.operation_id, json.dumps(body)),
             )
 
+    def sweep_stale_attempts(self, older_than: float = STALE_ATTEMPT_SECONDS) -> int:
+        """把崩溃遗留的占用转成待核对，让管理员看得见、处理得了。
+
+        进程在一次调用中途没了（重启、被杀），而这次调用不属于任何回合（建议、定时任务、记忆整理），
+        回合恢复就找不到它，占用会一直停在「已预占 / 已发出」：既不出现在待核对页，
+        也不会自己还回去。这里把停留超过 ``older_than`` 秒的转成待核对（原因 stale_in_flight）：
+        点数仍然占着，一分不扣、一分不还，只是进入管理员能处理的队列。晚到的用量仍可正常结算，
+        因为待核对的尝试本来就接受最终用量。返回转了几条。
+        """
+        cutoff = self.clock() - older_than
+        swept = 0
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT body FROM attempts "
+                "WHERE json_extract(body, '$.status') IN ('reserved', 'dispatching')"
+            ).fetchall()
+            for row in rows:
+                attempt = self._body(row)
+                if "holds" not in attempt:  # 管理员的维护审计没有占用
+                    continue
+                since = attempt.get("sent_at") if attempt["status"] == "dispatching" else None
+                if _instant(since or attempt["created_at"]) > cutoff:
+                    continue
+                before = attempt["status"]
+                self._pending(db, attempt, "stale_in_flight")
+                # 与回合恢复一致：所属执行还标着「进行中」就改成待核对，管理员处理完会自动结案。
+                execution = db.execute(
+                    "SELECT * FROM executions WHERE operation_id=?", (attempt["operation_id"],)
+                ).fetchone()
+                body = self._body(execution) if execution is not None else None
+                if body is not None and body.get("state") == "running":
+                    body["state"] = "pending_reconciliation"
+                    db.execute(
+                        "UPDATE executions SET body=? WHERE operation_id=?",
+                        (json.dumps(body), attempt["operation_id"]),
+                    )
+                self._audit(
+                    db,
+                    f"stale:{attempt['attempt_id']}",
+                    attempt["operation_id"],
+                    "system",
+                    {
+                        "kind": "stale_attempt_pending",
+                        "attempt_id": attempt["attempt_id"],
+                        "account_id": attempt["account_id"],
+                        "status_before": before,
+                        "held_units": attempt["upper_bound_units"],
+                        "older_than_seconds": older_than,
+                    },
+                )
+                swept += 1
+        return swept
+
     def disable_meter(self, meter_id: str, reason: str) -> None:
         with self._transaction() as db:
             db.execute("INSERT OR IGNORE INTO disabled_meters VALUES (?,?)", (meter_id, reason))
@@ -2146,6 +2211,21 @@ def _instant(value: str) -> float:
 def _cny(value: Decimal | None) -> str | None:
     """元，保留 6 位小数的字符串；None 表示未知，绝不当成 0。"""
     return None if value is None else str(value.quantize(Decimal("0.000001")))
+
+
+_SWEEP_LOCK = threading.Lock()
+_last_sweep = float("-inf")
+
+
+def sweep_stale_attempts_if_due(*, min_interval: float = 60.0) -> int:
+    """后台恢复循环每隔几秒调一次；账本清扫最多每 ``min_interval`` 秒做一次。"""
+    global _last_sweep
+    with _SWEEP_LOCK:
+        now = time.monotonic()
+        if now - _last_sweep < min_interval:
+            return 0
+        _last_sweep = now
+    return get_plan_store().sweep_stale_attempts()
 
 
 _STORES: dict[str, PlanStore] = {}

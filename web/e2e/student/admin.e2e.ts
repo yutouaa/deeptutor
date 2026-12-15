@@ -25,7 +25,8 @@ test.describe("管理员后台：学生账号", () => {
     const result = page.getByTestId("password-reset-result");
     await expect(result).toBeVisible();
     await expect(result.getByRole("textbox")).toHaveValue(new RegExp(newPassword));
-    await result.getByRole("button", { name: "Done" }).click();
+    // 「完成」在对话框的底栏里，不在结果块里面。
+    await dialog.getByRole("button", { name: "Done" }).click();
 
     // 学生在另一个浏览器里用新密码登录，被要求先改密码。
     const context = await browser.newContext();

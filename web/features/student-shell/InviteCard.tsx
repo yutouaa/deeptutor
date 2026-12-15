@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { inputClass } from "@/components/settings/shared";
+import { Button } from "@/shared/ui";
 import {
   studentInviteMessage,
   studentInviteTranslator,
@@ -85,10 +87,10 @@ export function StudentInviteCard({
         value={message}
         aria-label={t("Message for the student")}
         onFocus={(event) => event.currentTarget.select()}
-        className="w-full resize-none rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-[13px] leading-relaxed text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+        className={`${inputClass} resize-none text-[13px] leading-relaxed`}
       />
       {copyFailed ? (
-        <p role="status" className="text-xs text-red-500">
+        <p role="status" className="text-xs text-destructive">
           {t("Could not copy automatically. Select the text and copy it.")}
         </p>
       ) : null}
@@ -96,28 +98,25 @@ export function StudentInviteCard({
         {t("The student cannot ask anything until a plan is set up.")}
       </p>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={copied ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
           onClick={() => void copy()}
           disabled={!message}
-          className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-50"
         >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? t("Copied") : t("Copy")}
-        </button>
+        </Button>
+        {/* A link that looks like the primary Button: the shared Button is not a link. */}
         <Link
           href={studentPlanPath(userId)}
-          className="rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-sm font-medium text-[var(--background)] hover:opacity-90"
+          className="inline-flex min-h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-[filter] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:brightness-90"
         >
           {t("Set up a plan")}
         </Link>
-        <button
-          type="button"
-          onClick={onDone}
-          className="rounded-lg px-3 py-1.5 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-        >
+        <Button variant="ghost" size="sm" onClick={onDone}>
           {t("Done")}
-        </button>
+        </Button>
       </div>
     </div>
   );

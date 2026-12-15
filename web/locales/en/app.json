@@ -7497,5 +7497,6 @@
   "No messages yet": "No messages yet",
   "Disconnect: {{who}}": "Disconnect: {{who}}",
   "Master switch": "Master switch",
-  "Last problem: {{error}}": "Last problem: {{error}}"
+  "Last problem: {{error}}": "Last problem: {{error}}",
+  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran."
 }
