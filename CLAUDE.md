@@ -80,6 +80,7 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 - 付费主体是一个 `BillingIdentity` `ContextVar`（`plans/access.py`：`billing_scope`、`capture_billing_identity`），刻意独立于凭据 owner 和工作区 owner。新增的任何后台、辅助、cron、记忆、伙伴或 MCP 路径只要会调用 LLM，就必须运行在 billing scope 内：否则 `begin_plan_attempt` 会在发送前抛出 `PlanAccessError("billing_identity_missing")`。根 conftest 会给遗留的 LLM 测试目录套上维护用身份。
 - `services/llm/metrics.py` 决定哪些 provider/模型组合有可信计量器（meter）。没有 meter 的模型不能计费给学生；只有管理员可以走不计量路径。
 - 中转站（new-api、sub2api 等任意 https 的 OpenAI 兼容对话接口）走 `relay_chat_v1` 计量器：上下文上限取模型目录里声明的 `context_window`，只计量关闭思考的请求，存进套餐的 id 带绑定后缀。套餐里同名（或同 `route_group`）的绑定自动成组，`services/llm/routing.py` 在 `plan_physical_call` 里逐家尝试；换家时不得把上一家的请求头带过去。策略（`route_mode`）和会话固定（`route_sticky`）读组里排在套餐最前的模型条目，权重（`route_weight`）读各成员自己的。`routing.py` 移植自 AGPL-3.0 的 CodexPlusPlus，而本仓库是 Apache-2.0：改动时保留文件头的出处说明，正式商用前要开放源码或重写它。对方返回 HTTP 4xx/5xx 时预占释放（408、499、504、524 这类超时除外），其余失败仍挂起；上游无视关闭思考时该绑定会被停用。接新中转站先跑 `scripts/relay_smoke.py`。方案见 `openspec/changes/relay-metering-and-routing/`。
+- 崩溃遗留的占用：不属于任何回合的调用（建议、定时任务、记忆整理）在进程中途没了，回合恢复找不到。后台恢复循环每分钟调 `PlanStore.sweep_stale_attempts`，把停在「已预占 / 已发出」超过 30 分钟的转成待核对（原因 `stale_in_flight`），点数照旧占着，由管理员在待核对页处理；清扫本身不扣也不还点数。
 - 货币只用人民币（CNY）。未知成本就是未知，不能当成 `0`，也不能用未换算的美元数字。
 - 规格与设计依据：`openspec/changes/plan-based-model-access-and-quotas/`（`design.md`、`tasks.md`，以及各 capability 的 `specs/`）。上线顺序和取舍见 `openspec/launch-plan.md`。
 

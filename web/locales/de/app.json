@@ -7428,5 +7428,6 @@
   "Check the model's context window in Settings, Models, then restore.": "Check the model's context window in Settings, Models, then restore.",
   "Check that the provider turns thinking off for this model, then restore.": "Check that the provider turns thinking off for this model, then restore.",
   "Some of your points are still being confirmed. If this lasts, please contact the administrator.": "Some of your points are still being confirmed. If this lasts, please contact the administrator.",
-  "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again."
+  "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.",
+  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran."
 }
