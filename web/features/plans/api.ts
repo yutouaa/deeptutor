@@ -2,7 +2,7 @@ import { apiUrl, requestJson } from "@/shared/api/client";
 import { ApiError } from "@/shared/api/errors";
 import type { ActionPreview, AdminPlans, PlanAction, PlanOperation, PlanSnapshot, Settlement, TemplateVersion } from "./types";
 import type { DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary } from "./types";
-import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, RatesPreview, RatesPreviewRequest } from "./types";
+import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricingModelOption, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, RatesPreview, RatesPreviewRequest } from "./types";
 
 // 聊天页里输入框、起始建议、额度卡片各自用 usePlanAdmission 取余额，页面一打开、
 // 窗口一回到前台、每 15 秒的轮询都会挤在几毫秒内各发一次同样的请求。紧挨着发出的
@@ -51,6 +51,8 @@ export function applyPlanAction(body: Record<string, unknown>) {
 
 export const fetchPricing = () =>
   requestJson<PricingIndex>(apiUrl("/api/plans/pricing"), { cache: "no-store" });
+export const fetchPricingModels = () =>
+  requestJson<{ models: PricingModelOption[] }>(apiUrl("/api/plans/pricing/models"), { cache: "no-store" });
 function pricingPost<Result>(path: string, body: object) {
   return requestJson<Result>(apiUrl(`/api/plans/pricing/${path}`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

@@ -79,6 +79,11 @@ export interface PricingIndex {
   current_price_version: string | null; latest_price_version: string | null; price_revision: number;
   current_conversion_version: string | null; conversion_revision: number;
 }
+/** 价格表单的一行：目录里的一个模型，和价格文档里必须原样写的供应商名、实际型号；绑不出来时 reason 说明原因。 */
+export interface PricingModelOption extends ModelIdentity {
+  model_name: string; profile_name: string;
+  provider_name: string; supplier_model: string; reason: string;
+}
 export interface PricePreviewRequest {
   base_price_version: string | null; expected_revision: number; document: string;
 }
