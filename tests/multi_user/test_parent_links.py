@@ -125,19 +125,51 @@ def _view(world, token: str):
 # ---------------------------------------------------------------------------
 
 
-def test_a_student_starts_without_a_link_and_the_admin_can_make_one(world):
+def test_a_student_gets_one_link_when_the_account_is_made(world, mu_isolated_root):
     first = world.client.get("/api/auth/users/xiaoming/parent-link")
     assert first.status_code == 200
-    assert first.json() == {"active": False, "path": None, "created_at": None}
-
-    made = world.client.post("/api/auth/users/xiaoming/parent-link")
-    assert made.status_code == 200
-    body = made.json()
+    body = first.json()
     assert body["active"] is True
     assert body["path"].startswith("/parent/") and body["created_at"]
-    # 同一个链接随时能再复制一遍：口令是算出来的，不是只显示一次。
-    again = world.client.get("/api/auth/users/xiaoming/parent-link").json()
-    assert again["path"] == body["path"]
+    # 建号时就做好了，家长页立刻能打开；管理员随时能再复制一遍：口令是算出来的，不是只显示一次。
+    assert _view(world, body["path"].removeprefix("/parent/")).status_code == 200
+    # 记在建号的管理员名下，不是空的。
+    record = json.loads(
+        (
+            mu_isolated_root / "data" / "system" / "parent-links" / f"{world.ids['xiaoming']}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert record["created_by"] == "admin"
+    # 每个学生各自一个，口令不同。
+    other = world.client.get("/api/auth/users/xiaohong/parent-link").json()
+    assert other["active"] is True and other["path"] != body["path"]
+
+
+def test_remaking_gives_the_same_student_still_only_one_link(world, mu_isolated_root):
+    before = world.client.get("/api/auth/users/xiaoming/parent-link").json()["path"]
+    made = world.client.post("/api/auth/users/xiaoming/parent-link")
+    assert made.status_code == 200
+    after = made.json()["path"]
+    assert after != before
+    assert world.client.get("/api/auth/users/xiaoming/parent-link").json()["path"] == after
+    files = sorted(
+        item.name for item in (mu_isolated_root / "data" / "system" / "parent-links").iterdir()
+    )
+    assert files == sorted(f"{world.ids[name]}.json" for name in ("xiaoming", "xiaohong"))
+
+
+def test_a_link_that_cannot_be_written_does_not_stop_the_account(world, monkeypatch):
+    from deeptutor.multi_user import parent_links
+
+    def broken(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(parent_links, "create_link", broken)
+        world.create("xiaolan", "student")
+    assert world.client.get("/api/auth/users/xiaolan/parent-link").json()["active"] is False
+    # 管理员之后在用户页点「生成」照样做得出来。
+    assert world.client.post("/api/auth/users/xiaolan/parent-link").json()["active"] is True
 
 
 def test_a_new_link_replaces_the_old_one_and_the_old_address_stops_working(world):
@@ -159,7 +191,10 @@ def test_revoking_switches_the_address_off_at_once_and_is_harmless_twice(world):
     assert world.client.delete("/api/auth/users/xiaoming/parent-link").status_code == 200
 
 
-def test_only_students_have_links(world):
+def test_only_students_have_links(world, mu_isolated_root):
+    assert not (
+        mu_isolated_root / "data" / "system" / "parent-links" / f"{world.ids['wang']}.json"
+    ).exists()
     for method in ("get", "post", "delete"):
         for name in ("wang", "admin", "nobody"):
             response = getattr(world.client, method)(f"/api/auth/users/{name}/parent-link")
@@ -178,16 +213,21 @@ def test_making_and_revoking_leave_an_audit_trail_without_the_address(world, mu_
 
 def test_a_student_sees_whether_a_link_is_on_but_never_the_address(world):
     world.sign_in_as("xiaoming")
-    assert world.client.get("/api/auth/profile/parent-link").json() == {"active": False}
+    response = world.client.get("/api/auth/profile/parent-link")
+    assert response.json() == {"active": True}
     world.sign_in_as("admin")
     token = world.link("xiaoming")
     world.sign_in_as("xiaoming")
     response = world.client.get("/api/auth/profile/parent-link")
     assert response.json() == {"active": True}
     assert token not in response.text
-    # 别的学生的链接，和他无关。
-    world.sign_in_as("xiaohong")
+    # 管理员关掉之后，学生看到的也是关了；别的学生的链接，和他无关。
+    world.sign_in_as("admin")
+    world.client.delete("/api/auth/users/xiaoming/parent-link")
+    world.sign_in_as("xiaoming")
     assert world.client.get("/api/auth/profile/parent-link").json() == {"active": False}
+    world.sign_in_as("xiaohong")
+    assert world.client.get("/api/auth/profile/parent-link").json() == {"active": True}
 
 
 def test_an_ordinary_account_has_no_parent_link_status(world):

@@ -11,8 +11,9 @@ import {
   type Student,
 } from "./helpers";
 
-// 家长看孩子的使用情况：管理员在用户页给学生生成链接，家长不登录打开，只看到次数和额度；
-// 换新链接、关闭之后旧地址立刻打不开。学生在账号页看得到「家长链接已开启」。
+// 家长看孩子的使用情况：一个学生账号建号时就有一个家长链接，管理员在用户页复制发给家长，
+// 家长不登录打开，只看到次数和额度；换新链接、关闭之后旧地址立刻打不开。
+// 学生在账号页看得到「家长链接已开启」。
 // 模型是模拟中转站，回答固定以「这是模拟老师的回答」开头。
 
 const ANSWER = "这是模拟老师的回答";
@@ -72,7 +73,7 @@ async function parentPhone(browser: Browser, like: Page) {
 }
 
 test.describe("家长查看链接", () => {
-  test("管理员生成链接，家长不登录就能看到次数和额度，换新链接和关闭后旧地址打不开", async ({
+  test("建号就有链接，家长不登录就能看到次数和额度，换新链接和关闭后旧地址打不开", async ({
     page,
     browser,
   }) => {
@@ -87,17 +88,17 @@ test.describe("家长查看链接", () => {
     await ask(page, `${secret}a`, "第一题怎么做");
     await ask(page, `${secret}b`, "第二题怎么做");
 
-    // 还没开家长链接时，学生账号页上没有那段提示。
+    // 建号时链接就做好了：学生账号页一开始就有那段提示，用不着管理员先点生成。
     await page.goto("/account");
     await expect(page.locator("#student-grade")).toBeVisible();
-    await expect(page.getByTestId("parent-link-notice")).toHaveCount(0);
+    await expect(page.getByTestId("parent-link-notice")).toBeVisible();
 
-    // 管理员生成链接。
+    // 管理员打开弹窗，现成的链接和要发给家长的话都在。
     const adminContext = await browser.newContext({ baseURL: WEB_URL });
     const adminPage = await adminContext.newPage();
     await signInAdminByApi(adminPage);
     const dialog = await openParentDialog(adminPage, student);
-    await dialog.getByRole("button", { name: "Create parent link" }).click();
+    await expect(dialog.getByRole("button", { name: "Create parent link" })).toHaveCount(0);
     const firstLink = await linkIn(dialog);
     expect(firstLink).toContain("/parent/");
 
@@ -157,6 +158,16 @@ test.describe("家长查看链接", () => {
     await page.reload();
     await expect(page.getByTestId("parent-link-notice")).toHaveCount(0);
 
+    // 关掉之后管理员还能再生成一个。
+    await dialog.getByRole("button", { name: "Create parent link" }).click();
+    const thirdLink = await linkIn(dialog);
+    expect(thirdLink).not.toBe(firstLink);
+    expect(thirdLink).not.toBe(secondLink);
+    await parent.page.goto(thirdLink);
+    await expect(
+      parent.page.getByRole("heading", { name: `${student.username} 的学习情况` }),
+    ).toBeVisible();
+
     await parent.context.close();
     await adminContext.close();
   });
@@ -179,7 +190,6 @@ test.describe("家长查看链接", () => {
     const adminPage = await adminContext.newPage();
     await signInAdminByApi(adminPage);
     const dialog = await openParentDialog(adminPage, student);
-    await dialog.getByRole("button", { name: "Create parent link" }).click();
     const link = await linkIn(dialog);
 
     const context = await browser.newContext({ baseURL: WEB_URL, viewport: { width: 390, height: 600 } });

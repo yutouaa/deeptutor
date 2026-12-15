@@ -355,6 +355,12 @@ def test_a_signup_with_a_code_makes_a_signed_in_student(world):
 
     assert load_grant(body["user_id"]) == student_grant(body["user_id"])
 
+    # 自助注册的学生也和管理员建的一样，一个账号一个家长链接（管理员在用户页复制发给家长）。
+    from deeptutor.multi_user import parent_links
+
+    link = parent_links.get_link(body["user_id"])
+    assert link is not None and link.created_by == "signup"
+
     listed = signup_store.list_invites()[0]
     assert (listed["used"], listed["status"]) == (
         1,
@@ -439,6 +445,23 @@ def test_a_grant_failure_rolls_the_account_and_the_code_use_back(world, monkeypa
 
     assert "xiaoming" not in load_users()
     assert _used(signup_store.normalize_code(code)) == 0
+
+
+def test_a_parent_link_that_cannot_be_made_does_not_stop_the_signup(world, monkeypatch):
+    from deeptutor.multi_user import parent_links
+
+    def boom(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(parent_links, "create_link", boom)
+    signup_store.update_settings(mode="invite")
+    code = signup_store.create_invite(max_uses=1)["code"]
+
+    created = world.signup(invite_code=code)
+
+    assert created.status_code == 201, created.text
+    assert parent_links.get_link(created.json()["user_id"]) is None
+    assert _used(signup_store.normalize_code(code)) == 1
 
 
 @pytest.mark.parametrize(

@@ -239,7 +239,7 @@ def test_the_audit_log_records_the_deletion_and_which_kinds_of_data_went(world):
 
     entry = world.audit()[-1]
     assert entry["action"] == "user_delete" and entry["target_user_id"] == uid
-    expected = {"workspace", "grant", "secrets", "mcp_config", "cli_app_prefs"}
+    expected = {"workspace", "grant", "secrets", "mcp_config", "cli_app_prefs", "parent_link"}
     if world.mode == "docker":
         expected.add("content")
     assert set(entry["summary"]["purged"]) == expected
@@ -249,11 +249,11 @@ def test_the_audit_log_records_the_deletion_and_which_kinds_of_data_went(world):
 
 
 def test_a_student_who_never_used_the_app_is_deleted_without_fuss(world):
-    # 建号时只留下空的工作区目录和默认授权；没传过照片，共用工作区里也还没有他的目录。
+    # 建号时只留下空的工作区目录、默认授权和家长链接；没传过照片，共用工作区里也还没有他的目录。
     assert world.client.delete("/api/auth/users/xiaohong").status_code == 200
     entry = world.audit()[-1]
     assert entry["action"] == "user_delete"
-    assert set(entry["summary"]["purged"]) == {"workspace", "grant"}
+    assert set(entry["summary"]["purged"]) == {"workspace", "grant", "parent_link"}
 
 
 # ---------------------------------------------------------------------------
@@ -585,7 +585,10 @@ def test_deleting_a_student_removes_the_parent_link_and_leaves_the_others(world)
 
 
 def test_a_student_without_a_parent_link_is_purged_without_a_parent_link_entry(world):
+    from deeptutor.multi_user import parent_links
     from deeptutor.multi_user.purge import purge_student_data
 
+    # 建号时自动有一个；管理员关掉之后，清理就没有这一项。
+    assert parent_links.revoke_link(world.ids["xiaoming"]) is True
     result = purge_student_data(world.ids["xiaoming"])
     assert result.complete and "parent_link" not in result.removed
