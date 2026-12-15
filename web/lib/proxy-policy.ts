@@ -51,12 +51,19 @@ export function isWebSocketPath(pathname: string): boolean {
 const STATIC_ASSET =
   /\.(?:png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|txt|json|webmanifest|map|css|js|wasm)$/i;
 
+// 家长凭链接口令看孩子使用情况的页面（`app/parent/[token]`）：不登录，口令就是凭据，
+// 后端 `/api/parent-view/{token}` 自己验口令。只放行 `/parent` 和它下面的路径，不放行 `/parents-xyz` 这类前缀相同的。
+export function isParentViewPath(pathname: string): boolean {
+  return pathname === "/parent" || pathname.startsWith("/parent/");
+}
+
 // Paths the auth gate must never block: the auth pages themselves, Next.js
 // internals, and public static assets (see STATIC_ASSET above).
 export function isAuthExempt(pathname: string): boolean {
   return (
     pathname.startsWith(LOGIN_PATH) ||
     pathname.startsWith("/register") ||
+    isParentViewPath(pathname) ||
     pathname === HANDOFF_PATH ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||

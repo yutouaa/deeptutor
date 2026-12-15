@@ -260,3 +260,38 @@ export async function createUser(
   }
   return (await res.json()) as CreatedUser;
 }
+
+/** 一个学生的家长链接：`path` 是站内路径（`/parent/<口令>`），没有链接时是 null。 */
+export interface ParentLinkInfo {
+  active: boolean;
+  path: string | null;
+  created_at: string | null;
+}
+
+/** 管理员看一个学生现在有没有家长链接，有的话链接是什么。 */
+export async function getParentLink(username: string): Promise<ParentLinkInfo> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/parent-link`),
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to load the parent link"));
+  return (await res.json()) as ParentLinkInfo;
+}
+
+/** 生成一个新的家长链接；以前发出去的旧链接同时作废。 */
+export async function createParentLink(username: string): Promise<ParentLinkInfo> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/parent-link`),
+    { method: "POST" },
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to update the parent link"));
+  return (await res.json()) as ParentLinkInfo;
+}
+
+/** 关掉家长链接：地址立刻打不开。 */
+export async function revokeParentLink(username: string): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/parent-link`),
+    { method: "DELETE" },
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to update the parent link"));
+}

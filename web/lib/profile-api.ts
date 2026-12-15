@@ -150,3 +150,14 @@ export async function setOwnGrade(grade: number | null): Promise<void> {
   });
   if (!res.ok) throw new Error("Failed to save the grade");
 }
+
+/**
+ * 管理员有没有给这个学生开家长链接。只返回有没有，从不返回地址：
+ * 学生知道有人在看使用情况，但那个链接只在管理员手里。
+ */
+export async function getOwnParentLinkActive(): Promise<boolean> {
+  const res = await apiFetch(apiUrl("/api/auth/profile/parent-link"));
+  if (!res.ok) throw new Error("Failed to read the parent link status");
+  const data = (await res.json()) as { active?: unknown };
+  return data.active === true;
+}

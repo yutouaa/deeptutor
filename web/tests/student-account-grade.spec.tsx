@@ -20,6 +20,7 @@ vi.mock("@/lib/auth", () => ({ logout: vi.fn() }));
 vi.mock("@/hooks/useAuthStatus", () => ({ useAuthStatus: () => ({ userId: "u1" }) }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));
 vi.mock("@/features/student-shell/HomeScreenCard", () => ({ HomeScreenCard: () => null }));
+vi.mock("@/features/student-shell/ParentLinkNotice", () => ({ ParentLinkNotice: () => null }));
 
 // 路由和参数对象每次渲染都是同一个：账号页的 effect 依赖它们，新对象会让页面一直重新加载。
 vi.mock("next/navigation", () => {

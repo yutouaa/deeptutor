@@ -94,6 +94,8 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 学生的年级和错题本：账号记录里有可选的 `grade`（1–12，`multi_user/student_grades.py`；管理员建号时或在用户列表里填，学生也能在自己的账号页改），每个学生请求的运行时资料里会多一行年级（没填就没有这一块）。错题本页 `/mistakes`（`web/features/student-shell/mistakes/`）用的是官方题库的记录（`/api/question-notebook`），放在学生自己的聊天库里，删学生账号时随聊天库一起清掉；服务端对学生只放行出题卡片的三条加这一页的两条（列出自己的错题、删除一条，见 `STUDENT_QUIZ_ANSWER_ROUTES`、`STUDENT_MISTAKE_BOOK_ROUTES`），分类、统计、练习队列仍然拒绝。聊天里学生回答下面的书签「收进错题本」写的是同一张表（`question_type` 为 `chat_saved`，不调用模型、不扣额度）。
 
+家长查看链接（管理员在用户页给学生生成，不用微信也能看）：家长不用账号，凭链接 `/parent/<口令>`（后端 `GET /api/parent-view/{token}`，`api/routers/parent_view.py`，**唯一一个不带登录守卫的业务路由**，路由器里只有这一条 GET，由 `test_parent_links.py` 钉住）看到这个学生每天问了几次、这周和最近 7 天的天数和次数、最近一次提问的时间和套餐剩余百分比；看不到聊天内容、照片、问了什么、模型和点数，数据来源和微信家长简报是同一套（`services/parent_view.py` 复用 `wechat/reports.py`、`wechat/quota.py`）。口令 = 学生 id + 链接编号 + 用服务端密钥（`auth_secret`）做的 HMAC，口令本身不落盘，记录在 `data/system/parent-links/<学生id>.json`（只有链接编号、时间、谁生成的）；重新生成换新编号、旧链接立刻作废，换服务端密钥会让所有链接失效，删学生时 `purge.py` 一并清掉。口令不对、被关闭、学生被停用或删除一律答同一个 404，响应带 `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Robots-Tag: noindex`，没有失败限次（128 位认证码猜不出来）。管理员接口在 `/api/auth/users/{username}/parent-link`（查、生成、关闭，记审计），学生只能 `GET /api/auth/profile/parent-link` 知道「开了没有」，拿不到地址。前端：公开页 `web/app/parent/[token]/`（`web/features/parent-view/`，永远是中文，`web/lib/proxy-policy.ts` 的 `isParentViewPath` 让它不被登录拦），管理员弹窗 `web/features/admin-users/ParentLinkDialog.tsx`，学生账号页的知情提示 `ParentLinkNotice.tsx`。
+
 上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/student_ops.py`（`init` / `up` / `check` / `outside-check`：带学生版覆盖文件启动、整机自检）、`scripts/backup_data.py`。
 
 ### 前端

@@ -25,6 +25,7 @@ import {
 } from "@/features/admin-users/AccountDialogs";
 import { CreateUserDialog } from "@/features/admin-users/CreateUserDialog";
 import { ImportUsersDialog } from "@/features/admin-users/ImportUsersDialog";
+import { ParentLinkDialog } from "@/features/admin-users/ParentLinkDialog";
 import { useUserSelection } from "@/features/admin-users/use-user-selection";
 import { UsersTable } from "@/features/admin-users/UsersTable";
 import { Button, cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
@@ -47,6 +48,7 @@ export default function AdminUsersPage() {
   const [confirmTarget, setConfirmTarget] = useState<AccountActionTarget | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+  const [parentLinkTarget, setParentLinkTarget] = useState<UserRecord | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -358,6 +360,7 @@ export default function AdminUsersPage() {
               onToggleExpand={toggleExpand}
               onSetGrade={handleSetGrade}
               onResetPassword={setResetTarget}
+              onParentLink={setParentLinkTarget}
               onEnable={handleEnable}
               onDisable={askDisable}
               onDelete={askDelete}
@@ -378,6 +381,15 @@ export default function AdminUsersPage() {
 
       {resetTarget && (
         <ResetPasswordDialog key={resetTarget.username} user={resetTarget} onClose={() => setResetTarget(null)} />
+      )}
+
+      {parentLinkTarget && (
+        <ParentLinkDialog
+          key={parentLinkTarget.username}
+          user={parentLinkTarget}
+          lang={lang}
+          onClose={() => setParentLinkTarget(null)}
+        />
       )}
 
       <BatchDeleteDialog
