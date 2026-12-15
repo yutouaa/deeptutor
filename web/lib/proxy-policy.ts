@@ -45,8 +45,11 @@ export function isWebSocketPath(pathname: string): boolean {
 // bounces that fetch to /login and the `<Image>` renders as a broken icon
 // (issue #599 — broken logo/banner after login). Public assets are
 // non-sensitive by design, so allowing them through is safe.
+//
+// `webmanifest` is the 「添加到主屏幕」清单（`app/manifest.ts`）。浏览器取清单时默认不带 cookie，
+// 拦下它就会拿到登录页的 HTML，清单失效，手机上也就没有「添加到主屏幕」的应用名和图标。
 const STATIC_ASSET =
-  /\.(?:png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|txt|json|map|css|js|wasm)$/i;
+  /\.(?:png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|txt|json|webmanifest|map|css|js|wasm)$/i;
 
 // Paths the auth gate must never block: the auth pages themselves, Next.js
 // internals, and public static assets (see STATIC_ASSET above).

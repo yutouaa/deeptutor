@@ -116,6 +116,15 @@ test("isAuthExempt allows public static assets through the auth gate (issue #599
   assert.equal(isAuthExempt("/pdfjs/wasm/openjpeg.wasm"), true);
 });
 
+test("isAuthExempt lets the cookie-less manifest and its icons through", () => {
+  // 浏览器取 <link rel=manifest> 默认不带 cookie：被拦就拿到登录页，「添加到主屏幕」没有名字和图标。
+  assert.equal(isAuthExempt("/manifest.webmanifest"), true);
+  assert.equal(isAuthExempt("/brand/pwa-192.png"), true);
+  assert.equal(isAuthExempt("/brand/pwa-maskable-512.png"), true);
+  // 只放行文件，不放行同名前缀的页面。
+  assert.equal(isAuthExempt("/manifest.webmanifest/extra"), false);
+});
+
 test("isAuthExempt allows auth pages and Next internals", () => {
   assert.equal(isAuthExempt("/login"), true);
   assert.equal(isAuthExempt("/register"), true);

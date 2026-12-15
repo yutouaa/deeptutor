@@ -92,6 +92,38 @@ test.describe("学生账号", () => {
       .toBeLessThanOrEqual(600);
   });
 
+  test("添加到主屏幕：没登录也读得到清单和图标，手机上的账号页有加到桌面的说明", async ({ page, playwright, baseURL }) => {
+    // 浏览器取清单默认不带 cookie：被登录拦截会拿到登录页的 HTML，手机上加到桌面就没有名字和图标。
+    const anonymous = await playwright.request.newContext({ baseURL });
+    try {
+      const response = await anonymous.get("/manifest.webmanifest", { maxRedirects: 0 });
+      expect(response.status()).toBe(200);
+      expect(response.headers()["content-type"]).toContain("json");
+      const manifest = await response.json();
+      expect(manifest.display).toBe("standalone");
+      expect(manifest.start_url).toBe("/");
+      expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+      for (const icon of manifest.icons as { src: string }[]) {
+        const image = await anonymous.get(icon.src, { maxRedirects: 0 });
+        expect(image.status(), icon.src).toBe(200);
+        expect(image.headers()["content-type"]).toContain("image/png");
+      }
+    } finally {
+      await anonymous.dispose();
+    }
+
+    const student = await createStudent({ passwordChanged: true });
+    await signInByApi(page, student);
+    await page.goto("/account");
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+
+    // 手机（Android 的 UA）上有这张卡；电脑上只有浏览器自己说「能安装」时才有，不断言它。
+    if (test.info().project.name === "phone") {
+      await expect(page.getByRole("heading", { name: "添加到主屏幕" })).toBeVisible();
+      await expect(page.getByText(/点浏览器的菜单按钮|添加到主屏幕/).first()).toBeVisible();
+    }
+  });
+
   test("密码输错留在登录页并提示失败", async ({ page }) => {
     const student = await createStudent({ passwordChanged: true });
     await signInByForm(page, student.username, "definitely-wrong-1");
