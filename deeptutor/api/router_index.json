@@ -1,5 +1,5 @@
 {
-  "fingerprint": "856039e2ff7ab26e491f725c7953118cae21a631d80837546ca990f30a1dba5d",
+  "fingerprint": "32beee9f448c9b9618bd4119eaee0141d2d89e961d7fc2cbb9d5c10673f05967",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -414,6 +414,62 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/signup/status",
+        "name": "signup_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/signup",
+        "name": "signup",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/signup/admin",
+        "name": "signup_admin_overview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/signup/settings",
+        "name": "signup_admin_update_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/signup/invites",
+        "name": "signup_admin_create_invite",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/signup/invites/{code}/revoke",
+        "name": "signup_admin_revoke_invite",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/signup/invites/{code}",
+        "name": "signup_admin_delete_invite",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {

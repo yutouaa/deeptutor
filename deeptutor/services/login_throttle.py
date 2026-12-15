@@ -120,4 +120,10 @@ class LoginThrottle:
 
 LOGIN_THROTTLE = LoginThrottle()
 
-__all__ = ["LOGIN_THROTTLE", "LoginThrottle"]
+# 自助注册时猜邀请码：不按 IP（后端看不到真实来源，原因同上），整个站点共用一个计数。
+# 12 位码约 59 比特，限到每 10 分钟 20 次错误后随手猜不可能撞上；代价是有人故意乱填
+# 会让注册页暂停 10 分钟，管理员手建账号不受影响。
+SIGNUP_CODE_KEY = "invite-code"
+SIGNUP_CODE_THROTTLE = LoginThrottle(max_failures=20, window_seconds=600.0, lockout_seconds=600.0)
+
+__all__ = ["LOGIN_THROTTLE", "SIGNUP_CODE_KEY", "SIGNUP_CODE_THROTTLE", "LoginThrottle"]

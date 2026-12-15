@@ -37,7 +37,8 @@ from deeptutor.services.config import load_auth_settings
 _SECURE = bool(load_auth_settings()["cookie_secure"])
 _SAMESITE = "none" if _SECURE else "lax"
 
-from deeptutor.multi_user.audit import log_admin_action, log_usage
+from deeptutor.multi_user import signup as signup_store
+from deeptutor.multi_user.audit import log_admin_action, log_signup, log_usage
 from deeptutor.multi_user.context import (
     reset_current_user,
     set_current_user,
@@ -49,7 +50,7 @@ from deeptutor.multi_user.device_credentials import (
     list_device_credentials,
     revoke_device_credential,
 )
-from deeptutor.multi_user.identity import MultipleAdminsError, get_user_by_id
+from deeptutor.multi_user.identity import MultipleAdminsError, UsernameTakenError, get_user_by_id
 from deeptutor.multi_user.learning_access import learning_policy_for_user
 from deeptutor.multi_user.models import VALID_ROLES, AccountPreset
 from deeptutor.multi_user.paths import local_admin_user
@@ -94,7 +95,7 @@ from deeptutor.services.auth import (
 )
 from deeptutor.services.codex_auth.contracts import CodexAuthError
 from deeptutor.services.codex_auth.service import deliver_codex_oauth_callback
-from deeptutor.services.login_throttle import LOGIN_THROTTLE
+from deeptutor.services.login_throttle import LOGIN_THROTTLE, SIGNUP_CODE_KEY, SIGNUP_CODE_THROTTLE
 
 logger = logging.getLogger(__name__)
 
@@ -330,6 +331,39 @@ class StudentGradeRequest(BaseModel):
     """Payload for the grade endpoints; ``null`` clears it."""
 
     grade: int | None = Field(default=None, ge=1, le=12, strict=True)
+
+
+class SignupRequest(RegisterRequest):
+    """Self-service signup payload. The account is always a student."""
+
+    invite_code: str | None = Field(default=None, max_length=64)
+
+
+class SignupPlanRef(BaseModel):
+    """A saved plan template version that a signup activates."""
+
+    template_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=1)
+
+
+class SignupSettingsRequest(BaseModel):
+    """Admin payload for PUT /signup/settings; omitted fields stay as they are."""
+
+    mode: str | None = Field(
+        default=None, json_schema_extra={"enum": list(signup_store.SIGNUP_MODES)}
+    )
+    open_plan: SignupPlanRef | None = None
+    clear_open_plan: bool = False
+    open_daily_limit: int | None = Field(default=None, ge=1, le=signup_store.MAX_OPEN_DAILY_LIMIT)
+
+
+class SignupInviteRequest(BaseModel):
+    """Admin payload for POST /signup/invites."""
+
+    label: str = Field(default="", max_length=signup_store.MAX_LABEL_LENGTH)
+    max_uses: int = Field(default=1, ge=1, le=signup_store.MAX_INVITE_USES)
+    expires_in_days: int | None = Field(default=None, ge=1, le=signup_store.MAX_INVITE_DAYS)
+    plan: SignupPlanRef | None = None
 
 
 class SetDisabledRequest(BaseModel):
@@ -1458,6 +1492,340 @@ async def check_is_first_user() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Self-service signup (students) -- see multi_user/signup.py
+# ---------------------------------------------------------------------------
+
+
+def _signup_refusal(
+    http_status: int, code: str, message: str, headers: dict[str, str] | None = None
+) -> HTTPException:
+    """A refusal the web page can word itself: ``detail`` carries a stable ``code``."""
+    return HTTPException(
+        status_code=http_status, detail={"code": code, "message": message}, headers=headers
+    )
+
+
+def _signup_enabled_or_refuse() -> None:
+    if not AUTH_ENABLED:
+        raise _signup_refusal(
+            status.HTTP_400_BAD_REQUEST,
+            "auth_disabled",
+            "Auth is disabled — signup is unavailable.",
+        )
+    if POCKETBASE_ENABLED:
+        raise _signup_refusal(
+            status.HTTP_403_FORBIDDEN, "signup_closed", "Self-registration is closed."
+        )
+
+
+def _plan_ref_for_template(ref: SignupPlanRef) -> dict:
+    """Check that a saved plan template can be sold, and return it with its name.
+
+    Only a *plan* (not an add-on) whose latest version is enabled can be attached to
+    a signup, and the pinned version itself must be enabled: that is what activation
+    needs, so a code made from a disabled template is refused here and not at the
+    student's first signup.
+    """
+    from deeptutor.services.plans.store import get_plan_store
+
+    versions = [t for t in get_plan_store().templates() if t.get("template_id") == ref.template_id]
+    if not versions:
+        raise _signup_refusal(
+            status.HTTP_404_NOT_FOUND, "plan_not_found", "Plan template not found"
+        )
+    pinned = next((t for t in versions if t.get("version") == ref.version), None)
+    latest = max(versions, key=lambda t: int(t.get("version") or 0))
+    if (
+        pinned is None
+        or pinned.get("kind") != "plan"
+        or not pinned.get("enabled")
+        or not latest.get("enabled")
+    ):
+        raise _signup_refusal(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "plan_unavailable",
+            "Choose an enabled plan template (not an add-on)",
+        )
+    return {
+        "template_id": ref.template_id,
+        "version": ref.version,
+        "name": str(pinned.get("name") or ""),
+    }
+
+
+def _activate_signup_plan(account_id: str, plan: dict, note: str) -> bool:
+    """Open the plan for a new account. Failure keeps the account and says so.
+
+    The student already has a working account and the admin sees "no plan" in the
+    overview, so a plan that cannot be opened (template disabled since, price
+    version moved) is reported, not rolled back.
+    """
+    from deeptutor.services.plans.store import get_plan_store
+
+    try:
+        get_plan_store().apply_action(
+            "signup",
+            {
+                "action": "activate",
+                "account_id": account_id,
+                "template_id": plan["template_id"],
+                "version": plan["version"],
+                "operation_id": f"signup-{account_id}",
+                "source_note": note,
+                "period_id": None,
+                "expected_revision": None,
+            },
+        )
+        return True
+    except Exception:
+        logger.warning(
+            "Signup could not open plan %s v%s for account %s",
+            plan.get("template_id"),
+            plan.get("version"),
+            account_id,
+            exc_info=True,
+        )
+        return False
+
+
+@router.get("/signup/status")
+async def signup_status(response: Response) -> dict:
+    """Public: which signup mode is on, so the sign-in and signup pages know what to offer."""
+    _no_store(response)
+    if not AUTH_ENABLED or POCKETBASE_ENABLED or is_first_user():
+        return {"mode": "closed"}
+    return {"mode": signup_store.current_mode()}
+
+
+@router.post("/signup", status_code=status.HTTP_201_CREATED)
+async def signup(body: SignupRequest, request: Request, response: Response) -> dict:
+    """Create a student account for someone who is not signed in.
+
+    Whether this works at all, and whether it needs an invite code, is the admin's
+    switch (``GET /signup/status``). The account is always a ``student``, never an
+    administrator, and is signed in on success. An invite code can carry a plan that
+    is opened right away; in open mode the admin may name a trial plan instead.
+    """
+    _signup_enabled_or_refuse()
+    _require_private_frontend(request)
+    _no_store(response)
+
+    if is_first_user():
+        # An empty store means the next account becomes the administrator: that
+        # belongs to /register, never to a public form.
+        raise _signup_refusal(
+            status.HTTP_403_FORBIDDEN, "signup_closed", "Set up the first administrator first."
+        )
+    mode = signup_store.current_mode()
+    if mode == "closed":
+        raise _signup_refusal(
+            status.HTTP_403_FORBIDDEN,
+            "signup_closed",
+            "Self-registration is closed. Ask an administrator to create your account.",
+        )
+
+    wait = SIGNUP_CODE_THROTTLE.retry_after(SIGNUP_CODE_KEY)
+    if wait:
+        raise _signup_refusal(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "signup_throttled",
+            f"Too many wrong invite codes. Try again in {max(1, -(-wait // 60))} min.",
+            headers={"Retry-After": str(wait)},
+        )
+
+    has_code = bool(signup_store.normalize_code(body.invite_code))
+    code_plan: dict | None = None
+    reserved_code = ""
+    reserved_open_slot = False
+    try:
+        if mode == "invite" or has_code:
+            try:
+                reservation = signup_store.reserve_invite(body.invite_code)
+            except signup_store.SignupError as exc:
+                if exc.code in {"invite_invalid", "invite_expired", "invite_used_up"}:
+                    SIGNUP_CODE_THROTTLE.record_failure(SIGNUP_CODE_KEY)
+                http_status = (
+                    status.HTTP_400_BAD_REQUEST
+                    if exc.code == "invite_required"
+                    else status.HTTP_403_FORBIDDEN
+                )
+                raise _signup_refusal(http_status, exc.code, exc.message) from None
+            reserved_code = reservation["code"]
+            code_plan = reservation["plan"]
+        else:
+            try:
+                signup_store.reserve_open_slot()
+            except signup_store.SignupError as exc:
+                raise _signup_refusal(
+                    status.HTTP_429_TOO_MANY_REQUESTS, exc.code, exc.message
+                ) from None
+            reserved_open_slot = True
+
+        try:
+            await asyncio.to_thread(
+                add_user, body.username, body.password, "user", "student", exclusive=True
+            )
+        except UsernameTakenError:
+            raise _signup_refusal(
+                status.HTTP_409_CONFLICT, "username_taken", "Username already taken"
+            ) from None
+        created = next(
+            (item for item in list_users() if item.get("username") == body.username), None
+        )
+        user_id = str(created.get("id") or "") if created else ""
+        role = str(created.get("role") or "user") if created else "user"
+        if not user_id or role != "user":
+            # Never expected: an exclusive create is a plain student. Do not keep it.
+            delete_user(body.username)
+            raise _signup_refusal(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "signup_failed",
+                "The account could not be created.",
+            )
+        _provision_student(body.username, user_id)
+    except BaseException:
+        # Whatever stopped the signup, the invite use or open-mode slot goes back.
+        if reserved_code:
+            signup_store.release_invite(reserved_code)
+        if reserved_open_slot:
+            signup_store.release_open_slot()
+        raise
+
+    plan = code_plan
+    source = (
+        f"自助注册（邀请码 {signup_store.display_code(reserved_code)}）" if reserved_code else ""
+    )
+    if plan is None and not reserved_code:
+        plan = signup_store.get_settings()["open_plan"]
+        source = "自助注册（开放注册的试用套餐）"
+    plan_activated = False
+    if plan is not None:
+        plan_activated = await asyncio.to_thread(_activate_signup_plan, user_id, plan, source)
+    if reserved_code:
+        signup_store.commit_invite(reserved_code, body.username)
+
+    log_signup(
+        "user_signup",
+        user_id,
+        summary={
+            "mode": mode,
+            "invite_code": signup_store.display_code(reserved_code) if reserved_code else None,
+            "plan": plan.get("name") if plan else None,
+            "plan_activated": plan_activated,
+        },
+    )
+    logger.info(
+        "Student '%s' signed up (mode=%s, plan_activated=%s)", body.username, mode, plan_activated
+    )
+
+    token = create_token(body.username, role, user_id)
+    response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
+    return {
+        "ok": True,
+        "user_id": user_id,
+        "username": body.username,
+        "role": role,
+        "is_admin": False,
+        "preset": "student",
+        "must_change_password": False,
+        "plan_name": plan.get("name") if plan else None,
+        "plan_activated": plan_activated,
+    }
+
+
+@router.get("/signup/admin")
+async def signup_admin_overview(_: TokenPayload = Depends(require_admin)) -> dict:
+    """Admin: the switch, the trial plan, and every invite code with who used it."""
+    try:
+        return {
+            "settings": signup_store.get_settings(),
+            "invites": signup_store.list_invites(),
+        }
+    except signup_store.SignupError as exc:
+        raise _signup_refusal(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, exc.message) from None
+
+
+@router.put("/signup/settings")
+async def signup_admin_update_settings(
+    body: SignupSettingsRequest, _: TokenPayload = Depends(require_admin)
+) -> dict:
+    """Admin: switch the mode, set or clear the open-mode trial plan, set the daily limit."""
+    plan = _plan_ref_for_template(body.open_plan) if body.open_plan is not None else None
+    try:
+        settings = signup_store.update_settings(
+            mode=body.mode,
+            open_plan=plan,
+            clear_open_plan=body.clear_open_plan,
+            open_daily_limit=body.open_daily_limit,
+        )
+    except signup_store.SignupError as exc:
+        raise _signup_refusal(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.code, exc.message) from None
+    log_admin_action(
+        "signup_settings",
+        summary={
+            "mode": settings["mode"],
+            "open_plan": (settings["open_plan"] or {}).get("name"),
+            "open_daily_limit": settings["open_daily_limit"],
+        },
+    )
+    return settings
+
+
+@router.post("/signup/invites", status_code=status.HTTP_201_CREATED)
+async def signup_admin_create_invite(
+    body: SignupInviteRequest, _: TokenPayload = Depends(require_admin)
+) -> dict:
+    """Admin: make an invite code, optionally carrying a plan, a use limit and an expiry."""
+    plan = _plan_ref_for_template(body.plan) if body.plan is not None else None
+    try:
+        invite = signup_store.create_invite(
+            label=body.label,
+            max_uses=body.max_uses,
+            expires_in_days=body.expires_in_days,
+            plan=plan,
+        )
+    except signup_store.SignupError as exc:
+        raise _signup_refusal(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.code, exc.message) from None
+    log_admin_action(
+        "signup_invite_create",
+        summary={
+            "label": invite["label"],
+            "max_uses": invite["max_uses"],
+            "plan": (invite["plan"] or {}).get("name"),
+        },
+    )
+    return invite
+
+
+@router.post("/signup/invites/{code}/revoke")
+async def signup_admin_revoke_invite(code: str, _: TokenPayload = Depends(require_admin)) -> dict:
+    """Admin: stop an invite code from working; accounts already made with it stay."""
+    if not signup_store.revoke_invite(code):
+        raise _signup_refusal(
+            status.HTTP_404_NOT_FOUND, "invite_not_found", "Invite code not found"
+        )
+    log_admin_action(
+        "signup_invite_revoke",
+        summary={"code": signup_store.display_code(signup_store.normalize_code(code))},
+    )
+    return {"ok": True}
+
+
+@router.delete("/signup/invites/{code}")
+async def signup_admin_delete_invite(code: str, _: TokenPayload = Depends(require_admin)) -> dict:
+    """Admin: remove a revoked, expired or used-up code from the list."""
+    try:
+        removed = signup_store.delete_invite(code)
+    except signup_store.SignupError as exc:
+        raise _signup_refusal(status.HTTP_409_CONFLICT, exc.code, exc.message) from None
+    if not removed:
+        raise _signup_refusal(
+            status.HTTP_404_NOT_FOUND, "invite_not_found", "Invite code not found"
+        )
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
 # Profile endpoints (any authenticated user, self-service)
 # ---------------------------------------------------------------------------
 
@@ -1977,6 +2345,44 @@ def _validation_message(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
+def _provision_student(username: str, user_id: str) -> None:
+    """Give a freshly created ``student`` account its grant and Chinese defaults.
+
+    Shared by the admin create path and self-service signup. A grant that cannot
+    be written rolls the account back (a student without a grant is half-made) and
+    raises a 500; the language seed is cosmetic and never fails the account.
+    """
+    from deeptutor.multi_user.grants import save_grant, student_grant
+    from deeptutor.multi_user.student_access import seed_student_defaults
+
+    try:
+        save_grant(user_id, student_grant(user_id))
+    except Exception as exc:
+        rolled_back = False
+        try:
+            rolled_back = delete_user(username)
+        except Exception:
+            logger.exception(
+                "Failed to roll back user '%s' after student grant initialization failed",
+                username,
+            )
+        if not rolled_back:
+            logger.error(
+                "Student account '%s' may remain after grant initialization failed",
+                username,
+            )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The student preset could not be initialized.",
+        ) from exc
+    # Chinese UI and replies from the first screen. Cosmetic, so a failure
+    # here must not undo an otherwise good account.
+    try:
+        seed_student_defaults(user_id)
+    except Exception:
+        logger.warning("Could not seed default language for student '%s'", username, exc_info=True)
+
+
 def _create_admin_user(
     body: AdminCreateUserRequest,
     current: TokenPayload | None,
@@ -2056,37 +2462,7 @@ def _create_admin_user(
             ) from exc
 
     if preset == "student":
-        from deeptutor.multi_user.grants import save_grant, student_grant
-        from deeptutor.multi_user.student_access import seed_student_defaults
-
-        try:
-            save_grant(user_id, student_grant(user_id))
-        except Exception as exc:
-            rolled_back = False
-            try:
-                rolled_back = delete_user(body.username)
-            except Exception:
-                logger.exception(
-                    "Failed to roll back user '%s' after student grant initialization failed",
-                    body.username,
-                )
-            if not rolled_back:
-                logger.error(
-                    "Student account '%s' may remain after grant initialization failed",
-                    body.username,
-                )
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="The student preset could not be initialized.",
-            ) from exc
-        # Chinese UI and replies from the first screen. Cosmetic, so a failure
-        # here must not undo an otherwise good account.
-        try:
-            seed_student_defaults(user_id)
-        except Exception:
-            logger.warning(
-                "Could not seed default language for student '%s'", body.username, exc_info=True
-            )
+        _provision_student(body.username, user_id)
 
     if body.grade is not None:
         from deeptutor.multi_user.identity import set_student_grade

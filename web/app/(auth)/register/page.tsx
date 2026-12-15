@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
-import { register, checkIsFirstUser, fetchAuthStatus } from "@/lib/auth";
+import { StudentSignupForm } from "@/features/student-shell/SignupForm";
+import {
+  register,
+  checkIsFirstUser,
+  fetchAuthStatus,
+  fetchSignupMode,
+  type SignupMode,
+} from "@/lib/auth";
 
 export default function RegisterPage() {
   const { t } = useTranslation();
@@ -18,6 +25,10 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [isFirst, setIsFirst] = useState(false);
   const [checkingFirst, setCheckingFirst] = useState(true);
+  // 管理员在后台打开了自助注册时，这里给学生一张注册表单；没打开就只剩一句说明。
+  const [signupMode, setSignupMode] = useState<SignupMode>("closed");
+  // 邀请链接 /register?code=… 带来的码。
+  const [linkedCode, setLinkedCode] = useState("");
 
   function readableRegistrationError(message: string | undefined) {
     const value = (message ?? "").toLowerCase();
@@ -32,9 +43,11 @@ export default function RegisterPage() {
       if (status?.authenticated) router.replace("/");
     });
 
-    // Check if this will be the first (admin) user
-    checkIsFirstUser().then((first) => {
+    // Check if this will be the first (admin) user, and whether students may sign up themselves
+    Promise.all([checkIsFirstUser(), fetchSignupMode()]).then(([first, mode]) => {
       setIsFirst(first);
+      setSignupMode(mode);
+      setLinkedCode(new URLSearchParams(window.location.search).get("code") ?? "");
       setCheckingFirst(false);
     });
   }, [router]);
@@ -81,9 +94,13 @@ export default function RegisterPage() {
         </div>
       )}
 
-      {/* Only the very first account can be made here. After that the server
-          refuses sign-ups, so the form would only ever end in an error. */}
-      {!checkingFirst && !isFirst && (
+      {/* After the first administrator, sign-up is the student form when the
+          administrator switched it on. Otherwise the server refuses sign-ups, so a
+          form would only ever end in an error and the page says who to ask. */}
+      {!checkingFirst && !isFirst && signupMode !== "closed" && (
+        <StudentSignupForm mode={signupMode} initialInviteCode={linkedCode} />
+      )}
+      {!checkingFirst && !isFirst && signupMode === "closed" && (
         <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
           {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
         </div>

@@ -171,9 +171,14 @@ def add_user(
     plain_password: str,
     role: Role = "user",
     preset: AccountPreset = "standard",
+    *,
+    exclusive: bool = False,
 ) -> None:
     """
     Add or update a user in data/user/auth_users.json.
+
+    ``exclusive=True`` only creates: an existing username raises
+    ``identity.UsernameTakenError`` instead of being overwritten (see ``save_user``).
 
     The role defaults to 'user'. Pass role='admin' to elevate. When the store
     is empty the first user is automatically promoted to 'admin' regardless of
@@ -188,6 +193,7 @@ def add_user(
         hash_password(plain_password),
         role=role,
         preset=preset,
+        exclusive=exclusive,
     )
     logger.info(
         "User '%s' saved with role=%r preset=%r",
