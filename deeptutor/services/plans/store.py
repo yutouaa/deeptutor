@@ -547,7 +547,6 @@ class PlanStore:
             or not state["current_price_version"]
             or payload.get("conversion_version") != state["current_conversion_version"]
             or not state["current_conversion_version"]
-            or payload.get("expected_price_revision") != state["price_revision"]
             or payload.get("expected_conversion_revision") != state["conversion_revision"]
         ):
             raise PlanAccessError(
@@ -556,6 +555,17 @@ class PlanStore:
         source = next(
             p for p in state["price_versions"] if p["version"] == payload["price_version"]
         )
+        # 只认已就绪的价格版本：版本号已经钉住了内容，之后存的草稿不改任何费率，
+        # 所以不能让它把早先存好的模板挤掉。期望修订号只要落在「当前就绪版本」和「最新修订」之间
+        # （即那一版或它之后存的草稿）就算有效；早于它或超前的值照旧拒绝。
+        expected = payload.get("expected_price_revision")
+        if (
+            type(expected) is not int
+            or not source["revision"] <= expected <= state["price_revision"]
+        ):
+            raise PlanAccessError(
+                "pricing_conflict", "Select the current saved ready price and conversion versions"
+            )
         conversion = state["conversion_versions"][0]
         entries = {
             pricing.binding_key(e["profile_id"], e["model_id"]): e
