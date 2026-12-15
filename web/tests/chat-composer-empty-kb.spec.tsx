@@ -131,7 +131,7 @@ function Harness({
 
 it("keeps knowledge base entry available with 'No KB' summary when knowledge bases are empty", async () => {
   render(<Harness knowledgeBases={[]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Resources" }));
 
   const kbButton = await screen.findByRole("button", { name: /Knowledge.*No KB/ });
   expect(kbButton).toBeInTheDocument();
@@ -143,7 +143,7 @@ it("keeps knowledge base entry available with 'No KB' summary when knowledge bas
 
 it("displays 'Default' summary and lists knowledge bases when configured", async () => {
   render(<Harness knowledgeBases={[{ name: "Chemistry" }]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Resources" }));
 
   const kbButton = await screen.findByRole("button", { name: /Knowledge.*Default/ });
   expect(kbButton).toBeInTheDocument();
@@ -152,7 +152,7 @@ it("displays 'Default' summary and lists knowledge bases when configured", async
   expect(screen.getByText("Chemistry")).toBeInTheDocument();
 });
 
-it("shows the selected knowledge base beside Resources instead of above the input", () => {
+it("shows the selected knowledge base beside Resources instead of above the input", async () => {
   render(
     <Harness
       knowledgeBases={[{ name: "Chemistry" }]}
@@ -161,8 +161,8 @@ it("shows the selected knowledge base beside Resources instead of above the inpu
   );
 
   // One chip, in the toolbar; the row above the textarea no longer repeats it.
+  const chip = await screen.findByRole("button", { name: "Chemistry" });
   expect(screen.getAllByText("Chemistry")).toHaveLength(1);
-  const chip = screen.getByRole("button", { name: "Chemistry" });
   fireEvent.click(chip);
 
   const dialog = document.querySelector('[role="dialog"]')
@@ -174,7 +174,7 @@ it("shows the selected knowledge base beside Resources instead of above the inpu
 it("opens the rear camera from a focusable button and accepts the same photo after cancellation", async () => {
   const onAddFiles = vi.fn();
   const {container} = render(<Harness onAddFiles={onAddFiles} />);
-  fireEvent.click(screen.getByRole("button", {name: "Resources"}));
+  fireEvent.click(await screen.findByRole("button", {name: "Resources"}));
   const button = await screen.findByRole("button", {name: "Take photo"});
   button.focus();
   expect(button).toHaveFocus();

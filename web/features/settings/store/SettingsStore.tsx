@@ -66,7 +66,7 @@ import {
   type RegistryEdit,
 } from "@/lib/provider-registry";
 import { browserStorage } from "@/shared/storage";
-import type { AppLanguage } from "@/i18n/init";
+import type { AppLanguage } from "@/i18n/core";
 
 import {
   CONNECTABLE_SERVICES,

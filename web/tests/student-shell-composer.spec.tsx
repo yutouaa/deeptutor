@@ -188,9 +188,10 @@ function signInAsStudent() {
   rememberShellProfile({ authenticated: true, role: "user", preset: "student" });
 }
 
-it("keeps the full composer for everyone who is not a student", () => {
+it("keeps the full composer for everyone who is not a student", async () => {
   render(<Harness />);
-  expect(screen.getByRole("button", { name: "Resources" })).toBeInTheDocument();
+  // 资料菜单按需加载，等它出现。
+  expect(await screen.findByRole("button", { name: "Resources" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Record voice" })).toBeInTheDocument();
   expect(screen.getByText("default plan status")).toBeInTheDocument();
   expect(screen.queryByRole("radiogroup", { name: "Study modes" })).toBeNull();

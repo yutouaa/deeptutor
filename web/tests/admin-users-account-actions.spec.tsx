@@ -29,7 +29,7 @@ vi.mock("next/navigation", () => {
   return { useRouter: () => router };
 });
 
-vi.mock("@/i18n/init", () => ({ ensureLanguage: mocks.ensureLanguage }));
+vi.mock("@/i18n/core", () => ({ ensureLanguage: mocks.ensureLanguage }));
 
 // 管理员界面是英文；给学生的消息向 "zh" 要，回来带 [zh] 标记，好和管理员自己的话区分开。
 const { fill, i18n } = vi.hoisted(() => {

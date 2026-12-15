@@ -113,6 +113,8 @@ export function StudentSidebarShell({
             width={1200}
             height={310}
             priority
+            // 画出来只有 85px 宽。不写 sizes 时 Next 会预加载 1200px 宽的那张（66KB），慢手机上白白占带宽。
+            sizes="96px"
             className="h-[22px] w-auto"
           />
         </Link>

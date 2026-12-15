@@ -614,3 +614,38 @@ def test_failover_clients_are_never_shared_between_event_loops(monkeypatch):
     monkeypatch.setattr(routing, "CLIENT_CACHE_SIZE", 1)
     asyncio.run(twice())
     assert len(routing._STATE.clients) == 1
+
+
+def test_a_reused_loop_id_never_evicts_the_client_just_created(monkeypatch):
+    # 上面那条用例要碰巧撞上「第三个循环的 id 等于第一个循环的 id」才会暴露这个问题（CI 上出现过一次 KeyError），
+    # 这里把这个局面直接摆出来：缓存里最老的一条属于早已死掉的循环，键里的 id 正好是新循环的 id，
+    # 缓存条数已经超过上限。重新赋值不改键的位置，淘汰要是排在「挪到队尾」之前，就会把刚放进去的这一条挤掉。
+    routing.reset_routing_state()
+    config = _config("a")
+    loop = asyncio.new_event_loop()
+
+    def gone():
+        return None  # 对应的循环已经被回收的弱引用
+
+    def key_for(loop_id):
+        return (
+            loop_id,
+            config.effective_url or config.base_url,
+            str(config.api_key),
+            repr(config.extra_headers),
+        )
+
+    stale = key_for(id(loop))
+    routing._STATE.clients[stale] = (gone, object())  # 最老的一条
+    routing._STATE.clients[key_for(1)] = (gone, object())
+    monkeypatch.setattr(routing, "CLIENT_CACHE_SIZE", 1)
+
+    async def call():
+        return routing._client_for(config)
+
+    try:
+        client = loop.run_until_complete(call())
+    finally:
+        loop.close()
+    assert list(routing._STATE.clients) == [stale]  # 最老的别人被淘汰，刚建的留下
+    assert routing._STATE.clients[stale][1] is client
