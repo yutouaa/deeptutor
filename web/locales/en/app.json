@@ -7429,5 +7429,14 @@
   "Check that the provider turns thinking off for this model, then restore.": "Check that the provider turns thinking off for this model, then restore.",
   "Some of your points are still being confirmed. If this lasts, please contact the administrator.": "Some of your points are still being confirmed. If this lasts, please contact the administrator.",
   "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.",
-  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran."
+  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.",
+  "Add to home screen": "Add to home screen",
+  "Open DeepTutor from an icon on your phone, like any other app.": "Open DeepTutor from an icon on your phone, like any other app.",
+  "You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.": "You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.",
+  "Tap the Share button in your browser (a square with an arrow pointing up).": "Tap the Share button in your browser (a square with an arrow pointing up).",
+  "Scroll down and tap \"Add to Home Screen\".": "Scroll down and tap \"Add to Home Screen\".",
+  "Tap \"Add\" at the top right. The icon now sits on your home screen.": "Tap \"Add\" at the top right. The icon now sits on your home screen.",
+  "Tap the menu button of your browser (usually three dots at the top right).": "Tap the menu button of your browser (usually three dots at the top right).",
+  "Choose \"Add to home screen\" (some browsers call it \"Install app\").": "Choose \"Add to home screen\" (some browsers call it \"Install app\").",
+  "Confirm. The icon now sits on your home screen.": "Confirm. The icon now sits on your home screen."
 }

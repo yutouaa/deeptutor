@@ -7429,5 +7429,14 @@
   "Check that the provider turns thinking off for this model, then restore.": "确认供应商对这个模型真的关了思考，再恢复。",
   "Some of your points are still being confirmed. If this lasts, please contact the administrator.": "你有一部分点数还在确认中。如果一直这样，请联系管理员。",
   "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "这个模板保存之后价格又变过了。请把模板重新保存一次，让它用上现在的价格，再重新预览。",
-  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "这次调用等了 30 分钟还没有最终用量，通常是服务器在它运行时停了。"
+  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "这次调用等了 30 分钟还没有最终用量，通常是服务器在它运行时停了。",
+  "Add to home screen": "添加到主屏幕",
+  "Open DeepTutor from an icon on your phone, like any other app.": "像别的应用一样，点手机桌面上的图标就能打开 DeepTutor。",
+  "You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.": "你现在是在{{app}}里打开的，这里加不到桌面。点右上角的「···」，选「在浏览器中打开」，再回到这一页照着做。",
+  "Tap the Share button in your browser (a square with an arrow pointing up).": "点浏览器里的「分享」按钮（一个方框加向上的箭头）。",
+  "Scroll down and tap \"Add to Home Screen\".": "往下翻，点「添加到主屏幕」。",
+  "Tap \"Add\" at the top right. The icon now sits on your home screen.": "点右上角的「添加」，图标就在桌面上了。",
+  "Tap the menu button of your browser (usually three dots at the top right).": "点浏览器的菜单按钮（一般在右上角，三个点）。",
+  "Choose \"Add to home screen\" (some browsers call it \"Install app\").": "选「添加到主屏幕」（有的浏览器叫「安装应用」）。",
+  "Confirm. The icon now sits on your home screen.": "确认一下，图标就在桌面上了。"
 }
