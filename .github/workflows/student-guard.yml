@@ -162,6 +162,7 @@ jobs:
             tests/services/llm \
             tests/services/model_selection \
             tests/services/test_login_throttle.py \
+            tests/services/wechat \
             tests/services/session \
             tests/app \
             tests/agents/chat/test_student_tutoring_policy.py \

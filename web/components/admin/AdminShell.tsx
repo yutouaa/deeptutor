@@ -6,13 +6,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
 import { fetchAuthStatus } from "@/lib/auth";
-import { LayoutDashboard, ShieldCheck, Users, ListChecks } from "lucide-react";
+import { LayoutDashboard, ShieldCheck, Users, ListChecks, MessageCircle } from "lucide-react";
 
 const nav = [
   { href: "/admin", key: "Admin overview", icon: LayoutDashboard },
   { href: "/admin/users", key: "Student users", icon: Users },
   { href: "/admin/access", key: "Authorization", icon: ShieldCheck },
   { href: "/admin/plans", key: "Plans and add-ons", icon: ListChecks },
+  { href: "/admin/wechat", key: "WeChat bots", icon: MessageCircle },
 ] as const;
 
 /** Hallmark · admin desktop shell · existing theme tokens and fonts only. */

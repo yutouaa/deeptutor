@@ -150,3 +150,48 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## dsh-im and openclaw-weixin (Weixin iLink bot protocol)
+
+- Projects: [xmanrui/dsh-im](https://github.com/xmanrui/dsh-im) and Tencent's
+  [`openclaw-weixin`](https://github.com/Tencent/openclaw-weixin)
+- Source commits: dsh-im `ef92b8a4f428b0e396373262442d43e697dac0ef`; openclaw-weixin
+  `cef0bfc390393f716903e16d50408118047f87e0` (package version 2.4.6), as cited by dsh-im
+- License: MIT (both)
+- Copyright: Copyright (c) 2026 xmanrui (dsh-im); copyright Tencent (openclaw-weixin)
+- Adapted concepts: the iLink request headers and bodies, the QR-login status vocabulary
+  (including verification codes and host redirects), long-poll cursors, the `context_token`
+  reply rule and the reply budget, the session-expired code `-14`, the image AES key encodings
+  and CDN download rules, and the 1,800-character text segments.
+
+`deeptutor/services/wechat/` re-implements these in Python against DeepTutor's own account,
+binding and billing model; no dsh-im or openclaw-weixin source file is copied. The MIT license
+text of dsh-im follows:
+
+```text
+MIT License
+
+Copyright (c) 2026 xmanrui
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+This is an independent integration. It is not endorsed by Tencent, and the iLink interface is
+not publicly documented; see `openspec/changes/wechat-bots/` for how the platform's use of it
+is limited.

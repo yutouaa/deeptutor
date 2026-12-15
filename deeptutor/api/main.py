@@ -291,21 +291,29 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     except Exception:
         logger.exception("Failed to configure cron change notifications")
 
+    from deeptutor.app.wechat_turns import ApplicationTurnRunner
     from deeptutor.modules.services import module_service_callbacks
     from deeptutor.runtime.background_leader import BackgroundLeaderSupervisor
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
+    from deeptutor.services.wechat.gateway import WechatGateway
+    from deeptutor.services.wechat.runtime import close_ilink_client
 
     catalog_scheduler = CodexCatalogRefreshScheduler()
+    # 微信机器人网关：和别的后台服务一样只在领导进程里跑；总开关默认关，关着时什么也不做。
+    wechat_gateway = WechatGateway(ApplicationTurnRunner(application_container))
+    cleanup.push_async_callback(_stop_resource, "wechat client", close_ilink_client)
     background_supervisor = BackgroundLeaderSupervisor(
         application_container.coordinator,
         application_container.worker_id,
         start_callbacks=[
             *module_service_callbacks("start", application_container),
             catalog_scheduler.start,
+            wechat_gateway.start,
         ],
         stop_callbacks=[
             *module_service_callbacks("stop", application_container),
             catalog_scheduler.stop,
+            wechat_gateway.stop,
         ],
         recovery_callback=application_container.recover_once,
         control_callback=_handle_background_command,
@@ -553,6 +561,12 @@ _router_loader.include(
     "deeptutor.api.routers.courses:router",
     prefix="/api/courses",
     tags=["courses"],
+    dependencies=_auth,
+)
+_router_loader.include(
+    "deeptutor.api.routers.wechat:router",
+    prefix="/api/wechat",
+    tags=["wechat"],
     dependencies=_auth,
 )
 mount_module_routes(app, _router_loader)
