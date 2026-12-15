@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, type SetStateAction } from "react";
 import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { APP_LANGUAGES, isAppLanguage, type AppLanguage } from "@/i18n/init";
+import { APP_LANGUAGES, isAppLanguage, type AppLanguage } from "@/i18n/core";
 import AgentSetupHelp from "@/components/settings/AgentSetupHelp";
 import {
   SettingRow,
