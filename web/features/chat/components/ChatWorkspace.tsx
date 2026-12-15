@@ -73,6 +73,7 @@ import { sessionRoute } from "@/lib/mastery-session";
 import {
   useChatStateAdapter,
   type MessageAttachment,
+  type MessageItem,
   type MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
 import { useAppShell } from "@/context/AppShellContext";
@@ -141,6 +142,7 @@ import { sameLLMSelection } from "@/lib/llm-options";
 import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSection";
 import { announcePlanChanged } from "@/features/plans/plan-events";
 import { AiNoticeLine } from "@/features/student-shell/AiNotice";
+import { SaveMistakeButton } from "@/features/student-shell/mistakes/SaveMistakeButton";
 import { useShellFeatures } from "@/features/student-shell/features";
 import { compressImageForUpload, STUDENT_IMAGE_MAX_COUNT } from "@/features/student-shell/image-compress";
 import { imageIntakeMessage, planImageIntake } from "@/features/student-shell/image-intake";
@@ -831,6 +833,17 @@ export default function ChatWorkspace() {
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
   const hasMessages = state.messages.length > 0;
+  // 学生的每条回答下面多一个「收进错题本」的小书签；别的账号没有错题本，不传这个。
+  const studentReplyActions = useCallback(
+    (message: MessageItem) => (
+      <SaveMistakeButton
+        sessionId={state.sessionId}
+        messages={state.messages}
+        answer={message}
+      />
+    ),
+    [state.messages, state.sessionId],
+  );
   const attachmentProcessing = useMemo(
     () => selectAttachmentProcessing(state.messages, state.isStreaming),
     [state.isStreaming, state.messages],
@@ -3130,6 +3143,7 @@ export default function ChatWorkspace() {
                         onOpenThread={openMessageThread}
                         onDeleteThread={deleteMessageThread}
                         onDetachThread={detachMessageThread}
+                        assistantActions={shell.student ? studentReplyActions : undefined}
                         />
                       </InlineAnswersProvider>
                       <div

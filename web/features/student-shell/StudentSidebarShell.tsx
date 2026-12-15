@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { BookMarked } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import SessionList from "@/components/SessionList";
@@ -13,7 +14,7 @@ import type { SidebarShellProps } from "@/features/ui-layout/types";
 import { fetchAuthStatus, type AuthStatus } from "@/lib/auth";
 import { QuotaCard } from "./QuotaCard";
 import { studentModes } from "./modes";
-import { STUDENT_ACCOUNT_PATH, STUDENT_HOME } from "./routes";
+import { STUDENT_ACCOUNT_PATH, STUDENT_HOME, STUDENT_MISTAKES_PATH } from "./routes";
 
 function AccountLink() {
   const { t } = useTranslation();
@@ -55,6 +56,35 @@ function AccountLink() {
       ) : null}
       <span className="min-w-0 flex-1 truncate">{status?.username ?? t("My account")}</span>
       <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">{t("Account")}</span>
+    </Link>
+  );
+}
+
+function MistakesLink() {
+  const { t } = useTranslation();
+  const pathname = usePathname();
+  const drawer = useSidebarDrawer();
+  const active = pathname.startsWith(STUDENT_MISTAKES_PATH);
+  return (
+    <Link
+      href={STUDENT_MISTAKES_PATH}
+      prefetch={false}
+      onClick={() => drawer?.close()}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 transition-colors ${
+        active
+          ? "bg-[var(--accent)]"
+          : "hover:bg-[color-mix(in_srgb,var(--background)_60%,transparent)]"
+      }`}
+    >
+      <BookMarked size={17} strokeWidth={1.7} className="shrink-0 text-[var(--foreground)]" />
+      <span className="min-w-0">
+        <span className="block truncate text-[14px] font-medium text-[var(--foreground)]">
+          {t("Mistake book")}
+        </span>
+        <span className="block truncate text-[11.5px] text-[var(--muted-foreground)]">
+          {t("Go over what you got wrong")}
+        </span>
+      </span>
     </Link>
   );
 }
@@ -139,6 +169,7 @@ export function StudentSidebarShell({
             </span>
           </button>
         ))}
+        <MistakesLink />
       </nav>
 
       <section

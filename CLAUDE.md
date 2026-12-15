@@ -92,6 +92,8 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 微信入口（可选，管理员后台有总开关，默认关）在 `deeptutor/services/wechat/`：学生和家长各自用自己的微信扫码（微信 ClawBot / iLink 通道，管理员替别人扫不了），一个学生账号最多一个学生机器人和两个家长机器人。学生机器人以学生身份走一轮普通聊天（`app/wechat_turns.py`，套餐计量和学生规则都在回合里，不要在机器人这一层再做一遍；非管理员的回合必须带明确的 `llm_selection`，网页由页面带，微信由 `choose_student_model` 按同样的规则选，任何新的非网页入口都要照做；模型的 `ask_user` 提问卡在微信里直接当作这一轮的回答发出）；家长机器人不问模型，只告诉家长次数和时间（`PlanStore.turn_history`，看不到问了什么），家长回复「同意」之后才开始，这个「同意」同时是学生绑定自己机器人时要的监护人确认。网关跑在后台领导进程里，连接记录和令牌在 `data/system/wechat/`，删学生时 `purge.py` 一并清掉。改 `partners/channels/weixin*.py`（上游的伙伴微信通道）不属于这里，两套代码互不依赖。界面在 `web/features/wechat/`（学生页卡片、二维码面板、管理员页），文案只做中文版：新键只放进 `web/locales/en`（源串）和 `zh`，其余语言不放（yu 的要求）。部署和上线前的真机检查见 `openspec/student-deploy-runbook.md` 第 12 节，方案在 `openspec/changes/wechat-bots/`。
 
+学生的年级和错题本：账号记录里有可选的 `grade`（1–12，`multi_user/student_grades.py`；管理员建号时或在用户列表里填，学生也能在自己的账号页改），每个学生请求的运行时资料里会多一行年级（没填就没有这一块）。错题本页 `/mistakes`（`web/features/student-shell/mistakes/`）用的是官方题库的记录（`/api/question-notebook`），放在学生自己的聊天库里，删学生账号时随聊天库一起清掉；服务端对学生只放行出题卡片的三条加这一页的两条（列出自己的错题、删除一条，见 `STUDENT_QUIZ_ANSWER_ROUTES`、`STUDENT_MISTAKE_BOOK_ROUTES`），分类、统计、练习队列仍然拒绝。聊天里学生回答下面的书签「收进错题本」写的是同一张表（`question_type` 为 `chat_saved`，不调用模型、不扣额度）。
+
 上线计划见 `openspec/launch-plan.md`，部署手册和脚本见 `openspec/student-deploy-runbook.md`、`docker-compose.student.yml`、`scripts/student_ops.py`（`init` / `up` / `check` / `outside-check`：带学生版覆盖文件启动、整机自检）、`scripts/backup_data.py`。
 
 ### 前端
