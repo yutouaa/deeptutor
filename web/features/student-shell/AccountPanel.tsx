@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
 import { changeOwnPassword, getProfile, type ProfileInfo } from "@/lib/profile-api";
+import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
 import { AiNoticePanel } from "./AiNotice";
 import {
   acknowledgeAiNotice,
@@ -209,8 +210,13 @@ export function AccountPanel() {
 
       <AiNoticePanel />
 
-      {/* 第一次登录那一页先把密码和须知办完，桌面图标的事放在之后。 */}
-      {firstLogin ? null : <HomeScreenCard />}
+      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。 */}
+      {firstLogin ? null : (
+        <>
+          <StudentWechatCard />
+          <HomeScreenCard />
+        </>
+      )}
 
       {firstLogin ? (
         <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
