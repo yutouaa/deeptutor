@@ -67,6 +67,36 @@ def test_import_reports_rows_and_creates_only_ordinary_users(batch_client):
     assert all(item["role"] == "user" for name, item in users.items() if name != "root")
 
 
+def test_import_gives_each_student_row_one_parent_link_and_nobody_else(batch_client):
+    from deeptutor.multi_user import parent_links
+
+    client, headers = batch_client
+    csv_data = (
+        "username,password,preset\n"
+        "xiaoming,xiaoming-password-1,student\n"
+        "xiaohong,xiaohong-password-1,student\n"
+        "alice,alice-password-123,standard\n"
+    )
+    response = client.post(
+        "/api/auth/users/import",
+        files={"file": ("users.csv", csv_data.encode("utf-8"), "text/csv")},
+        headers=headers["admin"],
+    )
+    assert response.status_code == 200 and response.json()["created_count"] == 3, response.text
+
+    users = {
+        item["username"]: item
+        for item in client.get("/api/auth/users", headers=headers["admin"]).json()
+    }
+    links = {
+        name: parent_links.get_link(users[name]["id"]) for name in ("xiaoming", "xiaohong", "alice")
+    }
+    assert links["xiaoming"] is not None and links["xiaohong"] is not None
+    assert links["xiaoming"].created_by == "root"
+    assert links["xiaoming"].token != links["xiaohong"].token
+    assert links["alice"] is None
+
+
 def test_import_rejects_role_column_and_creates_nothing(batch_client):
     client, headers = batch_client
     csv_data = "username,password,preset,role\nalice,alice-password-123,standard,admin\n"

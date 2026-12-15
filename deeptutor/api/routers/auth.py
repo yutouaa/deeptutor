@@ -1682,7 +1682,7 @@ async def signup(body: SignupRequest, request: Request, response: Response) -> d
                 "signup_failed",
                 "The account could not be created.",
             )
-        _provision_student(body.username, user_id)
+        _provision_student(body.username, user_id, created_by="signup")
     except BaseException:
         # Whatever stopped the signup, the invite use or open-mode slot goes back.
         if reserved_code:
@@ -2442,12 +2442,14 @@ def _validation_message(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def _provision_student(username: str, user_id: str) -> None:
-    """Give a freshly created ``student`` account its grant and Chinese defaults.
+def _provision_student(username: str, user_id: str, *, created_by: str) -> None:
+    """Give a freshly created ``student`` account its grant, Chinese defaults and parent link.
 
-    Shared by the admin create path and self-service signup. A grant that cannot
-    be written rolls the account back (a student without a grant is half-made) and
-    raises a 500; the language seed is cosmetic and never fails the account.
+    Shared by the admin create path (which bulk import also goes through) and
+    self-service signup. A grant that cannot be written rolls the account back (a
+    student without a grant is half-made) and raises a 500; the language seed and
+    the parent link are best effort and never fail the account (the admin can make
+    the link on the users page at any time).
     """
     from deeptutor.multi_user.grants import save_grant, student_grant
     from deeptutor.multi_user.student_access import seed_student_defaults
@@ -2478,6 +2480,13 @@ def _provision_student(username: str, user_id: str) -> None:
         seed_student_defaults(user_id)
     except Exception:
         logger.warning("Could not seed default language for student '%s'", username, exc_info=True)
+    # 一个学生账号一个家长链接，建号时就有；管理员之后关掉或重新生成都照旧。
+    try:
+        from deeptutor.multi_user import parent_links
+
+        parent_links.create_link(user_id, created_by=created_by)
+    except Exception:
+        logger.warning("Could not make the parent link of student '%s'", username, exc_info=True)
 
 
 def _create_admin_user(
@@ -2559,7 +2568,7 @@ def _create_admin_user(
             ) from exc
 
     if preset == "student":
-        _provision_student(body.username, user_id)
+        _provision_student(body.username, user_id, created_by=actor)
 
     if body.grade is not None:
         from deeptutor.multi_user.identity import set_student_grade
