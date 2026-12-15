@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import { ensureLanguage } from "@/i18n/init";
+import { ensureLanguage } from "@/i18n/core";
 
 /**
  * 家长页永远是中文：家长的浏览器没存过语言，页面默认是英文，而这一页不登录、也读不到

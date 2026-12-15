@@ -16,7 +16,7 @@ import {
   type ParentLinkInfo,
   type UserRecord,
 } from "@/lib/admin-api";
-import { ensureLanguage } from "@/i18n/init";
+import { ensureLanguage } from "@/i18n/core";
 import { Button, Dialog, InlineAlert, Skeleton } from "@/shared/ui";
 
 import type { Language } from "@/lib/datetime";
