@@ -371,6 +371,19 @@
       "AdminCreateUserRequest": {
         "description": "Admin user-creation payload.\n\nA preset configures an ordinary account; it never becomes a third role.",
         "properties": {
+          "grade": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
           "password": {
             "title": "Password",
             "type": "string"
@@ -13384,6 +13397,26 @@
         "title": "StatusColors",
         "type": "object"
       },
+      "StudentGradeRequest": {
+        "description": "Payload for the grade endpoints; ``null`` clears it.",
+        "properties": {
+          "grade": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          }
+        },
+        "title": "StudentGradeRequest",
+        "type": "object"
+      },
       "SubagentMessageRequest": {
         "properties": {
           "chat_session_id": {
@@ -16881,6 +16914,17 @@
             "title": "Disabled",
             "type": "boolean"
           },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
           "id": {
             "default": "",
             "title": "Id",
@@ -18740,6 +18784,84 @@
         ]
       }
     },
+    "/api/auth/profile/grade": {
+      "put": {
+        "description": "A student sets or clears their own grade (1 to 12). Other accounts are refused.",
+        "operationId": "put_own_grade_api_auth_profile_grade_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentGradeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Own Grade Api Auth Profile Grade Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Own Grade",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/profile/learner-profile": {
       "get": {
         "description": "Return the authenticated learner's own profile.",
@@ -19699,6 +19821,93 @@
           }
         },
         "summary": "Set User Disabled",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/users/{username}/grade": {
+      "put": {
+        "description": "Admin: set or clear one student's grade (1 to 12).",
+        "operationId": "put_student_grade_api_auth_users__username__grade_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentGradeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Student Grade Api Auth Users  Username  Grade Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Student Grade",
         "tags": [
           "auth"
         ]

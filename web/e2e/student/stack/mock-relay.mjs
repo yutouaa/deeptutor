@@ -6,7 +6,7 @@
 //   - 回答按 `max_tokens` 截断，报的 completion_tokens 绝不超过它。中转站报多了，计量器会把这个
 //     绑定停用（raw_token_contract_exceeded），后面所有学生都发不出消息，这是设计好的保险；
 //   - 问题里带「慢」字时先停 3 秒再回答，让用例有时间去按停止；
-//   - 记下每一次调用：`GET /calls` 列出用户文字和图片数，`POST /reset` 清空。
+//   - 记下每一次调用：`GET /calls` 列出用户文字、图片数和整段发给模型的文字，`POST /reset` 清空。
 //     用例靠它证明照片真的送到了模型。
 //
 // 运行：node mock-relay.mjs（端口取 MOCK_RELAY_PORT，默认 9100）
@@ -83,7 +83,9 @@ async function chat(req, res) {
   const { texts, images } = summarise(body.messages);
   const maxTokens = body.max_tokens ?? body.max_completion_tokens ?? null;
   const stream = body.stream === true;
-  calls.push({ texts, images, stream, maxTokens, model: String(body.model || "") });
+  // contextText：整段发给模型的文字（系统提示和运行时资料也在里面），查「年级有没有进提示」这类事用。
+  const contextText = JSON.stringify(body.messages || []).replace(/data:[^"]+/g, "");
+  calls.push({ texts, images, stream, maxTokens, model: String(body.model || ""), contextText });
 
   const promptTokens = estimateTokens(JSON.stringify(body.messages || []).replace(/data:[^"]+/g, ""));
   const full = cutToBudget(answerFor(texts, images), maxTokens);

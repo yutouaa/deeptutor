@@ -1,5 +1,5 @@
 {
-  "fingerprint": "88200b64f478a25f7ffb4f069456c2bc47309dbd4da11f59a3af6b5da96e6d50",
+  "fingerprint": "043518b3524f9fdcb3e3505c3afce3fedf811c02196e73e82c78213afb42b9e5",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -515,6 +515,22 @@
       {
         "path": "/users/{username}/learner-profile",
         "name": "put_learner_profile",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/profile/grade",
+        "name": "put_own_grade",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/users/{username}/grade",
+        "name": "put_student_grade",
         "kind": "http",
         "methods": [
           "PUT"

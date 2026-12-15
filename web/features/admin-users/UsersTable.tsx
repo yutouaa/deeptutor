@@ -12,7 +12,7 @@ import { UserRow, type UserRowProps } from "./UserRow";
 
 type RowHandlers = Pick<
   UserRowProps,
-  "lang" | "onToggleSelect" | "onToggleExpand" | "onResetPassword" | "onEnable" | "onDisable" | "onDelete"
+  "lang" | "onToggleSelect" | "onToggleExpand" | "onSetGrade" | "onResetPassword" | "onEnable" | "onDisable" | "onDelete"
 >;
 
 export interface UsersTableProps extends RowHandlers {
@@ -44,7 +44,7 @@ export function UsersTable({
   const { t } = useTranslation();
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm max-md:block md:min-w-[640px]">
+      <table className="w-full text-sm max-md:block md:min-w-[760px]">
         <thead className="max-md:hidden">
           <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wider text-[var(--muted-foreground)]">
             <th className="w-12 px-5 py-3">
@@ -60,6 +60,7 @@ export function UsersTable({
             <th className="px-5 py-3 font-medium">{t("Username")}</th>
             <th className="px-5 py-3 font-medium">{t("Status")}</th>
             <th className="px-5 py-3 font-medium">{t("Authorization summary")}</th>
+            <th className="px-5 py-3 font-medium">{t("Grade")}</th>
             <th className="px-5 py-3 font-medium">{t("Joined")}</th>
             <th className="px-5 py-3 text-right font-medium">{t("Actions")}</th>
           </tr>
@@ -75,7 +76,7 @@ export function UsersTable({
               />
               {Boolean(user.id) && user.preset !== "student" && expandedUserId === user.id && (
                 <tr className="max-md:block">
-                  <td colSpan={6} className="p-0 max-md:block">
+                  <td colSpan={7} className="p-0 max-md:block">
                     <GrantEditor key={user.id} userId={user.id} lockLearningPolicy={user.preset === "learner"} />
                     <BookPermissionEditor userId={user.id} />
                     {user.preset === "learner" && (

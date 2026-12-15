@@ -7507,5 +7507,12 @@
   "Tap \"Add\" at the top right. The icon now sits on your home screen.": "Tap \"Add\" at the top right. The icon now sits on your home screen.",
   "Tap the menu button of your browser (usually three dots at the top right).": "Tap the menu button of your browser (usually three dots at the top right).",
   "Choose \"Add to home screen\" (some browsers call it \"Install app\").": "Choose \"Add to home screen\" (some browsers call it \"Install app\").",
-  "Confirm. The icon now sits on your home screen.": "Confirm. The icon now sits on your home screen."
+  "Confirm. The icon now sits on your home screen.": "Confirm. The icon now sits on your home screen.",
+  "Grade": "Grade",
+  "Not set": "Not set",
+  "Grade of {{username}}": "Grade of {{username}}",
+  "The tutor explains at this level. The student can change it on their account page.": "The tutor explains at this level. The student can change it on their account page.",
+  "Failed to save the grade": "Failed to save the grade",
+  "Tell the tutor your grade so the explanations fit what you are learning.": "Tell the tutor your grade so the explanations fit what you are learning.",
+  "Could not save. Please try again.": "Could not save. Please try again."
 }

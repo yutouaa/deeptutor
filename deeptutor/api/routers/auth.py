@@ -322,6 +322,14 @@ class AdminCreateUserRequest(RegisterRequest):
     """
 
     preset: AccountPreset = "standard"
+    # 只有学生账号有年级（1 到 12，小学一年级到高三）；没填就是不知道。
+    grade: int | None = Field(default=None, ge=1, le=12, strict=True)
+
+
+class StudentGradeRequest(BaseModel):
+    """Payload for the grade endpoints; ``null`` clears it."""
+
+    grade: int | None = Field(default=None, ge=1, le=12, strict=True)
 
 
 class SetDisabledRequest(BaseModel):
@@ -376,6 +384,8 @@ class UserInfo(BaseModel):
     preset: AccountPreset = "standard"
     must_change_password: bool = False
     can_change_password: bool = False
+    # 学生的年级（1 到 12），别的账号和没填的学生是 None。
+    grade: int | None = None
 
 
 class LearnerProfileRequest(BaseModel):
@@ -1900,6 +1910,65 @@ async def put_learner_profile(
     return {"learner_profile": updated}
 
 
+def _require_own_student_account(current: TokenPayload) -> tuple[str, dict]:
+    """Resolve a self-service request to the signed-in student's own account."""
+
+    if current.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Student account required"
+        )
+    account = get_user_by_id(current.user_id)
+    if account is None or account[0] != current.username:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if str(account[1].get("preset") or "standard") != "student":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Student account required"
+        )
+    return account
+
+
+@router.put("/profile/grade")
+async def put_own_grade(
+    body: StudentGradeRequest,
+    current: TokenPayload = Depends(require_auth),
+) -> dict:
+    """A student sets or clears their own grade (1 to 12). Other accounts are refused."""
+    from deeptutor.multi_user.identity import set_student_grade
+
+    _require_own_student_account(current)
+    if not set_student_grade(current.username, body.grade):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    log_usage("student_grade", current.user_id, "self_update", {"grade": body.grade})
+    return {"ok": True, "grade": body.grade}
+
+
+@router.put("/users/{username}/grade")
+async def put_student_grade(
+    username: str,
+    body: StudentGradeRequest,
+    current: TokenPayload = Depends(require_admin),
+) -> dict:
+    """Admin: set or clear one student's grade (1 to 12)."""
+    from deeptutor.multi_user.identity import get_user, set_student_grade
+
+    user = get_user(username)
+    if (
+        user is None
+        or str(user.get("role") or "user") == "admin"
+        or str(user.get("preset") or "standard") != "student"
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+    if not set_student_grade(username, body.grade):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+    log_admin_action(
+        "student_grade_update",
+        target_user_id=str(user.get("id") or ""),
+        summary={"grade": body.grade},
+    )
+    logger.info("Admin '%s' set the grade of '%s' to %s", current.username, username, body.grade)
+    return {"ok": True, "username": username, "grade": body.grade}
+
+
 def _validation_message(exc: ValidationError) -> str:
     parts = []
     for error in exc.errors():
@@ -1914,6 +1983,12 @@ def _create_admin_user(
 ) -> dict:
     """Create one ordinary account through the shared admin provision path."""
     actor = current.username if current else "local"
+
+    if body.grade is not None and body.preset != "student":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only student accounts have a grade.",
+        )
 
     if POCKETBASE_ENABLED:
         if body.preset != "standard":
@@ -2013,10 +2088,25 @@ def _create_admin_user(
                 "Could not seed default language for student '%s'", body.username, exc_info=True
             )
 
+    if body.grade is not None:
+        from deeptutor.multi_user.identity import set_student_grade
+
+        # 年级是建号时顺手填的，填不进去不该让整个账号建不成：账号页和后台随时能补。
+        try:
+            set_student_grade(body.username, body.grade)
+        except Exception:
+            logger.warning(
+                "Could not store the grade of student '%s'", body.username, exc_info=True
+            )
+
     from deeptutor.multi_user.identity import set_must_change_password
 
     set_must_change_password(body.username, True)
-    log_admin_action("user_create", target_user_id=user_id, summary={"preset": preset})
+    log_admin_action(
+        "user_create",
+        target_user_id=user_id,
+        summary={"preset": preset, **({"grade": body.grade} if body.grade is not None else {})},
+    )
     logger.info(
         "Admin '%s' created user '%s' (role=%r, preset=%r)",
         actor,

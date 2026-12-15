@@ -26,6 +26,7 @@ from .book_permission import (
 from .learner_profile import normalize_profile
 from .models import VALID_PRESETS, VALID_ROLES, AccountPreset, Role, normalize_role
 from .paths import PROJECT_ROOT, SYSTEM_ROOT, migrate_legacy_multi_user_tree
+from .student_grades import normalize_grade, stored_grade
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,10 @@ def _canonical_record(
         record["book_permission"] = canonical_book_permission(value.get("book_permission"))
     if "learner_profile" in value:
         record["learner_profile"] = normalize_profile(value.get("learner_profile"))
+    # 学生的年级：只存合法的 1 到 12，没填的记录保持原样、不被重写。
+    grade = stored_grade(value.get("grade"))
+    if grade is not None:
+        record["grade"] = grade
     return record
 
 
@@ -424,6 +429,8 @@ def save_user(
         # Re-saving an account must never make its revoked logins valid again.
         if _token_version(existing):
             record["token_version"] = _token_version(existing)
+        if stored_grade(existing.get("grade")) is not None:
+            record["grade"] = existing["grade"]
         users[username] = record
         _write_users(users)
     return record
@@ -439,6 +446,7 @@ def public_user_info(username: str, record: dict[str, Any]) -> dict[str, Any]:
         "avatar": str(record.get("avatar") or ""),
         "preset": str(record.get("preset") or "standard"),
         "must_change_password": bool(record.get("must_change_password", False)),
+        "grade": stored_grade(record.get("grade")),
         "book_permission": public_permission_dict(
             normalize_book_permission(record.get("book_permission"))
         ),
@@ -488,6 +496,32 @@ def set_learner_profile(username: str, profile: dict[str, Any] | None) -> dict[s
         record["learner_profile"] = normalize_profile(profile)
         _write_users(users)
         return record["learner_profile"]
+
+
+def set_student_grade(username: str, grade: int | None) -> bool:
+    """Set or clear a student account's grade (1 to 12). False when it is not a student.
+
+    Only ``student`` accounts have a grade; an administrator or any other preset
+    is left untouched. ``ValueError`` for a value outside 1 to 12.
+    """
+    value = normalize_grade(grade)
+    if not USERS_FILE.exists():
+        return False
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        record = users.get(username)
+        if (
+            record is None
+            or str(record.get("role") or "user") == "admin"
+            or str(record.get("preset") or "standard") != "student"
+        ):
+            return False
+        if value is None:
+            record.pop("grade", None)
+        else:
+            record["grade"] = value
+        _write_users(users)
+    return True
 
 
 def set_book_permission(username: str, permission: BookPermission) -> bool:

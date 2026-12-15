@@ -307,6 +307,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/auth/profile/grade": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Put Own Grade
+     * @description A student sets or clears their own grade (1 to 12). Other accounts are refused.
+     */
+    readonly put: operations["put_own_grade_api_auth_profile_grade_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/auth/profile/learner-profile": {
     readonly parameters: {
       readonly query?: never;
@@ -524,6 +544,26 @@ export interface paths {
      *     password, where deleting the account would throw the student's work away.
      */
     readonly put: operations["set_user_disabled_api_auth_users__username__disabled_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/users/{username}/grade": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Put Student Grade
+     * @description Admin: set or clear one student's grade (1 to 12).
+     */
+    readonly put: operations["put_student_grade_api_auth_users__username__grade_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -13052,6 +13092,8 @@ export interface components {
      *     A preset configures an ordinary account; it never becomes a third role.
      */
     readonly AdminCreateUserRequest: {
+      /** Grade */
+      readonly grade?: number | null;
       /** Password */
       readonly password: string;
       /**
@@ -18825,6 +18867,14 @@ export interface components {
        */
       readonly todo: string;
     };
+    /**
+     * StudentGradeRequest
+     * @description Payload for the grade endpoints; ``null`` clears it.
+     */
+    readonly StudentGradeRequest: {
+      /** Grade */
+      readonly grade?: number | null;
+    };
     /** SubagentMessageRequest */
     readonly SubagentMessageRequest: {
       /**
@@ -20249,6 +20299,8 @@ export interface components {
        * @default false
        */
       readonly disabled: boolean;
+      /** Grade */
+      readonly grade?: number | null;
       /**
        * Id
        * @default
@@ -21153,6 +21205,8 @@ export type SchemaSoulTemplateUpdateRequest =
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
+export type SchemaStudentGradeRequest =
+  components["schemas"]["StudentGradeRequest"];
 export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
 export type SchemaSubagentSettingsPayload =
@@ -21856,6 +21910,45 @@ export interface operations {
       };
     };
   };
+  readonly put_own_grade_api_auth_profile_grade_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["StudentGradeRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly get_current_learner_profile_api_auth_profile_learner_profile_get: {
     readonly parameters: {
       readonly query?: never;
@@ -22271,6 +22364,47 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["SetDisabledRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly put_student_grade_api_auth_users__username__grade_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly username: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["StudentGradeRequest"];
       };
     };
     readonly responses: {

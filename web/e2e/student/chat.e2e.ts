@@ -36,6 +36,38 @@ async function ask(page: Page, text: string) {
 const answerFor = (page: Page, token: string) =>
   page.getByText(new RegExp(`${ANSWER}.*${token}`)).first();
 
+/** 回答那次调用：系统提示以「你是 DeepTutor」开头；起标题的调用同样是流式的，但没有这段提示。 */
+const isAnswerCall = (call: { contextText: string }) => call.contextText.includes("你是 DeepTutor");
+
+test.describe("年级进了辅导提示", () => {
+  test("管理员建号时填的年级随问题一起到模型；没填年级就没有这一块", async ({ page }) => {
+    const withGrade = await createStudent({ passwordChanged: true, grade: 8 });
+    await signInByApi(page, withGrade);
+    await page.goto("/chat");
+    await expect(composer(page)).toBeVisible();
+    const token = uniqueId("grade");
+    await ask(page, `${token} 这道题怎么做`);
+    await expect(answerFor(page, token)).toBeVisible();
+
+    const chat = (await relayCallsWith(token)).filter(isAnswerCall);
+    expect(chat.length).toBeGreaterThan(0);
+    expect(chat.every((call) => call.contextText.includes("初二"))).toBe(true);
+    expect(chat.every((call) => call.contextText.includes("grade_level"))).toBe(true);
+
+    await page.context().clearCookies();
+    const without = await createStudent({ passwordChanged: true });
+    await signInByApi(page, without);
+    await page.goto("/chat");
+    await expect(composer(page)).toBeVisible();
+    const plain = uniqueId("nograde");
+    await ask(page, `${plain} 这道题怎么做`);
+    await expect(answerFor(page, plain)).toBeVisible();
+    const calls = (await relayCallsWith(plain)).filter(isAnswerCall);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.some((call) => call.contextText.includes("grade_level"))).toBe(false);
+  });
+});
+
 test.describe("学生聊天", () => {
   test("连问两轮，回答都到，刷新后记录还在", async ({ page }) => {
     await openChat(page);

@@ -7507,5 +7507,12 @@
   "Tap \"Add\" at the top right. The icon now sits on your home screen.": "点右上角的「添加」，图标就在桌面上了。",
   "Tap the menu button of your browser (usually three dots at the top right).": "点浏览器的菜单按钮（一般在右上角，三个点）。",
   "Choose \"Add to home screen\" (some browsers call it \"Install app\").": "选「添加到主屏幕」（有的浏览器叫「安装应用」）。",
-  "Confirm. The icon now sits on your home screen.": "确认一下，图标就在桌面上了。"
+  "Confirm. The icon now sits on your home screen.": "确认一下，图标就在桌面上了。",
+  "Grade": "年级",
+  "Not set": "没选",
+  "Grade of {{username}}": "{{username}} 的年级",
+  "The tutor explains at this level. The student can change it on their account page.": "辅导会按这个年级讲。学生自己在账号页也能改。",
+  "Failed to save the grade": "没能保存年级",
+  "Tell the tutor your grade so the explanations fit what you are learning.": "告诉辅导老师你的年级，讲题会更贴合你正在学的内容。",
+  "Could not save. Please try again.": "没保存上，请再试一次。"
 }

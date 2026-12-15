@@ -4,6 +4,7 @@ import { memo } from "react";
 import { CreditCard, KeyRound, SlidersHorizontal, Trash2, UserCheck, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
+import { GradeSelect } from "@/features/student-shell/GradeSelect";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import type { UserRecord } from "@/lib/admin-api";
 import type { Language } from "@/lib/datetime";
@@ -18,6 +19,7 @@ export interface UserRowProps {
   lang: Language;
   onToggleSelect: (username: string) => void;
   onToggleExpand: (userId: string) => void;
+  onSetGrade: (user: UserRecord, grade: number | null) => void;
   onResetPassword: (user: UserRecord) => void;
   onEnable: (user: UserRecord) => void;
   onDisable: (user: UserRecord) => void;
@@ -35,6 +37,7 @@ export const UserRow = memo(function UserRow({
   lang,
   onToggleSelect,
   onToggleExpand,
+  onSetGrade,
   onResetPassword,
   onEnable,
   onDisable,
@@ -86,6 +89,21 @@ export const UserRow = memo(function UserRow({
           <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
             {t("Preset: {{preset}}", { preset: presetLabel(t, user.preset) })}
           </span>
+        )}
+      </td>
+      <td className="px-5 py-3 max-md:col-span-3 max-md:p-0">
+        {isStudent ? (
+          <label className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span className="md:hidden">{t("Grade")}</span>
+            <GradeSelect
+              value={user.grade}
+              onChange={(grade) => onSetGrade(user, grade)}
+              aria-label={t("Grade of {{username}}", { username: user.username })}
+              className="min-h-9 w-full max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-md:max-w-none"
+            />
+          </label>
+        ) : (
+          <span className="text-xs text-[var(--muted-foreground)] max-md:hidden">—</span>
         )}
       </td>
       <td className="px-5 py-3.5 text-[var(--muted-foreground)] max-md:col-span-3 max-md:p-0 max-md:text-xs">

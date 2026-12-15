@@ -12,6 +12,8 @@ export interface UserRecord {
   /** Avatar marker: "", "icon:<name>:<color>", or "img:<version>". */
   avatar?: string;
   preset?: AccountPreset;
+  /** A student's grade, 1 (小学一年级) to 12 (高三); null when not set or not a student. */
+  grade?: number | null;
   book_permission?: {
     create: boolean;
     default: "none" | "read";
@@ -191,6 +193,22 @@ export async function setUserDisabled(
   if (!res.ok) throw new Error(await refusalMessage(res, "Failed to update the account"));
 }
 
+/** Set (or, with null, clear) one student's grade (administrator only). */
+export async function setStudentGrade(
+  username: string,
+  grade: number | null,
+): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(`/api/auth/users/${encodeURIComponent(username)}/grade`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grade }),
+    },
+  );
+  if (!res.ok) throw new Error(await refusalMessage(res, "Failed to save the grade"));
+}
+
 export async function setUserRole(
   username: string,
   role: AccountRole,
@@ -221,11 +239,13 @@ export async function createUser(
   username: string,
   password: string,
   preset: AccountPreset = "standard",
+  grade: number | null = null,
 ): Promise<CreatedUser> {
   const res = await apiFetch(apiUrl("/api/auth/users"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password, preset }),
+    // 年级只有学生才有：别的账号不发这个字段（后端会拒绝）。
+    body: JSON.stringify({ username, password, preset, ...(grade != null ? { grade } : {}) }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

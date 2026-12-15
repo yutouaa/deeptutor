@@ -956,6 +956,7 @@ _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
     ("GET", "/api/auth/avatar/{user_id}"),
     ("GET", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/learner-profile"),
+    ("PUT", "/api/auth/profile/grade"),
     ("POST", "/api/auth/device/heartbeat"),
     ("POST", "/api/auth/session-handoff"),
 }

@@ -35,7 +35,7 @@ test("admin user creation sends the selected preset", () => {
   );
   assert.match(
     adminApi,
-    /body: JSON\.stringify\(\{ username, password, preset \}\)/,
+    /body: JSON\.stringify\(\{ username, password, preset, \.\.\.\(grade != null \? \{ grade \} : \{\}\) \}\)/,
   );
   assert.match(usersPage, /\["student", "standard", "learner", "custom"\]/);
   assert.match(usersPage, /aria-pressed=\{preset === value\}/);
