@@ -94,7 +94,7 @@ test.describe("学生错题本", () => {
     // 再练一道：回到聊天页，输入框里是一句话，没有自动发出去。
     const callsBefore = (await relayCallsWith(token)).length;
     await page.getByTestId("mistake-card").filter({ hasText: token }).getByRole("button", { name: "再练一道类似的" }).click();
-    await expect(page).toHaveURL(/\/chat$/);
+    await expect(page).toHaveURL(/\/chat(?:\?.*)?$/);
     await expect(composer(page)).toHaveValue(new RegExp(`再出一道类似的题.*${token}`, "s"));
     // 预填的话里带着原题，要是它自己发出去了，模型那边会多出带这个标记的调用。
     await page.waitForTimeout(1_000);
