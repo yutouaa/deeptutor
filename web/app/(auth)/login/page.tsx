@@ -1,11 +1,19 @@
 "use client";
 
 import { Suspense, useCallback, useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
 import { adoptStudentLanguage } from "@/features/student-shell/language";
-import { login, fetchAuthStatus, checkIsFirstUser, type LoginResult } from "@/lib/auth";
+import {
+  login,
+  fetchAuthStatus,
+  fetchSignupMode,
+  checkIsFirstUser,
+  type LoginResult,
+  type SignupMode,
+} from "@/lib/auth";
 import { shellProfileForStatus } from "@/lib/shell-profile";
 import {
   inheritLoginHash,
@@ -33,6 +41,7 @@ function LoginPageContent() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [signupMode, setSignupMode] = useState<SignupMode>("closed");
 
   function readableLoginError(result: LoginResult) {
     const message = result.error;
@@ -64,6 +73,7 @@ function LoginPageContent() {
         if (first) router.replace("/register");
       });
     });
+    void fetchSignupMode().then(setSignupMode);
   }, [router, resolvedNext]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -192,11 +202,20 @@ function LoginPageContent() {
         </form>
       </div>
 
-      {/* Accounts are handed out by the administrator: there is no sign-up to
-          offer, and the first-administrator setup redirects on its own above. */}
-      <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-        {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
-      </p>
+      {/* Accounts are handed out by the administrator unless they switched on
+          student sign-up; the first-administrator setup redirects on its own above. */}
+      {signupMode === "closed" ? (
+        <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
+          {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
+        </p>
+      ) : (
+        <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
+          {t("No account yet?")}{" "}
+          <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
+            {t("Create account")}
+          </Link>
+        </p>
+      )}
 
       <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">
         {t("DeepTutor · Agent-Native Learning")}

@@ -1,0 +1,165 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useTranslation } from "react-i18next";
+import { fetchAuthStatus, signup, type SignupMode } from "@/lib/auth";
+import { cn } from "@/shared/ui";
+import { adoptStudentLanguage } from "./language";
+import { signupErrorText, signupInputProblem } from "./signup-copy";
+
+// 与登录页、首个管理员的注册表单同一套输入框样式。
+const INPUT_CLASS = cn(
+  "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-sm",
+  "text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] transition-shadow",
+  "focus:border-transparent focus:outline-none focus:ring-2 focus:ring-[var(--primary)]",
+);
+const LABEL_CLASS = "mb-1.5 block text-sm font-medium text-[var(--foreground)]";
+
+/**
+ * 学生自助注册表单。建好账号就已经登录，直接进学习区；套餐由邀请码带上，
+ * 没有套餐时聊天页会提示「请联系管理员」，和管理员手建的账号一样。
+ */
+export function StudentSignupForm({
+  mode,
+  initialInviteCode = "",
+}: {
+  /** 只会是 "invite" 或 "open"：关闭时注册页根本不画这个表单。 */
+  mode: Exclude<SignupMode, "closed">;
+  /** 邀请链接 `/register?code=…` 带来的码，学生不用再抄一遍。 */
+  initialInviteCode?: string;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState(initialInviteCode);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (loading) return;
+    setError("");
+    const problem = signupInputProblem({ username, password, confirmPassword, inviteCode, mode });
+    if (problem) {
+      setError(t(problem));
+      return;
+    }
+    setLoading(true);
+    const result = await signup(username.trim(), password, inviteCode);
+    if (!result.ok) {
+      setError(signupErrorText(t, result));
+      setLoading(false);
+      return;
+    }
+    // 先问一遍「我是谁」：新账号的外壳（学生版）要在画第一帧之前就定下来，
+    // 界面语言也要换成账号自己的（建号时写的中文）。
+    await fetchAuthStatus();
+    await adoptStudentLanguage();
+    router.replace("/");
+  }
+
+  return (
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <label htmlFor="signup-code" className={LABEL_CLASS}>
+            {mode === "invite" ? t("Invite code") : t("Invite code (optional)")}
+          </label>
+          <input
+            id="signup-code"
+            name="invite_code"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            required={mode === "invite"}
+            value={inviteCode}
+            onChange={(e) => setInviteCode(e.target.value)}
+            className={cn(INPUT_CLASS, "font-mono tracking-wider")}
+            placeholder="XXXX-XXXX-XXXX"
+          />
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+            {mode === "invite"
+              ? t("Ask your teacher or administrator for an invite code.")
+              : t("If you were given an invite code, enter it here to get your plan.")}
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="signup-username" className={LABEL_CLASS}>
+            {t("Username")}
+          </label>
+          <input
+            id="signup-username"
+            name="username"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            required
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className={INPUT_CLASS}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="signup-password" className={LABEL_CLASS}>
+            {t("Password")}
+          </label>
+          <input
+            id="signup-password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={INPUT_CLASS}
+            placeholder="••••••••"
+          />
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("At least 8 characters")}</p>
+        </div>
+
+        <div>
+          <label htmlFor="signup-confirm" className={LABEL_CLASS}>
+            {t("Confirm password")}
+          </label>
+          <input
+            id="signup-confirm"
+            name="confirm_password"
+            type="password"
+            autoComplete="new-password"
+            required
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className={INPUT_CLASS}
+            placeholder="••••••••"
+          />
+        </div>
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300"
+          >
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {loading ? t("Creating account…") : t("Create account")}
+        </button>
+      </form>
+    </div>
+  );
+}

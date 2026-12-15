@@ -41,6 +41,10 @@ class MultipleAdminsError(ValueError):
     """Raised when persisted data violates the single-admin invariant."""
 
 
+class UsernameTakenError(ValueError):
+    """Raised by an exclusive create when the username (any letter case) exists."""
+
+
 AUTH_DIR = SYSTEM_ROOT / "auth"
 USERS_FILE = AUTH_DIR / "users.json"
 SECRET_FILE = AUTH_DIR / "auth_secret"
@@ -366,7 +370,19 @@ def save_user(
     hashed_password: str,
     role: Role = "user",
     preset: AccountPreset = "standard",
+    *,
+    exclusive: bool = False,
 ) -> dict[str, Any]:
+    """Create or update an account record.
+
+    ``exclusive`` is for creating an account on behalf of someone who is not signed
+    in (self-service signup). Without it this is an upsert: an existing username
+    keeps its id and gets the new password hash, and the first account of an empty
+    store becomes the administrator. Both are wrong for a public endpoint, so an
+    exclusive create refuses an existing username (letter case ignored, so "Amy" and
+    "amy" cannot coexist), never produces an administrator, and does the check and
+    the write under the same lock so two requests cannot both win a name.
+    """
     # The parent directory is created by ``_write_users`` inside its guarded
     # block, so a first boot on an unwritable volume answers the same 503 as any
     # other write failure instead of raising a raw OSError from here.
@@ -394,6 +410,17 @@ def save_user(
         # bootstrap admin's own username adopts it into the store instead, and
         # must keep the admin role.
         account_exists = bool(users) or (bool(env_username) and env_username != username)
+        if exclusive:
+            wanted = username.casefold()
+            taken = [name for name in users if name.casefold() == wanted]
+            if env_username and env_username.casefold() == wanted:
+                taken.append(env_username)
+            if taken:
+                raise UsernameTakenError("Username already taken")
+            if not account_exists:
+                raise ValueError(
+                    "An exclusive create cannot make the first (administrator) account"
+                )
         existing = users.get(username) or {}
         existing_role = normalize_role(str(existing.get("role") or "user"))
         requested_role = normalize_role(str(role))

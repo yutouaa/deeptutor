@@ -86,6 +86,29 @@ def log_admin_action(
     _write(payload)
 
 
+def log_signup(
+    action: str,
+    target_user_id: str,
+    summary: dict[str, Any] | None = None,
+) -> None:
+    """Record a self-service signup: nobody is signed in, so the actor is "signup".
+
+    Kept next to the admin actions so the audit file shows when each account came
+    from a signup and which invite code or mode let it in (never a password).
+    """
+    payload: dict[str, Any] = {
+        "time": datetime.now(timezone.utc).isoformat(),
+        "actor_id": "signup",
+        "actor_username": "signup",
+        "actor_role": "anonymous",
+        "action": action,
+        "target_user_id": target_user_id,
+    }
+    if summary:
+        payload["summary"] = summary
+    _write(payload)
+
+
 def log_system_event(
     action: str,
     target_user_id: str | None = None,

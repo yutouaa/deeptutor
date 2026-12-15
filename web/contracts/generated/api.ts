@@ -442,6 +442,151 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/auth/signup": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Signup
+     * @description Create a student account for someone who is not signed in.
+     *
+     *     Whether this works at all, and whether it needs an invite code, is the admin's
+     *     switch (``GET /signup/status``). The account is always a ``student``, never an
+     *     administrator, and is signed in on success. An invite code can carry a plan that
+     *     is opened right away; in open mode the admin may name a trial plan instead.
+     */
+    readonly post: operations["signup_api_auth_signup_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/admin": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Signup Admin Overview
+     * @description Admin: the switch, the trial plan, and every invite code with who used it.
+     */
+    readonly get: operations["signup_admin_overview_api_auth_signup_admin_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/invites": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Signup Admin Create Invite
+     * @description Admin: make an invite code, optionally carrying a plan, a use limit and an expiry.
+     */
+    readonly post: operations["signup_admin_create_invite_api_auth_signup_invites_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/invites/{code}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /**
+     * Signup Admin Delete Invite
+     * @description Admin: remove a revoked, expired or used-up code from the list.
+     */
+    readonly delete: operations["signup_admin_delete_invite_api_auth_signup_invites__code__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/invites/{code}/revoke": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Signup Admin Revoke Invite
+     * @description Admin: stop an invite code from working; accounts already made with it stay.
+     */
+    readonly post: operations["signup_admin_revoke_invite_api_auth_signup_invites__code__revoke_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/settings": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Signup Admin Update Settings
+     * @description Admin: switch the mode, set or clear the open-mode trial plan, set the daily limit.
+     */
+    readonly put: operations["signup_admin_update_settings_api_auth_signup_settings_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/signup/status": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Signup Status
+     * @description Public: which signup mode is on, so the sign-in and signup pages know what to offer.
+     */
+    readonly get: operations["signup_status_api_auth_signup_status_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/auth/status": {
     readonly parameters: {
       readonly query?: never;
@@ -18763,6 +18908,66 @@ export interface components {
     readonly SidebarNavOrderUpdate: {
       readonly nav_order: components["schemas"]["SidebarNavOrder"];
     };
+    /**
+     * SignupInviteRequest
+     * @description Admin payload for POST /signup/invites.
+     */
+    readonly SignupInviteRequest: {
+      /** Expires In Days */
+      readonly expires_in_days?: number | null;
+      /**
+       * Label
+       * @default
+       */
+      readonly label: string;
+      /**
+       * Max Uses
+       * @default 1
+       */
+      readonly max_uses: number;
+      readonly plan?: components["schemas"]["SignupPlanRef"] | null;
+    };
+    /**
+     * SignupPlanRef
+     * @description A saved plan template version that a signup activates.
+     */
+    readonly SignupPlanRef: {
+      /** Template Id */
+      readonly template_id: string;
+      /** Version */
+      readonly version: number;
+    };
+    /**
+     * SignupRequest
+     * @description Self-service signup payload. The account is always a student.
+     */
+    readonly SignupRequest: {
+      /** Invite Code */
+      readonly invite_code?: string | null;
+      /** Password */
+      readonly password: string;
+      /** Username */
+      readonly username: string;
+    };
+    /**
+     * SignupSettingsRequest
+     * @description Admin payload for PUT /signup/settings; omitted fields stay as they are.
+     */
+    readonly SignupSettingsRequest: {
+      /**
+       * Clear Open Plan
+       * @default false
+       */
+      readonly clear_open_plan: boolean;
+      /**
+       * Mode
+       * @enum {unknown}
+       */
+      readonly mode?: "closed" | "invite" | "open";
+      /** Open Daily Limit */
+      readonly open_daily_limit?: number | null;
+      readonly open_plan?: components["schemas"]["SignupPlanRef"] | null;
+    };
     /** SkillInstallPayload */
     readonly SkillInstallPayload: {
       /**
@@ -21160,6 +21365,12 @@ export type SchemaSidebarDescriptionUpdate =
 export type SchemaSidebarNavOrder = components["schemas"]["SidebarNavOrder"];
 export type SchemaSidebarNavOrderUpdate =
   components["schemas"]["SidebarNavOrderUpdate"];
+export type SchemaSignupInviteRequest =
+  components["schemas"]["SignupInviteRequest"];
+export type SchemaSignupPlanRef = components["schemas"]["SignupPlanRef"];
+export type SchemaSignupRequest = components["schemas"]["SignupRequest"];
+export type SchemaSignupSettingsRequest =
+  components["schemas"]["SignupSettingsRequest"];
 export type SchemaSkillInstallPayload =
   components["schemas"]["SkillInstallPayload"];
 export type SchemaSoulCreateRequest =
@@ -22126,6 +22337,250 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_api_auth_signup_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SignupRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_admin_overview_api_auth_signup_admin_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_admin_create_invite_api_auth_signup_invites_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SignupInviteRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_admin_delete_invite_api_auth_signup_invites__code__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly code: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_admin_revoke_invite_api_auth_signup_invites__code__revoke_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly code: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_admin_update_settings_api_auth_signup_settings_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SignupSettingsRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly signup_status_api_auth_signup_status_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
         };
       };
     };
