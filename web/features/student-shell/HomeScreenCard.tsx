@@ -91,7 +91,7 @@ export function HomeScreenCard() {
             <button
               type="button"
               onClick={() => void install()}
-              className="mt-3 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+              className="mt-3 min-h-11 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium sm:min-h-10 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
             >
               {t("Add to home screen")}
             </button>
