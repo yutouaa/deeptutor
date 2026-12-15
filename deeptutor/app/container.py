@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from typing import Any
 
@@ -181,6 +182,14 @@ class ApplicationContainer:
                     await self._recover_user_workspaces(seen)
                 finally:
                     activity.close()
+        # 不属于任何回合的调用（建议、定时任务、记忆整理）崩溃后留下的占用，回合恢复找不到：
+        # 一并清扫成待核对。账本出错不能拖垮回合恢复。
+        try:
+            from deeptutor.services.plans.store import sweep_stale_attempts_if_due
+
+            await asyncio.to_thread(sweep_stale_attempts_if_due)
+        except Exception:
+            logging.getLogger(__name__).exception("Failed to sweep stale plan attempts")
 
     async def _recover_user_workspaces(self, seen: set[str]) -> None:
         from deeptutor.services.workspace import get_content_workspace_service

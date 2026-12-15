@@ -178,6 +178,7 @@ export function previewErrorKey(error: unknown): string {
  */
 const attemptReasonKeys: Record<string, string> = {
   worker_lost: "The server restarted or stopped while this call was running, so its final usage is unknown.",
+  stale_in_flight: "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.",
   reliable_final_usage_missing: "The provider did not return a reliable final usage figure.",
   usage_categories_invalid: "The usage figures include a category this plan does not price.",
   upper_bound_exceeded: "The final usage was higher than the points reserved for the call.",

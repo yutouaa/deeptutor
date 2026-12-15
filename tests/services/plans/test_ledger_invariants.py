@@ -145,7 +145,7 @@ def test_random_operations_keep_every_pool_reconcilable(plan_store, template, cl
             ["reserve"] * 5
             + ["send"] * 4
             + ["settle"] * 5
-            + ["pending", "reject", "release", "resolve", "resolve"]
+            + ["pending", "reject", "release", "resolve", "resolve", "sweep"]
             + ["addon", "upgrade", "clock", "clock", "clock", "restore", "renew"]
         )
         log.append(action)
@@ -176,6 +176,9 @@ def test_random_operations_keep_every_pool_reconcilable(plan_store, template, cl
             plan_store.resolve_pending(
                 a["attempt_id"], "admin", rng.choice(["charge_upper_bound", "release"]), "walk"
             )
+        elif action == "sweep":
+            # 清扫崩溃遗留的占用：不论多久的门槛，点数池都不能因此变化。
+            plan_store.sweep_stale_attempts(rng.choice([0, 3600, WEEK_SECONDS]))
         elif action == "addon":
             apply(plan_store, f"addon{next(counter)}", package, "addon", snap())
         elif action == "upgrade":

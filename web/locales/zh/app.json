@@ -7428,5 +7428,6 @@
   "Check the model's context window in Settings, Models, then restore.": "到「设置」的「模型」里检查这个模型填的上下文窗口，再恢复。",
   "Check that the provider turns thinking off for this model, then restore.": "确认供应商对这个模型真的关了思考，再恢复。",
   "Some of your points are still being confirmed. If this lasts, please contact the administrator.": "你有一部分点数还在确认中。如果一直这样，请联系管理员。",
-  "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "这个模板保存之后价格又变过了。请把模板重新保存一次，让它用上现在的价格，再重新预览。"
+  "The prices changed after this template was saved. Save the template again so it uses the current prices, then review again.": "这个模板保存之后价格又变过了。请把模板重新保存一次，让它用上现在的价格，再重新预览。",
+  "The call was still waiting for its final usage after 30 minutes, usually because the server stopped while it ran.": "这次调用等了 30 分钟还没有最终用量，通常是服务器在它运行时停了。"
 }
