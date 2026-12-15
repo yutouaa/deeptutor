@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b3f6195bd30d75cdb4757dc69c761f92de67b71085b711b9f37a86d62c311775",
+  "fingerprint": "5449f29209dc5cd2476bb06d0e999e4ac637fba7273d4bea26f2f5ea80c4f741",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -29,6 +29,14 @@
       {
         "path": "/pricing",
         "name": "pricing_versions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/pricing/models",
+        "name": "pricing_models",
         "kind": "http",
         "methods": [
           "GET"

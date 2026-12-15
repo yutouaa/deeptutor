@@ -19,16 +19,21 @@ const snapshot = {
   addons: [{ grant_id: "grant-1", template_id: "addon", version: 1, name: "Standard add-on", granted_at: "2026-10-12T00:00:00Z", expires_at: "2026-10-31T00:00:00Z", issued_units: "5000000", consumed_units: "0", reserved_units: "0", expired_units: "0", available_units: "5000000", pending_units: "0" }],
   totals: { addon_available_units: "5000000", held_units: "10000000", pending_units: "10000000", normal_available_units: "0", admission_available_units: "5000000" },
 };
-const mocks = vi.hoisted(() => ({ admin: vi.fn(), save: vi.fn(), preview: vi.fn(), action: vi.fn(), query: vi.fn(), push: vi.fn(), pricing: vi.fn(), pricePreview: vi.fn(), priceSave: vi.fn(), conversionSave: vi.fn(), rates: vi.fn(), zh: false }));
+const mocks = vi.hoisted(() => ({ admin: vi.fn(), save: vi.fn(), preview: vi.fn(), action: vi.fn(), query: vi.fn(), push: vi.fn(), pricing: vi.fn(), pricePreview: vi.fn(), priceSave: vi.fn(), conversionSave: vi.fn(), rates: vi.fn(), models: vi.fn(), zh: false }));
 const translate = (key: string) => mocks.zh ? (zh as Record<string, string>)[key] ?? key : key;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate, i18n: { language: "en" } }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/auth", () => ({ fetchAuthStatus: vi.fn(async () => ({ authenticated: true, enabled: true, is_admin: true, role: "admin", user_id: "admin" })) }));
-vi.mock("@/features/plans/api", async original => ({ ...(await original<typeof import("@/features/plans/api")>()), fetchAdminPlans: mocks.admin, saveTemplate: mocks.save, previewPlanAction: mocks.preview, applyPlanAction: mocks.action, fetchPlanOperation: mocks.query, fetchPricing: mocks.pricing, previewPricing: mocks.pricePreview, savePriceVersion: mocks.priceSave, saveConversionVersion: mocks.conversionSave, previewModelRates: mocks.rates }));
+vi.mock("@/features/plans/api", async original => ({ ...(await original<typeof import("@/features/plans/api")>()), fetchAdminPlans: mocks.admin, saveTemplate: mocks.save, previewPlanAction: mocks.preview, applyPlanAction: mocks.action, fetchPlanOperation: mocks.query, fetchPricing: mocks.pricing, previewPricing: mocks.pricePreview, savePriceVersion: mocks.priceSave, saveConversionVersion: mocks.conversionSave, previewModelRates: mocks.rates, fetchPricingModels: mocks.models }));
+const pricingModels = [
+  { profile_id: "profile", model_id: "tutor", model_name: "Tutor", profile_name: "Relay", provider_name: "openai", supplier_model: "exact-model", reason: "" },
+  { profile_id: "profile", model_id: "second", model_name: "Second", profile_name: "Relay", provider_name: "openai", supplier_model: "second-model", reason: "" },
+];
 const higher = { ...snapshot.plan, template_id: "higher", level: 2, total_units: "150000000", weekly_units: "50000000", name: "Higher", version: 3, revision: 3 };
 beforeEach(() => {
   mocks.zh = false;
   mocks.pricing.mockResolvedValue(pricingIndex);
+  mocks.models.mockResolvedValue({ models: pricingModels });
   mocks.pricePreview.mockResolvedValue({ document: priceDocument, blockers: [], differences: { added: [{ profile_id: "profile", model_id: "tutor" }], changed: [], missing: [], mapping_changed: [] }, preview_digest: "review-digest", binding_proofs: {}, conversion_version: "conversion-v1", points_per_cny: "7" });
   mocks.priceSave.mockResolvedValue({ ...priceVersion, version: "price-v2", revision: 2 });
   mocks.conversionSave.mockResolvedValue({ ...conversionVersion, version: "conversion-v2", revision: 2 });
@@ -244,13 +249,20 @@ it.each(["revision_conflict", "unrecognized_provider_error", "constructor"])("sh
   expect(screen.getByLabelText(zh.Name)).toBeEnabled();
 });
 
-async function openPricing() {
+async function openPricingForm() {
   const mounted = render(<PlansWorkspace />);
   await screen.findByRole("button", { name: /Starter · v1/ });
   fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Preserved plan draft" } });
-  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
-  await screen.findByRole("region", { name: "CNY cost price import" });
+  fireEvent.click(screen.getByRole("button", { name: "Set CNY cost prices" }));
+  await screen.findByRole("region", { name: "CNY cost prices" });
+  return mounted;
+}
+// 其余用例走手写 JSON 这条路；价格表单自己的用例在文件末尾。
+async function openPricing() {
+  const mounted = await openPricingForm();
+  fireEvent.click(screen.getByRole("button", { name: "JSON (advanced)" }));
+  await screen.findByLabelText("JSON price document");
   return mounted;
 }
 
@@ -363,8 +375,8 @@ it.each(["price", "conversion"] as const)("retains the %s operation snapshot thr
   expect(screen.queryByText("PRIVATE_CREDENTIAL_SENTINEL")).toBeNull();
   mounted.unmount();
   render(<PlansWorkspace />);
-  await screen.findByRole("button", { name: "Import CNY cost prices" });
-  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
+  await screen.findByRole("button", { name: "Set CNY cost prices" });
+  fireEvent.click(screen.getByRole("button", { name: "Set CNY cost prices" }));
   expect(screen.getByRole("button", { name: "Resend the same operation" })).toBeDisabled();
   mocks.query.mockResolvedValueOnce({ operation_id: original.operation_id, status: "complete", result: kind === "price" ? priceVersion : conversionVersion });
   fireEvent.click(screen.getByRole("button", { name: "Confirm original result" }));
@@ -501,10 +513,13 @@ it.each(["price", "conversion"])("locks economic writes when the %s pending rece
   const damaged = "{damaged original receipt";
   sessionStorage.setItem(`dt:plans:pending:admin:${kind}`, damaged);
   render(<PlansWorkspace />);
-  await screen.findByRole("button", { name: "Import CNY cost prices" });
-  fireEvent.click(screen.getByRole("button", { name: "Import CNY cost prices" }));
+  await screen.findByRole("button", { name: "Set CNY cost prices" });
+  fireEvent.click(screen.getByRole("button", { name: "Set CNY cost prices" }));
   await screen.findByText("The pending operation could not be restored. Check the original operation before trying again.");
-  expect(screen.getByLabelText("JSON price document")).toBeDisabled();
+  await screen.findByRole("region", { name: "Second" });
+  expect(within(screen.getByRole("region", { name: "Second" })).getByRole("button", { name: "Set a price" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Validate and review price differences" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "JSON (advanced)" })).toBeDisabled();
   expect(screen.getByLabelText("Points per CNY yuan (N)")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
@@ -520,7 +535,7 @@ it("locks the original template writes without deleting an unreadable receipt", 
   render(<PlansWorkspace />);
   await screen.findByText("The pending operation could not be restored. Check the original operation before trying again.");
   expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Import CNY cost prices" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Set CNY cost prices" })).toBeDisabled();
   fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
   expect(mocks.save).not.toHaveBeenCalled();
   expect(sessionStorage.getItem("dt:plans:pending:admin")).toBe(damaged);
@@ -620,4 +635,151 @@ it("explains next to the model list why a catalog model cannot be put on a plan"
   expect(screen.getByText("Declare this model's context window to sell it")).toBeInTheDocument();
   // The sellable model is still the only one that can be ticked.
   expect(screen.getAllByRole("checkbox", { name: /Tutor/ })).toHaveLength(1);
+});
+
+// ---- 价格表单 ----
+const card = (name: string) => screen.getByRole("region", { name });
+async function openForm() {
+  await openPricingForm();
+  await screen.findByRole("region", { name: "Second" });
+}
+const sentDocument = () => JSON.parse(mocks.pricePreview.mock.calls.at(-1)![0].document);
+
+it("shows the saved price of a model and an empty card for one without a price", async () => {
+  await openForm();
+  expect(screen.getByRole("button", { name: "Price form" })).toHaveAttribute("aria-pressed", "true");
+  const tutor = card("Tutor");
+  expect(within(tutor).getByDisplayValue("https://example.invalid/prices")).toBeInTheDocument();
+  expect(within(tutor).getByLabelText("Price category: input · CNY per million tokens")).toHaveValue("0.123456");
+  expect(within(tutor).getByLabelText("Price category: cache_read · CNY per million tokens")).toHaveValue("0.010001");
+  expect(within(tutor).getByText("openai · exact-model")).toBeInTheDocument();
+  expect(within(card("Second")).getByText("No price yet. A model without a price cannot be put in a plan.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("JSON price document")).toBeNull();
+});
+
+it("builds the price document from the form, leaving the untouched model exactly as saved", async () => {
+  await openForm();
+  const second = card("Second");
+  fireEvent.click(within(second).getByRole("button", { name: "Set a price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByText("Fix the highlighted fields first.");
+  expect(within(second).getByText("Enter the web page the prices came from, starting with http:// or https://.")).toBeInTheDocument();
+  expect(within(second).getAllByText("Enter the price in yuan, with at most 6 decimals.")).toHaveLength(2);
+  expect(mocks.pricePreview).not.toHaveBeenCalled();
+  fireEvent.change(within(second).getByLabelText("Price source page"), { target: { value: "https://relay.example/prices" } });
+  fireEvent.change(within(second).getByLabelText("Price category: input · CNY per million tokens"), { target: { value: "2" } });
+  fireEvent.change(within(second).getByLabelText("Price category: output · CNY per million tokens"), { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByRole("button", { name: "Save price version" });
+  const document = sentDocument();
+  expect(mocks.pricePreview.mock.calls[0][0]).toMatchObject({ base_price_version: "price-v1", expected_revision: 1 });
+  expect(document.entries).toHaveLength(2);
+  expect(document.entries[0]).toEqual(priceDocument.entries[0]);
+  expect(document.entries[1]).toMatchObject({ provider_name: "openai", profile_id: "profile", model_id: "second", supplier_model: "second-model", source_url: "https://relay.example/prices" });
+  expect(document.entries[1].pricing.categories.input).toEqual({ status: "priced", price_cny: "2.000000" });
+  expect(document.entries[1].pricing.categories.reasoning).toMatchObject({ status: "included", included_in: "output" });
+  expect(document.entries[1].effective_from).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00Z$/);
+});
+
+it("saves the form's document with the server digest, then shows the new version's prices", async () => {
+  await openForm();
+  fireEvent.change(within(card("Tutor")).getByLabelText("Price category: output · CNY per million tokens"), { target: { value: "0.3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByRole("button", { name: "Save price version" });
+  expect(sentDocument().entries[0].pricing.categories.output).toEqual({ status: "priced", price_cny: "0.300000" });
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await screen.findByText("Price version saved · price-v2");
+  const body = mocks.priceSave.mock.calls[0][0];
+  expect(body).toMatchObject({ base_price_version: "price-v1", expected_revision: 1, preview_digest: "review-digest", save_as: "ready" });
+  expect(JSON.parse(body.document).entries[0].pricing.categories.output.price_cny).toBe("0.300000");
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("does not review an empty form, and changing a field drops a stale review", async () => {
+  await openForm();
+  fireEvent.click(within(card("Tutor")).getByRole("button", { name: "Remove this price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByText("Set a price for at least one model before reviewing.");
+  expect(mocks.pricePreview).not.toHaveBeenCalled();
+  fireEvent.click(within(card("Tutor")).getByRole("button", { name: "Set a price" }));
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByRole("button", { name: "Save price version" });
+  fireEvent.change(within(card("Tutor")).getByLabelText("Price category: input · CNY per million tokens"), { target: { value: "0.2" } });
+  expect(screen.queryByRole("button", { name: "Save price version" })).toBeNull();
+});
+
+it("offers only the inclusions the meter understands and asks for a basis when one is used", async () => {
+  await openForm();
+  fireEvent.click(within(card("Second")).getByRole("button", { name: "Set a price" }));
+  const second = card("Second");
+  expect(within(second).getByLabelText("Price category: reasoning")).toHaveValue("included");
+  expect(within(within(second).getByLabelText("Price category: reasoning")).getAllByRole("option").map(option => option.textContent)).toEqual(["Billed at the output price", "Priced separately", "Not used by this model"]);
+  expect(within(within(second).getByLabelText("Price category: cache_write")).getAllByRole("option").map(option => option.textContent)).toEqual(["Billed at the input price", "Priced separately", "Not used by this model"]);
+  expect(within(second).queryByLabelText("Price category: input")).toBeNull();
+  fireEvent.change(within(second).getByLabelText("Price category: cache_read"), { target: { value: "priced" } });
+  expect(within(second).getByLabelText("Price category: cache_read · CNY per million tokens")).toBeInTheDocument();
+  fireEvent.change(within(second).getByLabelText("Basis for the choices above"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByText("Say where this comes from.");
+});
+
+it("keeps a price the form cannot express exactly as saved and lets the admin drop it", async () => {
+  const daily = { ...priceDocument.entries[0], pricing: { kind: "daily_bands", timezone: "UTC", bands: [] } };
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, price_versions: [{ ...priceVersion, document: { ...priceDocument, entries: [daily] } }] });
+  await openForm();
+  const tutor = card("Tutor");
+  expect(within(tutor).getByText(/uses conditions the form cannot show/)).toBeInTheDocument();
+  fireEvent.click(within(card("Second")).getByRole("button", { name: "Set a price" }));
+  fireEvent.change(within(card("Second")).getByLabelText("Price source page"), { target: { value: "https://relay.example/prices" } });
+  fireEvent.change(within(card("Second")).getByLabelText("Price category: input · CNY per million tokens"), { target: { value: "1" } });
+  fireEvent.change(within(card("Second")).getByLabelText("Price category: output · CNY per million tokens"), { target: { value: "2" } });
+  fireEvent.click(screen.getByRole("button", { name: "Validate and review price differences" }));
+  await screen.findByRole("button", { name: "Save price version" });
+  expect(sentDocument().entries[0]).toEqual(daily);
+  fireEvent.click(within(tutor).getByRole("button", { name: "Remove this price" }));
+  expect(within(tutor).getByText("Removed from the new version.")).toBeInTheDocument();
+});
+
+it("shows the model a catalog entry cannot bind with its reason, without fields", async () => {
+  mocks.models.mockResolvedValue({ models: [{ ...pricingModels[1], provider_name: "", supplier_model: "", reason: "The catalog model is unavailable" }] });
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, price_versions: [] , latest_price_version: null, current_price_version: null, price_revision: 0 });
+  await openForm();
+  expect(within(card("Second")).getByText(/This model cannot be priced yet/)).toHaveTextContent("The catalog model is unavailable");
+  expect(within(card("Second")).queryByRole("button", { name: "Set a price" })).toBeNull();
+});
+
+it("switches to the JSON view with the generated document and back again without losing an edit", async () => {
+  await openForm();
+  fireEvent.change(within(card("Tutor")).getByLabelText("Price category: input · CNY per million tokens"), { target: { value: "0.5" } });
+  fireEvent.click(screen.getByRole("button", { name: "JSON (advanced)" }));
+  const textarea = await screen.findByLabelText("JSON price document");
+  expect(JSON.parse((textarea as HTMLTextAreaElement).value).entries[0].pricing.categories.input.price_cny).toBe("0.500000");
+  fireEvent.change(textarea, { target: { value: (textarea as HTMLTextAreaElement).value.replace("0.500000", "0.600000") } });
+  fireEvent.click(screen.getByRole("button", { name: "Price form" }));
+  expect(await screen.findByLabelText("Price category: input · CNY per million tokens")).toHaveValue("0.600000");
+  fireEvent.click(screen.getByRole("button", { name: "JSON (advanced)" }));
+  fireEvent.change(await screen.findByLabelText("JSON price document"), { target: { value: "{not json" } });
+  fireEvent.click(screen.getByRole("button", { name: "Price form" }));
+  await screen.findByText("Enter a valid JSON price document.");
+  expect(screen.getByLabelText("JSON price document")).toBeInTheDocument();
+});
+
+it("falls back to the JSON view when the model list cannot be loaded", async () => {
+  mocks.models.mockRejectedValue(new Error("offline"));
+  await openPricingForm();
+  await screen.findByText("The model list could not be loaded, so the form is unavailable. Refresh, or use the JSON view.");
+  expect(screen.getByLabelText("JSON price document")).toBeInTheDocument();
+});
+
+it("speaks Chinese in the form", async () => {
+  mocks.zh = true;
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.click(screen.getByRole("button", { name: zh["Set CNY cost prices"] }));
+  const second = await screen.findByRole("region", { name: "Second" });
+  fireEvent.click(within(second).getByRole("button", { name: zh["Set a price"] }));
+  expect(within(second).getByLabelText(zh["Price category: reasoning"])).toHaveDisplayValue(zh["Billed at the output price"]);
+  expect(screen.getByRole("button", { name: zh["JSON (advanced)"] })).toBeInTheDocument();
 });

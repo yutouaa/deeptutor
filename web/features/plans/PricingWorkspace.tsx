@@ -1,18 +1,25 @@
 "use client";
 
 /* Hallmark · component: 套餐页价格核对工作区 · 复用原主题、字体及交互组件。 */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { inputClass } from "@/components/settings/shared";
 import { randomUuid } from "@/lib/random-uuid";
 import { ApiError } from "@/shared/api/errors";
 import { browserStorage } from "@/shared/storage";
 import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
-import { fetchPlanOperation, operationIsUnknown, planErrorKey, previewPricing, saveConversionVersion, savePriceVersion } from "./api";
-import { entrySummary, findEntry } from "./pricing-summary";
-import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex } from "./types";
+import { fetchPlanOperation, fetchPricingModels, operationIsUnknown, planErrorKey, previewPricing, saveConversionVersion, savePriceVersion } from "./api";
+import PriceForm from "./PriceForm";
+import { buildDocument, hasIssues, pickFields, rowsFor, sameFields, type PriceRow, type RowFields } from "./price-form";
+import { entrySummary, findEntry, type JsonRecord } from "./pricing-summary";
+import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, PricingModelOption } from "./types";
 
 type Kind = "price" | "conversion";
+/** 价格文本能读成对象就返回对象，读不了（空、坏 JSON、数组）返回 null。 */
+function parseObject(text: string | undefined): JsonRecord | null {
+  if (!text?.trim()) return null;
+  try { const value: unknown = JSON.parse(text); return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null; } catch { return null; }
+}
 type Pending = { kind: "price"; body: PriceSaveRequest; text: string } | { kind: "conversion"; body: ConversionSaveRequest; text: string };
 type Props = {
   catalog: PricingIndex | null; storageKey: string; active: boolean; blocked: boolean;
@@ -35,7 +42,26 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   const [confirm, setConfirm] = useState<"ready" | "draft" | "conversion" | null>(null);
   const [restoreFailed, setRestoreFailed] = useState(false);
   const [conversionReview, setConversionReview] = useState<Omit<ConversionSaveRequest, "operation_id"> | null>(null);
-  const dirty = text !== savedText || points !== savedPoints || !!pending.price || !!pending.conversion || restoreFailed;
+  // 价格有两种填法：表单（默认）和直接改 JSON。表单是 JSON 的一个视图：点「校对」时才生成文档，
+  // 之后的预览、保存、挂起快照都和手写 JSON 走同一条路，服务端照旧是唯一的裁判。
+  const [mode, setMode] = useState<"form" | "json">("form");
+  const [models, setModels] = useState<PricingModelOption[] | null>(null);
+  const [modelsFailed, setModelsFailed] = useState(false);
+  const [form, setForm] = useState<{ seed: JsonRecord | null; edits: Record<string, RowFields> }>({ seed: null, edits: {} });
+  const [showIssues, setShowIssues] = useState(false);
+  const loadModels = useCallback(() => fetchPricingModels().then(result => { setModels(result.models); setModelsFailed(false); }, () => setModelsFailed(true)), []);
+  useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
+  const showForm = mode === "form" && !!models;
+  const showJson = mode === "json" || (modelsFailed && !models);
+  const savedDocument = useMemo(() => catalog?.price_versions.find(version => version.version === catalog.latest_price_version)?.document ?? null, [catalog]);
+  const defaultEvidence = t("As stated on the supplier's price page");
+  const pendingSeed = useMemo(() => parseObject(pending.price?.text), [pending.price?.text]);
+  const seed = pending.price ? pendingSeed : form.seed;
+  const baseRows = useMemo(() => models ? rowsFor(models, savedDocument, seed, defaultEvidence) : [], [models, savedDocument, seed, defaultEvidence]);
+  const savedRows = useMemo(() => models && seed ? rowsFor(models, savedDocument, null, defaultEvidence) : baseRows, [models, savedDocument, seed, defaultEvidence, baseRows]);
+  const rows = useMemo(() => baseRows.map(row => form.edits[row.key] ? { ...row, ...form.edits[row.key] } : row), [baseRows, form.edits]);
+  const formDirty = rows.length !== savedRows.length || rows.some((row, index) => row.key !== savedRows[index].key || !sameFields(row, savedRows[index]));
+  const dirty = (showForm ? formDirty : text !== savedText) || points !== savedPoints || !!pending.price || !!pending.conversion || restoreFailed;
   const writeBlocked = blocked || restoreFailed;
   useEffect(() => onStateChange({ dirty, pending: !!pending.price || !!pending.conversion || restoreFailed }), [dirty, pending.price, pending.conversion, restoreFailed, onStateChange]);
   useEffect(() => {
@@ -64,7 +90,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   const finish = async (item: Pending, result: PriceVersion | ConversionVersion) => {
     persist(item.kind);
     setCanResend(current => ({ ...current, [item.kind]: false }));
-    if (item.kind === "price") { setSavedText(item.text); setReview(null); }
+    if (item.kind === "price") { setSavedText(item.text); setReview(null); setForm({ seed: null, edits: {} }); setShowIssues(false); }
     else setSavedPoints(item.text);
     setNotice(current => ({ ...current, [item.kind]: `${t(item.kind === "price" ? "Price version saved" : "Conversion rule version saved")} · ${result.version}` }));
     setConfirm(null);
@@ -110,17 +136,45 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   };
   const preview = async () => {
     if (!catalog) return;
+    let documentText = text;
+    if (showForm) {
+      setShowIssues(true); setReview(null);
+      if (!rows.some(row => row.enabled)) { setError(t("Set a price for at least one model before reviewing.")); return; }
+      if (hasIssues(rows)) { setError(t("Fix the highlighted fields first.")); return; }
+      documentText = JSON.stringify(buildDocument(rows, new Date()));
+      setText(documentText);
+    }
     setBusy(current => ({ ...current, price: true })); setError(""); setReview(null);
     try {
       try {
-        const parsed: unknown = JSON.parse(text);
+        const parsed: unknown = JSON.parse(documentText);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid JSON object");
       } catch { setError(t("Enter a valid JSON price document.")); return; }
       // Preserve duplicate keys and numeric spellings for the authoritative parser.
-      const request = { base_price_version: catalog.latest_price_version, expected_revision: catalog.price_revision, document: text };
+      const request = { base_price_version: catalog.latest_price_version, expected_revision: catalog.price_revision, document: documentText };
       setReview({ request, preview: await previewPricing(request) });
     } catch (cause) { setError(t(planErrorKey(cause))); }
     finally { setBusy(current => ({ ...current, price: false })); }
+  };
+  const changeRow = (row: PriceRow, patch: Partial<RowFields>) => {
+    setForm(current => ({ ...current, edits: { ...current.edits, [row.key]: { ...pickFields(row), ...patch } } }));
+    setReview(null); setError("");
+  };
+  const toJson = () => {
+    const document = buildDocument(rows, new Date());
+    const generated = (document.entries as unknown[]).length ? JSON.stringify(document, null, 2) : "";
+    setText(generated);
+    if (!formDirty) setSavedText(generated);
+    setReview(null); setError(""); setMode("json");
+  };
+  const toForm = () => {
+    let next: JsonRecord | null = null;
+    if (text.trim()) {
+      next = parseObject(text);
+      if (!next) { setError(t("Enter a valid JSON price document.")); return; }
+    }
+    setForm({ seed: next, edits: {} });
+    setReview(null); setError(""); setShowIssues(false); setMode("form");
   };
   const pointsValid = /^[0-9]{1,18}$/.test(points) && BigInt(points) > BigInt(0);
   const reviewCurrent = !!review && review.request.base_price_version === catalog?.latest_price_version && review.request.expected_revision === catalog?.price_revision;
@@ -150,20 +204,29 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
     return <div key={index} className="break-words [overflow-wrap:anywhere]"><p>{identity.profile_id} / {identity.model_id}</p><p className="text-xs text-muted-foreground">{entrySummary(baseDocument, previous, t)} → {entrySummary(review.preview.document, current, t)}</p></div>;
   });
   const confirmBusy = confirm === "conversion" ? !!busy.conversion : !!busy.price;
-  return <section hidden={!active} className="min-w-0 space-y-6" aria-label={t("CNY cost price import")}>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost price import")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</Button></div>
+  return <section hidden={!active} className="min-w-0 space-y-6" aria-label={t("CNY cost prices")}>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost prices")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</Button></div>
     {error && <InlineAlert tone="danger">{error}</InlineAlert>}
     {!catalog && <p role="status">{t("Pricing versions are unavailable. Refresh before saving.")}</p>}
-    <Button variant="secondary" disabled={!!busy.price || !!busy.conversion} onClick={() => void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions"))))}>{t("Refresh pricing versions")}</Button>
+    <Button variant="secondary" disabled={!!busy.price || !!busy.conversion} onClick={() => { void loadModels(); void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions")))); }}>{t("Refresh pricing versions")}</Button>
     <section className="min-w-0 space-y-4" aria-label={t("Price versions")}>
       <p className="break-all text-sm">{t("Current ready price version")}: {catalog?.current_price_version ?? "—"} · {t("Latest saved price version")}: {catalog?.latest_price_version ?? "—"}</p>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("Price entry method")}>
+        <Button size="sm" variant={mode === "form" ? "primary" : "secondary"} aria-pressed={mode === "form"} disabled={writeBlocked || !!busy.price || !!pending.price} onClick={() => { if (mode === "json") toForm(); }}>{t("Price form")}</Button>
+        <Button size="sm" variant={mode === "json" ? "primary" : "secondary"} aria-pressed={mode === "json"} disabled={writeBlocked || !!busy.price || !!pending.price} onClick={() => { if (mode === "form") { if (showForm) toJson(); else setMode("json"); } }}>{t("JSON (advanced)")}</Button>
+      </div>
+      {mode === "form" && !models && !modelsFailed && <p role="status" className="text-sm text-muted-foreground">{t("Loading the model list…")}</p>}
+      {mode === "form" && !models && modelsFailed && <InlineAlert tone="warning">{t("The model list could not be loaded, so the form is unavailable. Refresh, or use the JSON view.")}</InlineAlert>}
       <fieldset disabled={writeBlocked || !!busy.price || !!pending.price || !catalog} className="space-y-4">
+        {showForm && <PriceForm rows={rows} showIssues={showIssues} onChange={changeRow} />}
+        {showJson && <>
         <Field label={t("JSON price file")} hint={t("Import a JSON file or paste its contents. No supplier request is made.")}><input type="file" accept=".json,application/json" className={inputClass} onChange={event => {
           const file = event.target.files?.[0]; if (!file) return;
           void file.text().then(value => { setText(value); setReview(null); setError(""); }).catch(() => setError(t("Unable to read the JSON file.")));
         }} /></Field>
         <Field label={t("JSON price document")} hint={t("Use schema_version 1, currency CNY, unit 1M_tokens and entries with source, binding and all five category states.")}><textarea rows={12} className={`${inputClass} min-w-0 resize-y`} value={text} spellCheck={false} onChange={event => { setText(event.target.value); setReview(null); }} /></Field>
-        <Button disabled={!text.trim()} loading={!!busy.price} onClick={() => void preview()}>{t("Validate and review price differences")}</Button>
+        </>}
+        <Button disabled={showForm ? false : !text.trim()} loading={!!busy.price} onClick={() => void preview()}>{t("Validate and review price differences")}</Button>
       </fieldset>
       {review && <div className="min-w-0 space-y-4" aria-label={t("Price review")}>
         {!reviewCurrent && <InlineAlert tone="warning">{t("Pricing versions changed. Refresh and preview again before saving.")}</InlineAlert>}
