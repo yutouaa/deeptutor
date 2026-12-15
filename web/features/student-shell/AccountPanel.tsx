@@ -15,6 +15,7 @@ import {
   hasAcknowledgedAiNotice,
   markPasswordChanged,
 } from "./first-login";
+import { HomeScreenCard } from "./HomeScreenCard";
 import { STUDENT_HOME } from "./routes";
 
 const INPUT_CLASS =
@@ -209,8 +210,13 @@ export function AccountPanel() {
 
       <AiNoticePanel />
 
-      {/* 第一次登录时先把密码和须知办完，不拿别的事分心。 */}
-      {firstLogin ? null : <StudentWechatCard />}
+      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。 */}
+      {firstLogin ? null : (
+        <>
+          <StudentWechatCard />
+          <HomeScreenCard />
+        </>
+      )}
 
       {firstLogin ? (
         <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
