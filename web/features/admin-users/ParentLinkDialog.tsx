@@ -179,7 +179,7 @@ export function ParentLinkDialog({
             <textarea
               ref={messageRef}
               readOnly
-              rows={5}
+              rows={8}
               value={message}
               aria-label={t("Message to send")}
               onFocus={(event) => event.currentTarget.select()}
