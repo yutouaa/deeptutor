@@ -35,7 +35,7 @@ pre-commit run --all-files
 
 `.github/workflows/student-guard.yml` 对每个进 `develop` 的 PR 和每次推送到 `develop` 跑三个任务：`backend`（分层检查 import-linter 加 `check_architecture.py`、本 fork 自己代码的 ruff、学生、套餐、计量、会话、运行时、接口、阅读扩展、伙伴这几组 pytest，Python 3.11）、`web`（`contracts:check`、`architecture:check`、`typecheck`、`i18n:parity`、`npm run lint`、节点测试、`vitest --maxWorkers=2 --retry=1`）、`web-build`（`npm run build`）。另有独立的 `.github/workflows/student-e2e.yml`（同样对每个进 `develop` 的 PR 和每次推送）：用真浏览器点学生和管理员的主流程，后端和前端是真的、模型是模拟中转站，约 12 分钟；本机怎么跑见 `web/e2e/student/README.md`（`npm run e2e:student:build` 之后 `npm run e2e:student`）。`modules.yml`（wheel-lifecycle）和 `docs.yml`（content-checks）仍只对各自的路径触发；`PR Auto-Labeler`、`Site Dispatch` 一直是 `startup_failure`，不用管。
 
-下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：整个仓库的 `ruff check` / `ruff format --check`（本 fork 自己的代码那份清单在 backend 任务里已守住，上游文件的红不去改）、`npm run i18n:audit`、`npm run perf:check`（`/chat` 的 JS 超过预算）、`tests/i18n`。
+下面这些在 `develop` 上本来就是红的，没有放进上面的任务，各是一项单独的清理，不要让它们挡住学生版的 PR：整个仓库的 `ruff check` / `ruff format --check`（本 fork 自己的代码那份清单在 backend 任务里已守住，上游文件的红不去改）、`npm run i18n:audit`、`npm run perf:check` 里的 co-writer 两条路由（超预算；聊天页和根外壳已经压进预算，由 `web-build` 里的 `--only=/chat,/chat/[sessionId]` 一步守着）、`tests/i18n`。
 
 `npm run lint` 里 `react-hooks/set-state-in-effect` 是错误：effect 里调用一个在第一个 `await` 之前就设置状态的函数会让 CI 挂。先取数、在 `.then(...)` 里设状态；读地址参数用 `useSearchParams` 加 `<Suspense>`。
 

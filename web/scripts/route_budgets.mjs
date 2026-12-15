@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // 和 build.mjs 一样认 DEEPTUTOR_NEXT_DIST_DIR，方便对着另一个构建目录量体积。
+// `--only=/chat,/chat/[sessionId]` 只检查（并只对它们判失败）列出的路由，根外壳照常检查；
+// 其余路由仍然会量，用来算出根外壳。
 const NEXT_OUTPUT_DIR = path.resolve(WEB_ROOT, process.env.DEEPTUTOR_NEXT_DIST_DIR || ".next");
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
@@ -21,8 +23,8 @@ const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "nex
 // 516KB for the co-writer document and 1440KB for the reading session;
 // both routes already exceeded their limits before the ModelGo change.
 const ROUTE_TARGETS = [
-  { route: "/chat", requestPath: "/chat", budgetKb: 1_120 },
-  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_120 },
+  { route: "/chat", requestPath: "/chat", budgetKb: 1_060 },
+  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_060 },
   { route: "/settings", requestPath: "/settings", budgetKb: 840 },
   { route: "/knowledge-bases", requestPath: "/knowledge-bases", budgetKb: 550 },
   { route: "/co-writer", requestPath: "/co-writer", budgetKb: 470 },
@@ -39,7 +41,9 @@ const ROUTE_TARGETS = [
   },
 ];
 
-const ROOT_SHELL_BUDGET_KB = 390;
+// 2026-12-15：英文文案整包（约 290KB）挪出根外壳、改成按需加载后，根外壳从 377KB 降到 88KB，
+// 聊天页从 1252KB 降到 1037KB；预算跟着收紧，免得有人把整包英文又塞回根外壳。
+const ROOT_SHELL_BUDGET_KB = 110;
 const SERVER_TIMEOUT_MS = 20_000;
 
 function assertBuildPresent() {
@@ -175,7 +179,18 @@ function printRow(label, sizeKb, budgetKb) {
   return failed;
 }
 
+function onlyRoutes() {
+  const flag = process.argv.find((argument) => argument.startsWith("--only="));
+  if (!flag) return null;
+  const routes = flag.slice("--only=".length).split(",").filter(Boolean);
+  const known = new Set(ROUTE_TARGETS.map((target) => target.route));
+  const unknown = routes.filter((route) => !known.has(route));
+  if (unknown.length) throw new Error(`--only names routes the script does not measure: ${unknown.join(", ")}`);
+  return new Set(routes);
+}
+
 async function main() {
+  const only = onlyRoutes();
   assertBuildPresent();
   const buildManifest = JSON.parse(fs.readFileSync(BUILD_MANIFEST_PATH, "utf8"));
   const frameworkChunks = new Set([
@@ -201,6 +216,7 @@ async function main() {
     console.log("Route budgets (raw production JS; framework and root app shell excluded):");
     let failed = false;
     for (const row of rows) {
+      if (only && !only.has(row.route)) continue;
       const routeChunks = difference(row.chunks, frameworkChunks, appShellChunks);
       failed = printRow(row.route, kb(sumChunkSizes(routeChunks)), row.budgetKb) || failed;
     }
