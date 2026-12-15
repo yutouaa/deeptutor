@@ -1,5 +1,5 @@
 {
-  "fingerprint": "32beee9f448c9b9618bd4119eaee0141d2d89e961d7fc2cbb9d5c10673f05967",
+  "fingerprint": "cc0c18315b927976b68bd14599a3d25f54a22754967c4216f6f4a30e998bdcd1",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -327,6 +327,16 @@
         ]
       }
     ],
+    "deeptutor.api.routers.parent_view:router": [
+      {
+        "path": "/{token}",
+        "name": "read_parent_view",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      }
+    ],
     "deeptutor.api.routers.auth:router": [
       {
         "path": "/openai-codex/callback",
@@ -598,6 +608,38 @@
         "kind": "http",
         "methods": [
           "PUT"
+        ]
+      },
+      {
+        "path": "/users/{username}/parent-link",
+        "name": "get_parent_link",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/users/{username}/parent-link",
+        "name": "create_parent_link",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/users/{username}/parent-link",
+        "name": "revoke_parent_link",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/profile/parent-link",
+        "name": "get_own_parent_link_status",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       },
       {

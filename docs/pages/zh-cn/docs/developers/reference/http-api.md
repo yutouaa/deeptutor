@@ -1015,6 +1015,10 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/auth/users/{username}/learner-profile` |
 | `PUT` | `/api/auth/profile/grade` |
 | `PUT` | `/api/auth/users/{username}/grade` |
+| `GET` | `/api/auth/users/{username}/parent-link` |
+| `POST` | `/api/auth/users/{username}/parent-link` |
+| `DELETE` | `/api/auth/users/{username}/parent-link` |
+| `GET` | `/api/auth/profile/parent-link` |
 | `POST` | `/api/auth/users` |
 | `POST` | `/api/auth/users/import` |
 | `DELETE` | `/api/auth/users/{username}` |
@@ -1440,3 +1444,4 @@ openapi-python-client generate --path deeptutor.openapi.json
 - `deeptutor.api.routers.plans:router`
 - `deeptutor.api.routers.courses:router`
 - `deeptutor.api.routers.wechat:router`
+- `deeptutor.api.routers.parent_view:router`

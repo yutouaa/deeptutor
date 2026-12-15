@@ -569,6 +569,12 @@ _router_loader.include(
     tags=["wechat"],
     dependencies=_auth,
 )
+# 家长凭链接口令看孩子的使用情况：不用登录，口令自己就是凭据，没有口令认证通过的请求读不到任何东西。
+_router_loader.include(
+    "deeptutor.api.routers.parent_view:router",
+    prefix="/api/parent-view",
+    tags=["parent-view"],
+)
 mount_module_routes(app, _router_loader)
 
 @app.get("/")

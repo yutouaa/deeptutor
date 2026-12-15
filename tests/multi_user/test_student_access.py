@@ -735,6 +735,10 @@ _MOUNTED_BY_MAIN = {
     "deeptutor.api.routers.wechat:router": {"prefix": "/api/wechat", "tags": ["wechat"]},
 }
 
+# ``main.py`` 自己挂、不带任何登录守卫的路由器：家长凭链接口令看孩子的使用情况。它里面有哪些
+# 路由、读到什么，由 ``tests/multi_user/test_parent_links.py`` 钉住（只有一条 GET，口令不对一律 404）。
+_PUBLIC_BY_MAIN = {"deeptutor.api.routers.parent_view:router"}
+
 _STUDENT_REACHABLE: set[tuple[str, str]] = {
     # 自己的对话：列表、搜索、读取、改名、整理、删除和回收站。
     ("GET", "/api/sessions"),
@@ -851,7 +855,9 @@ def test_every_router_main_mounts_by_itself_is_accounted_for():
     }
     # ``modules:router`` 只列出模块清单，登录即可读，对学生没有可用的东西。
     unaccounted = set(_router_loader.records) - manifest_refs - set(_MOUNTED_BY_MAIN)
-    assert unaccounted <= {"deeptutor.api.routers.modules:router"}, sorted(unaccounted)
+    assert unaccounted <= {"deeptutor.api.routers.modules:router"} | _PUBLIC_BY_MAIN, sorted(
+        unaccounted
+    )
 
 
 def test_the_routes_a_student_can_reach_are_the_ones_listed(student_payload):
@@ -968,6 +974,7 @@ _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
     ("GET", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/grade"),
+    ("GET", "/api/auth/profile/parent-link"),
     ("POST", "/api/auth/device/heartbeat"),
     ("POST", "/api/auth/session-handoff"),
 }

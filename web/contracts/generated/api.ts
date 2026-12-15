@@ -351,6 +351,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/auth/profile/parent-link": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Own Parent Link Status
+     * @description A student asks whether a parent link is switched on for them. Never returns the address.
+     */
+    readonly get: operations["get_own_parent_link_status_api_auth_profile_parent_link_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/auth/profile/password": {
     readonly parameters: {
       readonly query?: never;
@@ -732,6 +752,34 @@ export interface paths {
     readonly put: operations["put_learner_profile_api_auth_users__username__learner_profile_put"];
     readonly post?: never;
     readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/auth/users/{username}/parent-link": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Parent Link
+     * @description Admin: the student's parent link (usage page that needs no sign-in), if there is one.
+     */
+    readonly get: operations["get_parent_link_api_auth_users__username__parent_link_get"];
+    readonly put?: never;
+    /**
+     * Create Parent Link
+     * @description Admin: make a new parent link for a student. A link made earlier stops working.
+     */
+    readonly post: operations["create_parent_link_api_auth_users__username__parent_link_post"];
+    /**
+     * Revoke Parent Link
+     * @description Admin: switch a student's parent link off. The address stops working at once.
+     */
+    readonly delete: operations["revoke_parent_link_api_auth_users__username__parent_link_delete"];
     readonly options?: never;
     readonly head?: never;
     readonly patch?: never;
@@ -5892,6 +5940,23 @@ export interface paths {
      *         Statistics information
      */
     readonly get: operations["get_statistics_api_notebooks_statistics_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/parent-view/{token}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read Parent View */
+    readonly get: operations["read_parent_view_api_parent_view__token__get"];
     readonly put?: never;
     readonly post?: never;
     readonly delete?: never;
@@ -17539,6 +17604,57 @@ export interface components {
       /** Token */
       readonly token: string;
     };
+    /**
+     * ParentDay
+     * @description 一天（北京时间的日历日，``YYYY-MM-DD``）的提问次数。
+     */
+    readonly ParentDay: {
+      /** Date */
+      readonly date: string;
+      /** Questions */
+      readonly questions: number;
+    };
+    /** ParentPeriod */
+    readonly ParentPeriod: {
+      /** Days */
+      readonly days: number;
+      /** Questions */
+      readonly questions: number;
+    };
+    /**
+     * ParentQuota
+     * @description 额度摘要：只有百分比和日期，没有点数。
+     */
+    readonly ParentQuota: {
+      /** Expires At */
+      readonly expires_at?: string | null;
+      /** Plan Name */
+      readonly plan_name?: string | null;
+      /** Reset At */
+      readonly reset_at?: string | null;
+      /** State */
+      readonly state: string;
+      /** Total Percent */
+      readonly total_percent?: number | null;
+      /** Week Percent */
+      readonly week_percent?: number | null;
+    };
+    /** ParentViewResponse */
+    readonly ParentViewResponse: {
+      /** Daily */
+      readonly daily: readonly components["schemas"]["ParentDay"][];
+      /** Generated At */
+      readonly generated_at: string;
+      /** Grade */
+      readonly grade?: number | null;
+      /** Last Asked At */
+      readonly last_asked_at?: string | null;
+      readonly quota?: components["schemas"]["ParentQuota"] | null;
+      readonly recent: components["schemas"]["ParentPeriod"];
+      /** Student Name */
+      readonly student_name: string;
+      readonly week: components["schemas"]["ParentPeriod"];
+    };
     /** PartnerGroupMessageRequest */
     readonly PartnerGroupMessageRequest: {
       /** Content */
@@ -21264,6 +21380,11 @@ export type SchemaPageIndexConfigUpdate =
   components["schemas"]["PageIndexConfigUpdate"];
 export type SchemaPairRequest = components["schemas"]["PairRequest"];
 export type SchemaPairResponse = components["schemas"]["PairResponse"];
+export type SchemaParentDay = components["schemas"]["ParentDay"];
+export type SchemaParentPeriod = components["schemas"]["ParentPeriod"];
+export type SchemaParentQuota = components["schemas"]["ParentQuota"];
+export type SchemaParentViewResponse =
+  components["schemas"]["ParentViewResponse"];
 export type SchemaPartnerGroupMessageRequest =
   components["schemas"]["PartnerGroupMessageRequest"];
 export type SchemaPartnerInvocationActionRequest =
@@ -22251,6 +22372,41 @@ export interface operations {
       };
     };
   };
+  readonly get_own_parent_link_status_api_auth_profile_parent_link_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly change_password_api_auth_profile_password_put: {
     readonly parameters: {
       readonly query?: never;
@@ -22957,6 +23113,117 @@ export interface operations {
         readonly "application/json": components["schemas"]["LearnerProfileRequest"];
       };
     };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_parent_link_api_auth_users__username__parent_link_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly username: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_parent_link_api_auth_users__username__parent_link_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly username: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly revoke_parent_link_api_auth_users__username__parent_link_delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly username: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {
@@ -34232,6 +34499,37 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_parent_view_api_parent_view__token__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path: {
+        readonly token: string;
+      };
+      readonly cookie?: never;
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ParentViewResponse"];
         };
       };
       /** @description Validation Error */
