@@ -1006,8 +1006,6 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/auth/profile/learner-profile` |
 | `GET` | `/api/auth/users/{username}/learner-profile` |
 | `PUT` | `/api/auth/users/{username}/learner-profile` |
-| `PUT` | `/api/auth/profile/grade` |
-| `PUT` | `/api/auth/users/{username}/grade` |
 | `POST` | `/api/auth/users` |
 | `POST` | `/api/auth/users/import` |
 | `DELETE` | `/api/auth/users/{username}` |

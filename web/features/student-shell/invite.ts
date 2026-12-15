@@ -1,6 +1,6 @@
 import type { TFunction, i18n as I18n } from "i18next";
 
-import { ensureLanguage } from "@/i18n/init";
+import { ensureLanguage } from "@/i18n/core";
 
 /** The beta is for Chinese-speaking classes, so this is the language a student reads. */
 export const STUDENT_INVITE_LANGUAGE = "zh" as const;

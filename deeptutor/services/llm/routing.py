@@ -476,10 +476,12 @@ def _client_for(config: Any) -> Any:
                 )
             )
             _STATE.clients[cache_key] = (weakref.ref(loop), client)
-            # shortcut: 被挤出去的客户端不主动关闭，交给垃圾回收；循环很多时改成像 provider_factory 那样显式关闭。
-            while len(_STATE.clients) > CLIENT_CACHE_SIZE:
-                _STATE.clients.popitem(last=False)
+        # 刚放进去的、刚用过的，都先排到队尾再淘汰最老的。这个键可能早就在表里（旧循环的 id 被新循环复用），
+        # 重新赋值不改它的位置：它正好是最老的一条时，先淘汰会把刚放进去的这一条自己挤掉，随后 KeyError。
         _STATE.clients.move_to_end(cache_key)
+        # shortcut: 被挤出去的客户端不主动关闭，交给垃圾回收；循环很多时改成像 provider_factory 那样显式关闭。
+        while len(_STATE.clients) > CLIENT_CACHE_SIZE:
+            _STATE.clients.popitem(last=False)
     return client
 
 
