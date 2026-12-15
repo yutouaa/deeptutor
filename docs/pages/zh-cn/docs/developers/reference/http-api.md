@@ -992,6 +992,13 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/auth/logout` |
 | `POST` | `/api/auth/register` |
 | `GET` | `/api/auth/is_first_user` |
+| `GET` | `/api/auth/signup/status` |
+| `POST` | `/api/auth/signup` |
+| `GET` | `/api/auth/signup/admin` |
+| `PUT` | `/api/auth/signup/settings` |
+| `POST` | `/api/auth/signup/invites` |
+| `POST` | `/api/auth/signup/invites/{code}/revoke` |
+| `DELETE` | `/api/auth/signup/invites/{code}` |
 | `GET` | `/api/auth/profile` |
 | `PUT` | `/api/auth/profile` |
 | `PUT` | `/api/auth/profile/avatar` |

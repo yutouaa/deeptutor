@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the admin shell", () => {
-  it("has one navigation landmark with the four admin sections and the page body", async () => {
+  it("has one navigation landmark with the five admin sections and the page body", async () => {
     await mount("/admin");
 
     const navs = screen.getAllByRole("navigation");
@@ -56,6 +56,7 @@ describe("the admin shell", () => {
     expect(within(navs[0]).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/admin",
       "/admin/users",
+      "/admin/signup",
       "/admin/access",
       "/admin/plans",
     ]);

@@ -225,6 +225,100 @@ export async function register(
   }
 }
 
+/** What the administrator switched student self-signup to. */
+export type SignupMode = "closed" | "invite" | "open";
+
+/**
+ * Whether anyone may create a student account on their own, and whether that
+ * needs an invite code. Anything unexpected reads as "closed": the pages only
+ * offer a sign-up they are sure the server will take.
+ */
+export async function fetchSignupMode(): Promise<SignupMode> {
+  try {
+    const res = await apiFetch(apiUrl("/api/auth/signup/status"), {
+      skipAuthRedirect: true,
+    });
+    if (!res.ok) return "closed";
+    const data = (await res.json()) as { mode?: unknown };
+    return data.mode === "invite" || data.mode === "open" ? data.mode : "closed";
+  } catch {
+    return "closed";
+  }
+}
+
+export interface SignupResult {
+  ok: boolean;
+  /** Stable refusal code from the server (`invite_invalid`, `username_taken`, …). */
+  code?: string;
+  error?: string;
+  status?: number;
+  /** For a 429: how long until the sign-up page takes another try, from `Retry-After`. */
+  retryAfterSeconds?: number;
+  /** The plan the new account was given, when an invite code or the trial carried one. */
+  planName?: string | null;
+  planActivated?: boolean;
+}
+
+/**
+ * Create a student account for the person at this browser and sign them in.
+ * `inviteCode` is required while the mode is "invite" and optional in "open".
+ */
+export async function signup(
+  username: string,
+  password: string,
+  inviteCode?: string,
+): Promise<SignupResult> {
+  try {
+    const res = await apiFetch(apiUrl("/api/auth/signup"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username,
+        password,
+        ...(inviteCode?.trim() ? { invite_code: inviteCode.trim() } : {}),
+      }),
+      // A refusal here is a form error, not an expired session.
+      skipAuthRedirect: true,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      invalidateAuthStatusCache();
+      // The previous visitor's shell must not paint for the new account.
+      clearShellProfileHint();
+      broadcastAuthBoundary();
+      return {
+        ok: true,
+        planName: typeof data.plan_name === "string" ? data.plan_name : null,
+        planActivated: Boolean(data.plan_activated),
+      };
+    }
+    const detail = data?.detail;
+    const structured =
+      detail && typeof detail === "object" && !Array.isArray(detail)
+        ? (detail as { code?: unknown; message?: unknown })
+        : null;
+    const retryAfter = Number.parseInt(res.headers?.get("Retry-After") ?? "", 10);
+    return {
+      ok: false,
+      status: res.status,
+      // A 422 is the server's own check of the username or password.
+      code:
+        typeof structured?.code === "string"
+          ? structured.code
+          : res.status === 422
+            ? "invalid_input"
+            : undefined,
+      error:
+        typeof structured?.message === "string"
+          ? structured.message
+          : extractDetail(detail),
+      ...(retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+    };
+  } catch {
+    return { ok: false, error: "Could not reach the server" };
+  }
+}
+
 /**
  * Check whether the user store is empty (first user will become admin).
  */
