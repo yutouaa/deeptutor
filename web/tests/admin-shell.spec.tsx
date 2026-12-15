@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the admin shell", () => {
-  it("has one navigation landmark with the four admin sections and the page body", async () => {
+  it("has one navigation landmark with the five admin sections and the page body", async () => {
     await mount("/admin");
 
     const navs = screen.getAllByRole("navigation");
@@ -58,6 +58,7 @@ describe("the admin shell", () => {
       "/admin/users",
       "/admin/access",
       "/admin/plans",
+      "/admin/wechat",
     ]);
     expect(screen.getByText("page body")).toBeTruthy();
     // The way back to the learning area is always reachable, on a phone too.

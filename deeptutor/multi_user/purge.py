@@ -3,7 +3,7 @@
 只有两样东西会留下：套餐流水（点数账本，要留着对账）和管理员操作审计日志（"谁在什么时候
 删了谁"的唯一凭据）。两者都不含聊天内容。
 
-个人数据分在三处，清理必须都到，否则"删了"只是一句空话：
+个人数据分在四处，清理必须都到，否则"删了"只是一句空话：
 
 * ``data/users/<uid>``：这个账号自己的工作区，里面有聊天库、记忆、笔记、知识库。没设
   ``DEEPTUTOR_WORKSPACE_ROOT`` 时，学生传的照片也在这里。
@@ -13,6 +13,8 @@
   ``services/workspace/catalog.py`` 的 ``_deployment_content_root`` 相同，
   ``tests/multi_user/test_student_data_purge.py`` 钉住这一点。
 * ``data/system`` 下按账号 id 命名的小文件和小目录：授权、密钥、MCP 配置、命令行应用偏好。
+* ``data/system/wechat``：学生绑过的微信机器人（令牌、网关状态）和没扫完的二维码。这几份记录是
+  所有学生共用的文件，不能整个删，只能按账号摘掉（``wechat_bindings.remove_student``）。
 
 删除不可逆，所以这里宁可拒绝也不冒险：
 
@@ -36,7 +38,7 @@ import re
 import shutil
 import uuid
 
-from . import grants, paths
+from . import grants, paths, wechat_bindings
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,7 @@ AREA_GRANT = "grant"
 AREA_SECRETS = "secrets"
 AREA_MCP = "mcp_config"
 AREA_CLI_APPS = "cli_app_prefs"
+AREA_WECHAT = "wechat"
 
 
 @dataclass(frozen=True)
@@ -133,9 +136,22 @@ def purge_student_data(user_id: str) -> PurgeResult:
             if area not in failed:
                 failed.append(area)
 
+    try:
+        if wechat_bindings.remove_student(user_id):
+            removed.append(AREA_WECHAT)
+    except (wechat_bindings.BindingStorageError, OSError):
+        logger.exception("Could not remove the WeChat bots of account %s", user_id)
+        failed.append(AREA_WECHAT)
+
     # 清完再核对一遍：对话还在进行时，晚到的写入可能把目录又建了出来。
     for area, parent, name in _targets(user_id):
         if area not in failed and os.path.lexists(parent / name):
             logger.error("The %s data of account %s is still there after the purge", area, user_id)
             failed.append(area)
+    try:
+        if AREA_WECHAT not in failed and wechat_bindings.has_student(user_id):
+            logger.error("The WeChat bots of account %s are still there after the purge", user_id)
+            failed.append(AREA_WECHAT)
+    except (wechat_bindings.BindingStorageError, OSError):
+        failed.append(AREA_WECHAT)
     return PurgeResult(removed=tuple(removed), failed=tuple(failed))
