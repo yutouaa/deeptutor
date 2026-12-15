@@ -2337,6 +2337,103 @@ async def put_student_grade(
     return {"ok": True, "username": username, "grade": body.grade}
 
 
+def _parent_link_view(link) -> dict:
+    """What the admin sees of a parent link: where it lives and since when. No token in logs."""
+    if link is None:
+        return {"active": False, "path": None, "created_at": None}
+    return {"active": True, "path": f"/parent/{link.token}", "created_at": link.created_at}
+
+
+def _student_for_parent_link(username: str) -> dict:
+    from deeptutor.multi_user.identity import get_user
+
+    user = get_user(username)
+    if (
+        user is None
+        or str(user.get("role") or "user") == "admin"
+        or str(user.get("preset") or "standard") != "student"
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found")
+    return user
+
+
+@router.get("/users/{username}/parent-link")
+async def get_parent_link(
+    username: str,
+    current: TokenPayload = Depends(require_admin),
+) -> dict:
+    """Admin: the student's parent link (usage page that needs no sign-in), if there is one."""
+    from deeptutor.multi_user import parent_links
+
+    user = _student_for_parent_link(username)
+    try:
+        return _parent_link_view(parent_links.get_link(str(user.get("id") or "")))
+    except parent_links.ParentLinkStorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Parent link unreadable"
+        ) from exc
+
+
+@router.post("/users/{username}/parent-link")
+async def create_parent_link(
+    username: str,
+    current: TokenPayload = Depends(require_admin),
+) -> dict:
+    """Admin: make a new parent link for a student. A link made earlier stops working."""
+    from deeptutor.multi_user import parent_links
+
+    user = _student_for_parent_link(username)
+    student_id = str(user.get("id") or "")
+    replaced = False
+    try:
+        replaced = parent_links.get_link(student_id) is not None
+    except parent_links.ParentLinkStorageError:
+        replaced = True
+    link = parent_links.create_link(student_id, created_by=current.username)
+    log_admin_action(
+        "parent_link_create",
+        target_user_id=student_id,
+        summary={"replaced": replaced},
+    )
+    logger.info("Admin '%s' made a parent link for '%s'", current.username, username)
+    return _parent_link_view(link)
+
+
+@router.delete("/users/{username}/parent-link")
+async def revoke_parent_link(
+    username: str,
+    current: TokenPayload = Depends(require_admin),
+) -> dict:
+    """Admin: switch a student's parent link off. The address stops working at once."""
+    from deeptutor.multi_user import parent_links
+
+    user = _student_for_parent_link(username)
+    student_id = str(user.get("id") or "")
+    revoked = parent_links.revoke_link(student_id)
+    log_admin_action(
+        "parent_link_revoke",
+        target_user_id=student_id,
+        summary={"revoked": revoked},
+    )
+    logger.info("Admin '%s' revoked the parent link of '%s'", current.username, username)
+    return {"active": False, "path": None, "created_at": None}
+
+
+@router.get("/profile/parent-link")
+async def get_own_parent_link_status(
+    current: TokenPayload = Depends(require_auth),
+) -> dict:
+    """A student asks whether a parent link is switched on for them. Never returns the address."""
+    from deeptutor.multi_user import parent_links
+
+    _require_own_student_account(current)
+    try:
+        link = parent_links.get_link(current.user_id)
+    except parent_links.ParentLinkStorageError:
+        link = None
+    return {"active": link is not None}
+
+
 def _validation_message(exc: ValidationError) -> str:
     parts = []
     for error in exc.errors():

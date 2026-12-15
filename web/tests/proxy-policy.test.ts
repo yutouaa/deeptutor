@@ -138,6 +138,15 @@ test("public handoff page is exempt without exposing protected route prefixes", 
   assert.equal(isAuthExempt("/handoff-lookalike"), false);
 });
 
+test("the parent view page is public, and only that page", () => {
+  // 家长凭链接口令打开，不登录；口令由后端验。前缀相同的别的页面不能顺带放行。
+  assert.equal(isAuthExempt("/parent/abc123-def456-ghi"), true);
+  assert.equal(isAuthExempt("/parent"), true);
+  assert.equal(isAuthExempt("/parents"), false);
+  assert.equal(isAuthExempt("/parent-admin"), false);
+  assert.equal(isAuthExempt("/admin/parent/x"), false);
+});
+
 test("backend forwarding replaces client identity headers with frontend host", () => {
   const headers = prepareBackendForwardHeaders(
     new Headers({

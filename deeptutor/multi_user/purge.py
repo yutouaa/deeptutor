@@ -38,7 +38,7 @@ import re
 import shutil
 import uuid
 
-from . import grants, paths, wechat_bindings
+from . import grants, parent_links, paths, wechat_bindings
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,7 @@ AREA_SECRETS = "secrets"
 AREA_MCP = "mcp_config"
 AREA_CLI_APPS = "cli_app_prefs"
 AREA_WECHAT = "wechat"
+AREA_PARENT_LINK = "parent_link"
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ def _targets(user_id: str) -> list[tuple[str, Path, str]]:
         (AREA_SECRETS, system_root / paths.USER_SECRETS_DIRNAME, user_id),
         (AREA_MCP, system_root / _USER_MCP_DIRNAME, f"{user_id}.json"),
         (AREA_CLI_APPS, system_root / _CLI_APPS_DIRNAME, f"{user_id}.json"),
+        (AREA_PARENT_LINK, system_root / parent_links.PARENT_LINKS_DIRNAME, f"{user_id}.json"),
     ]
     content = deployment_content_dir(user_id)
     if content is not None:

@@ -3,8 +3,19 @@ import { isStudentRouteAllowed } from "@/features/student-shell/routes";
 import { studentRedirectTarget } from "@/features/student-shell/StudentRouteGuard";
 
 describe("isStudentRouteAllowed", () => {
-  it("opens the chat and the account page, with or without detail", () => {
-    for (const path of ["/", "/chat", "/chat/abc", "/chat/", "/account", "/account/", "/chat?x=1", "/account#top"]) {
+  it("opens the chat, the account page and the mistake book, with or without detail", () => {
+    for (const path of [
+      "/",
+      "/chat",
+      "/chat/abc",
+      "/chat/",
+      "/account",
+      "/account/",
+      "/chat?x=1",
+      "/account#top",
+      "/mistakes",
+      "/mistakes/",
+    ]) {
       expect(isStudentRouteAllowed(path), path).toBe(true);
     }
   });
@@ -23,6 +34,7 @@ describe("isStudentRouteAllowed", () => {
       "/notebook",
       "/chatter",
       "/accounting",
+      "/mistakes-admin",
     ]) {
       expect(isStudentRouteAllowed(path), path).toBe(false);
     }

@@ -416,6 +416,9 @@ def guarded_client(student_app):
         ("POST", "/api/question-notebook/entries/upsert"),
         ("PATCH", "/api/question-notebook/entries/{entry_id}"),
         ("DELETE", "/api/question-notebook/entries/{entry_id}"),
+        ("GET", "/api/question-notebook/stats"),
+        ("GET", "/api/question-notebook/entries/{entry_id}"),
+        ("POST", "/api/question-notebook/entries/categories/bulk"),
     ]
     for method, template in hub_routes:
 
@@ -462,6 +465,9 @@ def guarded_client(student_app):
         ("GET", "/api/question-notebook/entries/lookup/by-question"),
         ("POST", "/api/question-notebook/entries/upsert"),
         ("PATCH", "/api/question-notebook/entries/7"),
+        # 错题本页：列出自己的错题、删掉一条。
+        ("GET", "/api/question-notebook/entries"),
+        ("DELETE", "/api/question-notebook/entries/7"),
     ],
 )
 def test_student_can_reach_the_chat_surface(guarded_client, method, path):
@@ -494,11 +500,12 @@ def test_student_can_reach_the_chat_surface(guarded_client, method, path):
         ("GET", "/api/calendar/events"),
         ("GET", "/api/task-board"),
         ("GET", "/api/task-board/events"),
-        ("GET", "/api/question-notebook/entries"),
+        # 错题本只放行：出题卡片的三条、错题本页的列表和删除；分类、统计、练习队列仍然拒绝。
         ("POST", "/api/question-notebook/categories"),
         ("GET", "/api/question-notebook/practice/queue"),
-        # 出题卡片只用三条；删除记录、分类、统计这些仍然拒绝。
-        ("DELETE", "/api/question-notebook/entries/7"),
+        ("GET", "/api/question-notebook/stats"),
+        ("GET", "/api/question-notebook/entries/7"),
+        ("POST", "/api/question-notebook/entries/categories/bulk"),
         # 设置页自己的接口：界面偏好、设置草稿、页面布局、正文字号行距。学生没有设置页。
         ("PUT", "/api/settings/ui"),
         ("PUT", "/api/settings/draft"),
@@ -728,6 +735,10 @@ _MOUNTED_BY_MAIN = {
     "deeptutor.api.routers.wechat:router": {"prefix": "/api/wechat", "tags": ["wechat"]},
 }
 
+# ``main.py`` 自己挂、不带任何登录守卫的路由器：家长凭链接口令看孩子的使用情况。它里面有哪些
+# 路由、读到什么，由 ``tests/multi_user/test_parent_links.py`` 钉住（只有一条 GET，口令不对一律 404）。
+_PUBLIC_BY_MAIN = {"deeptutor.api.routers.parent_view:router"}
+
 _STUDENT_REACHABLE: set[tuple[str, str]] = {
     # 自己的对话：列表、搜索、读取、改名、整理、删除和回收站。
     ("GET", "/api/sessions"),
@@ -753,6 +764,9 @@ _STUDENT_REACHABLE: set[tuple[str, str]] = {
     ("GET", "/api/question-notebook/entries/lookup/by-question"),
     ("POST", "/api/question-notebook/entries/upsert"),
     ("PATCH", "/api/question-notebook/entries/{entry_id}"),
+    # 错题本页：列出自己的错题、删掉一条。
+    ("GET", "/api/question-notebook/entries"),
+    ("DELETE", "/api/question-notebook/entries/{entry_id}"),
     # 聊天页自己要读的：模式、附件限制、模型选项、套餐额度。设置里只剩这两条读接口：
     # 界面偏好、设置草稿、页面布局、字号行距学生都没有页面去改，见 ``_SETTINGS_CHAT_PAGE_ROUTES``。
     ("GET", "/api/capabilities/registered"),
@@ -841,7 +855,9 @@ def test_every_router_main_mounts_by_itself_is_accounted_for():
     }
     # ``modules:router`` 只列出模块清单，登录即可读，对学生没有可用的东西。
     unaccounted = set(_router_loader.records) - manifest_refs - set(_MOUNTED_BY_MAIN)
-    assert unaccounted <= {"deeptutor.api.routers.modules:router"}, sorted(unaccounted)
+    assert unaccounted <= {"deeptutor.api.routers.modules:router"} | _PUBLIC_BY_MAIN, sorted(
+        unaccounted
+    )
 
 
 def test_the_routes_a_student_can_reach_are_the_ones_listed(student_payload):
@@ -864,6 +880,7 @@ def test_the_routes_a_student_can_reach_are_the_ones_listed(student_payload):
 def test_the_learning_hub_stays_closed_to_a_student_as_mounted(student_payload):
     from deeptutor.multi_user.student_access import (
         STUDENT_DENIED_PREFIXES,
+        STUDENT_MISTAKE_BOOK_ROUTES,
         STUDENT_QUIZ_ANSWER_ROUTES,
     )
 
@@ -881,7 +898,7 @@ def test_the_learning_hub_stays_closed_to_a_student_as_mounted(student_payload):
         if _student_passes(auth, method, template, student_payload)
     }
     # 上游把出题卡片用的路由改名或删掉时，这里要跟着改。
-    assert kept == set(STUDENT_QUIZ_ANSWER_ROUTES)
+    assert kept == set(STUDENT_QUIZ_ANSWER_ROUTES) | set(STUDENT_MISTAKE_BOOK_ROUTES)
 
 
 # 设置页自己的几条接口：官方放在学习账号的 "chat" 面里，学生没有设置页，聊天页也从不调用。
@@ -957,6 +974,7 @@ _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
     ("GET", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/grade"),
+    ("GET", "/api/auth/profile/parent-link"),
     ("POST", "/api/auth/device/heartbeat"),
     ("POST", "/api/auth/session-handoff"),
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { CreditCard, KeyRound, SlidersHorizontal, Trash2, UserCheck, UserX } from "lucide-react";
+import { CreditCard, KeyRound, Link2, SlidersHorizontal, Trash2, UserCheck, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
 import { GradeSelect } from "@/features/student-shell/GradeSelect";
@@ -21,6 +21,7 @@ export interface UserRowProps {
   onToggleExpand: (userId: string) => void;
   onSetGrade: (user: UserRecord, grade: number | null) => void;
   onResetPassword: (user: UserRecord) => void;
+  onParentLink: (user: UserRecord) => void;
   onEnable: (user: UserRecord) => void;
   onDisable: (user: UserRecord) => void;
   onDelete: (user: UserRecord) => void;
@@ -39,6 +40,7 @@ export const UserRow = memo(function UserRow({
   onToggleExpand,
   onSetGrade,
   onResetPassword,
+  onParentLink,
   onEnable,
   onDisable,
   onDelete,
@@ -118,6 +120,14 @@ export const UserRow = memo(function UserRow({
               label={t("Set up a plan")}
               text={t("Set up a plan")}
               icon={<CreditCard size={15} />}
+            />
+          )}
+          {isStudent && (
+            <RowAction
+              onClick={() => onParentLink(user)}
+              label={t("Parent link of {{username}}", { username: user.username })}
+              text={t("Parent link")}
+              icon={<Link2 size={15} />}
             />
           )}
           {canManageAssignments && (

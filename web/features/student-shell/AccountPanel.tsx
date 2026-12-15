@@ -17,6 +17,7 @@ import {
   markPasswordChanged,
 } from "./first-login";
 import { HomeScreenCard } from "./HomeScreenCard";
+import { ParentLinkNotice } from "./ParentLinkNotice";
 import { STUDENT_HOME } from "./routes";
 
 const INPUT_CLASS =
@@ -248,6 +249,8 @@ export function AccountPanel() {
       ) : null}
 
       <AiNoticePanel />
+
+      {firstLogin ? null : <ParentLinkNotice />}
 
       {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。 */}
       {firstLogin ? null : (

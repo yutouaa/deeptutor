@@ -9789,6 +9789,178 @@
         "title": "PairResponse",
         "type": "object"
       },
+      "ParentDay": {
+        "description": "一天（北京时间的日历日，``YYYY-MM-DD``）的提问次数。",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "questions"
+        ],
+        "title": "ParentDay",
+        "type": "object"
+      },
+      "ParentPeriod": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "questions"
+        ],
+        "title": "ParentPeriod",
+        "type": "object"
+      },
+      "ParentQuota": {
+        "description": "额度摘要：只有百分比和日期，没有点数。",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "plan_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Name"
+          },
+          "reset_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset At"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "total_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Percent"
+          },
+          "week_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week Percent"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "ParentQuota",
+        "type": "object"
+      },
+      "ParentViewResponse": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/ParentDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentQuota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recent": {
+            "$ref": "#/components/schemas/ParentPeriod"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "week": {
+            "$ref": "#/components/schemas/ParentPeriod"
+          }
+        },
+        "required": [
+          "student_name",
+          "generated_at",
+          "week",
+          "recent",
+          "daily"
+        ],
+        "title": "ParentViewResponse",
+        "type": "object"
+      },
       "PartnerGroupMessageRequest": {
         "properties": {
           "content": {
@@ -19153,6 +19325,74 @@
         ]
       }
     },
+    "/api/auth/profile/parent-link": {
+      "get": {
+        "description": "A student asks whether a parent link is switched on for them. Never returns the address.",
+        "operationId": "get_own_parent_link_status_api_auth_profile_parent_link_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Own Parent Link Status Api Auth Profile Parent Link Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Own Parent Link Status",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/auth/profile/password": {
       "put": {
         "description": "Change the current user's own password.\n\nThe current password is required so that a stolen session alone cannot\ntake the account over. Changing it also ends every earlier login of this\naccount (a stolen or shared cookie stops working at once); the response\ncarries a fresh cookie so the browser that made the change stays signed in.",
@@ -20662,6 +20902,233 @@
           }
         },
         "summary": "Put Learner Profile",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/users/{username}/parent-link": {
+      "delete": {
+        "description": "Admin: switch a student's parent link off. The address stops working at once.",
+        "operationId": "revoke_parent_link_api_auth_users__username__parent_link_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Revoke Parent Link Api Auth Users  Username  Parent Link Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Parent Link",
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "Admin: the student's parent link (usage page that needs no sign-in), if there is one.",
+        "operationId": "get_parent_link_api_auth_users__username__parent_link_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Parent Link Api Auth Users  Username  Parent Link Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Parent Link",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "description": "Admin: make a new parent link for a student. A link made earlier stops working.",
+        "operationId": "create_parent_link_api_auth_users__username__parent_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Parent Link Api Auth Users  Username  Parent Link Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Parent Link",
         "tags": [
           "auth"
         ]
@@ -44169,6 +44636,48 @@
         "summary": "Move Record",
         "tags": [
           "notebooks"
+        ]
+      }
+    },
+    "/api/parent-view/{token}": {
+      "get": {
+        "operationId": "read_parent_view_api_parent_view__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentViewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Parent View",
+        "tags": [
+          "parent-view"
         ]
       }
     },

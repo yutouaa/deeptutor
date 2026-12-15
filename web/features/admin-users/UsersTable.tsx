@@ -12,7 +12,7 @@ import { UserRow, type UserRowProps } from "./UserRow";
 
 type RowHandlers = Pick<
   UserRowProps,
-  "lang" | "onToggleSelect" | "onToggleExpand" | "onSetGrade" | "onResetPassword" | "onEnable" | "onDisable" | "onDelete"
+  "lang" | "onToggleSelect" | "onToggleExpand" | "onSetGrade" | "onResetPassword" | "onParentLink" | "onEnable" | "onDisable" | "onDelete"
 >;
 
 export interface UsersTableProps extends RowHandlers {

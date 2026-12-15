@@ -85,6 +85,8 @@ jobs:
             deeptutor/services/llm/routing.py \
             deeptutor/services/login_throttle.py \
             deeptutor/api/routers/plans.py \
+            deeptutor/api/routers/parent_view.py \
+            deeptutor/services/parent_view.py \
             scripts/backup_data.py \
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \
@@ -108,6 +110,8 @@ jobs:
             deeptutor/services/llm/routing.py \
             deeptutor/services/login_throttle.py \
             deeptutor/api/routers/plans.py \
+            deeptutor/api/routers/parent_view.py \
+            deeptutor/services/parent_view.py \
             scripts/backup_data.py \
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \

@@ -124,6 +124,17 @@ STUDENT_QUIZ_ANSWER_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+#: 学生自己的错题本页（``/mistakes``）再多用两条：列出自己的错题、删掉一条。「已掌握」走上面
+#: 已放行的 ``PATCH``，收藏讲解和出题卡片走上面的 ``POST``。这两条只读写当前账号自己的聊天库，
+#: 不调用模型，不产生计费；分类、统计、练习队列、批量归类这些官方错题库的功能仍然拒绝，
+#: 学生页只用到这两条。
+STUDENT_MISTAKE_BOOK_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/api/question-notebook/entries"),
+        ("DELETE", "/api/question-notebook/entries/{entry_id}"),
+    }
+)
+
 #: Read-only routes outside the "chat" surface that the student chat page needs
 #: to draw itself: which modes exist, how large an attachment may be, and the
 #: student's own photo shown back in the conversation (the attachment store is
@@ -276,7 +287,11 @@ def student_route_allowed(surface: str, method: str, route_path: str | None) -> 
     surface is a student surface, and a few chat routes are carved out.
     """
     key = (method.upper(), route_path or "")
-    if key in STUDENT_EXTRA_ROUTES or key in STUDENT_QUIZ_ANSWER_ROUTES:
+    if (
+        key in STUDENT_EXTRA_ROUTES
+        or key in STUDENT_QUIZ_ANSWER_ROUTES
+        or key in STUDENT_MISTAKE_BOOK_ROUTES
+    ):
         return True
     if surface != "chat":
         return False
@@ -298,6 +313,7 @@ __all__ = [
     "STUDENT_DENIED_PREFIXES",
     "STUDENT_DENIED_ROUTES",
     "STUDENT_EXTRA_ROUTES",
+    "STUDENT_MISTAKE_BOOK_ROUTES",
     "STUDENT_PRESET",
     "STUDENT_QUIZ_ANSWER_ROUTES",
     "STUDENT_SUPPRESSED_TOOLS",

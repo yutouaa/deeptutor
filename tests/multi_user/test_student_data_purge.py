@@ -553,3 +553,39 @@ def test_a_wechat_record_that_reappears_during_the_purge_is_reported(world, monk
     monkeypatch.setattr(bindings, "remove_student", lambda _student_id: 0)
     result = purge_student_data(world.ids["xiaoming"])
     assert result.failed == ("wechat",)
+
+
+# ---------------------------------------------------------------------------
+# 家长查看链接：学生一删，链接和它指向的页面一起没
+# ---------------------------------------------------------------------------
+
+
+def test_the_purge_looks_where_parent_links_are_kept(world):
+    from deeptutor.multi_user import parent_links, purge
+
+    uid = world.ids["xiaoming"]
+    targets = {(parent / name) for _area, parent, name in purge._targets(uid)}
+    assert parent_links.links_dir() / f"{uid}.json" in targets
+    assert parent_links.links_dir().parent == purge.paths.SYSTEM_ROOT
+
+
+def test_deleting_a_student_removes_the_parent_link_and_leaves_the_others(world):
+    from deeptutor.multi_user import parent_links
+
+    mine = parent_links.create_link(world.ids["xiaoming"], created_by="admin")
+    theirs = parent_links.create_link(world.ids["xiaohong"], created_by="admin")
+    assert parent_links.resolve_token(mine.token) == world.ids["xiaoming"]
+
+    response = world.client.delete("/api/auth/users/xiaoming")
+
+    assert response.status_code == 200, response.text
+    assert parent_links.get_link(world.ids["xiaoming"]) is None
+    assert parent_links.resolve_token(mine.token) is None
+    assert parent_links.resolve_token(theirs.token) == world.ids["xiaohong"]
+
+
+def test_a_student_without_a_parent_link_is_purged_without_a_parent_link_entry(world):
+    from deeptutor.multi_user.purge import purge_student_data
+
+    result = purge_student_data(world.ids["xiaoming"])
+    assert result.complete and "parent_link" not in result.removed
