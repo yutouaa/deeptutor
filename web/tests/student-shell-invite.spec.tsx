@@ -30,7 +30,7 @@ const { fill, i18n, ensureLanguage } = vi.hoisted(() => {
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: fill, i18n }),
 }));
-vi.mock("@/i18n/init", () => ({ ensureLanguage }));
+vi.mock("@/i18n/core", () => ({ ensureLanguage }));
 
 const t = fill;
 

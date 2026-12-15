@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   memo,
   useCallback,
@@ -59,14 +60,11 @@ import { countSelectedBookPages, type SelectedBookReference } from "@/lib/book-r
 import type { SelectedReadingReference } from "@/lib/reading-references";
 import { usePartnerRoster } from "@/hooks/usePartnerRoster";
 import { usePartnerGroups } from "@/hooks/usePartnerGroups";
-import ContextBudgetChip, { type ContextBudget } from "./ContextBudgetChip";
-import ComposerResources, {
-  type ComposerResourceItem,
-} from "./ComposerResources";
+import type { ContextBudget } from "./ContextBudgetChip";
+import type { ComposerResourceItem } from "./ComposerResources";
 import KnowledgeSelector from "./KnowledgeSelector";
-import ModelSelector from "./ModelSelector";
 import styles from "./ChatComposer.module.css";
-import { ComposerTray, type TrayCreate, type TrayMode } from "./ComposerTray";
+import type { TrayCreate, TrayMode } from "./ComposerTray";
 import type { AnswerModeProps, PartnerLinkProps } from "./AnswerModeMenu";
 import type { LeadToken } from "./ComposerLead";
 import { modeIcon } from "./ComposerIcons";
@@ -78,6 +76,16 @@ import TaskLinkSelector from "@/components/tasks/TaskLinkSelector";
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskLinks } from "@/lib/task-board-api";
 
+
+// 学生的输入框用不到下面这几块（模型选择、工具托盘、资料菜单、上下文用量），它们在
+// 默认外壳里才会出现。按需加载后，学生打开聊天不再下载它们（约 60KB JS）。
+const ContextBudgetChip = dynamic(() => import("./ContextBudgetChip"), { ssr: false });
+const ComposerResources = dynamic(() => import("./ComposerResources"), { ssr: false });
+const ModelSelector = dynamic(() => import("./ModelSelector"), { ssr: false });
+const ComposerTray = dynamic(
+  () => import("./ComposerTray").then((module) => module.ComposerTray),
+  { ssr: false },
+);
 type SpaceSelectionCounts = {
   attachments: number;
   knowledge: number;

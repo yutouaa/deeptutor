@@ -246,3 +246,8 @@ jobs:
       # Dockerfile 部署时跑的也是这一步；构建坏了要在合并前知道，而不是在服务器上。
       - name: Production build
         run: npm run build
+
+      # 聊天页和根外壳的 JS 体积（未压缩）。英文文案整包曾塞在根外壳里，慢手机首屏白屏好几秒；
+      # 其余路由（co-writer 等）自 v1.7.5 起就超预算，各是单独的清理，这里只守聊天。
+      - name: Chat route budget
+        run: npm run perf:check -- "--only=/chat,/chat/[sessionId]"

@@ -23,7 +23,7 @@ vi.mock("next/navigation", () => {
   return { useRouter: () => router };
 });
 
-vi.mock("@/i18n/init", () => ({ ensureLanguage: async () => undefined }));
+vi.mock("@/i18n/core", () => ({ ensureLanguage: async () => undefined }));
 
 const { fill, i18n } = vi.hoisted(() => {
   const fill = (key: string, options?: Record<string, string | number>) =>
