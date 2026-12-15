@@ -373,6 +373,8 @@ it.each(["price", "conversion"] as const)("retains the %s operation snapshot thr
   expect(save).toHaveBeenCalledTimes(2);
 });
 
+const staleHint = "Select current saved price and conversion versions, then review server-generated rates.";
+
 it("refuses stale price previews while keeping JSON and the original template choices", async () => {
   await openPricing(); await reviewPrice();
   mocks.pricing.mockResolvedValue({ ...pricingIndex, latest_price_version: "draft-v2", price_revision: 2 });
@@ -384,6 +386,30 @@ it("refuses stale price previews while keeping JSON and the original template ch
   fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
   expect(screen.getByLabelText("Saved price version")).toHaveValue("price-v1");
+  // 新存的只是草稿，当前就绪版本没变：已审过的费率仍然有效，不会被它挤掉。
+  expect(screen.queryByText(staleHint)).toBeNull();
+});
+
+it("keeps the reviewed rates valid when only a draft price was saved", async () => {
+  mocks.save.mockResolvedValue({ ...snapshot.plan });
+  await openPricing();
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, latest_price_version: "draft-v2", price_revision: 2 });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pricing versions" }));
+  await waitFor(() => expect(mocks.pricing).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
+  expect(screen.queryByText(staleHint)).toBeNull();
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  await screen.findByText("Plan template saved");
+  expect(mocks.save).toHaveBeenCalledTimes(1);
+});
+
+it("asks for a new rate review once the ready price version is no longer the one the template used", async () => {
+  mocks.pricing.mockResolvedValue({ ...pricingIndex, current_price_version: "price-v3", latest_price_version: "price-v3", price_revision: 3 });
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  await screen.findByText(staleHint);
   fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
   expect(mocks.save).not.toHaveBeenCalled();
 });

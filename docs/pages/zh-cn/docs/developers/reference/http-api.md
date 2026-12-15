@@ -1437,3 +1437,4 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 - `deeptutor.api.routers.plans:router`
 - `deeptutor.api.routers.courses:router`
+- `deeptutor.api.routers.wechat:router`

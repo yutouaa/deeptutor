@@ -12,7 +12,7 @@
 
 - [x] 2.1 `web/lib/auth.ts`：`fetchSignupMode`、`signup`；`features/student-shell` 的注册表单与文案
 - [x] 2.2 注册页、登录页入口；后台 `features/admin-signup` 和 `/admin/signup`，侧栏多一项
-- [x] 2.3 界面文案补进各语言（zh、fr、pt、uk 真翻译）
+- [x] 2.3 界面文案只补进 en（源串）和 zh（其余语言按 yu 的要求不放）
 - [x] 2.4 vitest：`student-signup.spec.tsx`、`admin-signup-page.spec.tsx`；浏览器端到端 `e2e/student/signup.e2e.ts`
 
 ## 3. 只有 yu 能定

@@ -266,7 +266,7 @@ unknown/超时只查各自原ID，保留对应草稿和原快照；查不到仅�
 
 #### 9.5 冻结、绑定漂移和学生白名单
 
-新模板及新开通/升级必须核对显式当前ready价格版本/当前N及两类expected revision，过时只供已生效期/在途追溯；draft价格保存不替换current_ready，不能保存时偷偷取latest。新模板私有冻结price_version/conversion_version、来源行/最大价依据、N、生成R、计量语义与binding_proof；账号开通/升级只拷贝指定模板来源，attempt及receipt的rate_proof继续覆盖冻结来源。上游导入/N改变只生成新版本/下一模板，不改已开通T/W/G/率、原期或已可能发attempt，也不自动开通学生。
+新模板及新开通/升级必须核对显式当前ready价格版本/当前N及两类expected revision，过时只供已生效期/在途追溯；draft价格保存不替换current_ready，不能保存时偷偷取latest。2026-12-15（yu 决定放宽）：版本号已钉住内容，之后保存的draft不改任何费率，所以不让它使早先保存的模板过期：expected_price_revision只需落在当前ready版本的修订号与最新修订号之间（那一版或其后的draft），早于或超前的值、非整数仍拒绝；expected_conversion_revision与price_version/conversion_version仍须等于当前值，保存新的ready价格或新N照旧使旧模板需要重新预览。新模板私有冻结price_version/conversion_version、来源行/最大价依据、N、生成R、计量语义与binding_proof；账号开通/升级只拷贝指定模板来源，attempt及receipt的rate_proof继续覆盖冻结来源。上游导入/N改变只生成新版本/下一模板，不改已开通T/W/G/率、原期或已可能发attempt，也不自动开通学生。
 
 每个新物理attempt在SDK出网边界重新解析实际provider连接/profile/model及真实wire/body.model，与冻结proof比较；不仅比较meter_id。目录保持同一model_id却由mini改为4o（同meter仍合法）、改供应商/端点/实际型号或无证明别名绑定，必须在新预占/出网前拒绝并提示管理员建立正确新版本；模型候选redacted_model_access复用同一冻结绑定检查，漂移后不再给可选项；尚未发出的hold按既有安全释放/重准入。解析后实际wire再变亦拒绝，不能以旧配置过门后切新model。API Key轮换本身不是价格身份变化，但每个物理attempt仍重新准入；Key不入proof。已可能发attempt用原proof/receipt核对，不因后续目录/价/N变更改账或再发。
 
