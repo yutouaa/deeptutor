@@ -822,6 +822,7 @@ def test_all_pricing_routes_authorize_before_opening_ledger(api, monkeypatch):
     monkeypatch.setattr(plans, "get_plan_store", forbidden_store)
     for method, path, body in [
         ("get", "/plans/pricing", None),
+        ("get", "/plans/pricing/models", None),
         ("post", "/plans/pricing/preview", request),
         (
             "post",
@@ -1020,3 +1021,112 @@ def test_admin_plans_has_no_unavailable_models_when_the_catalog_is_empty(api):
 
     assert body["models"] == []
     assert body["unavailable_models"] == []
+
+
+def test_pricing_form_rows_carry_the_real_binding_and_a_document_built_from_them_previews_clean(
+    api, monkeypatch
+):
+    """价格表单不让管理员手抄供应商名和实际型号：服务端按同一套绑定给出，照着写的文档预览不报阻塞。"""
+    from deeptutor.services.llm.config import LLMConfig
+    from tests.services.plans.conftest import install_price_catalog
+
+    client, store, *_ = api
+    configs = {
+        "ok": LLMConfig(
+            profile_id="relay",
+            model_id="flash",
+            model="deepseek-v4-flash",
+            api_key="offline-fixture-key",
+            provider_name="deepseek",
+            binding="deepseek",
+            base_url="https://relay.example.com/v1",
+        )
+    }
+    install_price_catalog(monkeypatch, configs)
+    options = [
+        {
+            "profile_id": "relay",
+            "model_id": "flash",
+            "model": "deepseek-v4-flash",
+            "model_name": "Flash",
+            "profile_name": "Relay",
+        },
+        # 目录列得出、却绑不出真实端点的模型（这里是目录里没有它）：带原因返回，不让整个接口失败。
+        {"profile_id": "relay", "model_id": "ghost", "model": "ghost", "profile_name": "Relay"},
+    ]
+    monkeypatch.setattr(plans, "list_llm_options", lambda _: {"options": options})
+
+    body = client.get("/plans/pricing/models").json()
+
+    assert body["models"][0] == {
+        "profile_id": "relay",
+        "model_id": "flash",
+        "model_name": "Flash",
+        "profile_name": "Relay",
+        "provider_name": "deepseek",
+        "supplier_model": "deepseek-v4-flash",
+        "reason": "",
+    }
+    ghost = body["models"][1]
+    assert (ghost["provider_name"], ghost["supplier_model"]) == ("", "")
+    assert ghost["reason"] == "离线fixture目录无此绑定" or ghost["reason"]
+
+    row = body["models"][0]
+    state = store.pricing_state()
+    document = {
+        "schema_version": 1,
+        "currency": "CNY",
+        "unit": "1M_tokens",
+        "entries": [
+            {
+                "provider_name": row["provider_name"],
+                "profile_id": row["profile_id"],
+                "model_id": row["model_id"],
+                "supplier_model": row["supplier_model"],
+                "source_url": "https://relay.example.com/prices",
+                "checked_at": "2026-12-15T08:00:00Z",
+                "effective_from": "2026-12-15T00:00:00Z",
+                "effective_until": None,
+                "billing_time_basis": "request_start",
+                "billing_time_basis_source": "单一统一价，不分时段（价格表单生成）",
+                "pricing": {
+                    "kind": "flat",
+                    "categories": {
+                        "input": {"status": "priced", "price_cny": "2.000000"},
+                        "output": {"status": "priced", "price_cny": "8.000000"},
+                        "cache_read": {
+                            "status": "included",
+                            "included_in": "input",
+                            "contract_evidence": "按价目页",
+                        },
+                        "cache_write": {
+                            "status": "included",
+                            "included_in": "input",
+                            "contract_evidence": "按价目页",
+                        },
+                        "reasoning": {
+                            "status": "included",
+                            "included_in": "output",
+                            "contract_evidence": "按价目页",
+                        },
+                    },
+                },
+            }
+        ],
+    }
+    preview = client.post(
+        "/plans/pricing/preview",
+        json={
+            "base_price_version": state["latest_price_version"],
+            "expected_revision": state["price_revision"],
+            "document": json.dumps(document),
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["blockers"] == []
+
+
+def test_pricing_form_rows_are_not_available_to_students(api):
+    client, _, actor, *_ = api
+    actor[0] = "student"
+    assert client.get("/plans/pricing/models").status_code == 403

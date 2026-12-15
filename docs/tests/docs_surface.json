@@ -477,6 +477,7 @@
     "/api/plans/preview",
     "/api/plans/pricing",
     "/api/plans/pricing/conversions",
+    "/api/plans/pricing/models",
     "/api/plans/pricing/preview",
     "/api/plans/pricing/rates-preview",
     "/api/plans/pricing/versions",

@@ -143,6 +143,35 @@ def pricing_versions():
     return _call(_store().pricing_state)
 
 
+@router.get("/pricing/models", dependencies=[Depends(require_admin)])
+def pricing_models():
+    # 价格表单的行：目录里每个模型，连同价格文档必须原样写进去的「供应商名」和「实际型号」。
+    # 这两个字段要和目录的真实绑定一致，保存时服务端会逐行核对；让管理员手抄既容易错也没意义，
+    # 所以由服务端按同一套绑定算出来交给表单。绑不出来的模型（个人订阅配置、地址不合格等）
+    # 带原因返回，表单里显示为不能定价。（用注释而不是文档字符串：文档字符串会进 OpenAPI。）
+    from deeptutor.services.plans import pricing
+
+    rows = []
+    for option in list_llm_options(admin_catalog()).get("options", []):
+        row = {
+            "profile_id": str(option["profile_id"]),
+            "model_id": str(option["model_id"]),
+            "model_name": str(option.get("model_name") or option.get("model") or ""),
+            "profile_name": str(option.get("profile_name") or ""),
+            "provider_name": "",
+            "supplier_model": "",
+            "reason": "",
+        }
+        try:
+            proof = pricing.binding_for_model(row["profile_id"], row["model_id"])
+            row["provider_name"] = str(proof["provider_name"])
+            row["supplier_model"] = str(proof["supplier_model"])
+        except (PlanAccessError, ValueError, RuntimeError, KeyError) as exc:
+            row["reason"] = _refusal_text(exc) or "The catalog model is unavailable"
+        rows.append(row)
+    return {"models": rows}
+
+
 @router.post("/pricing/preview", dependencies=[Depends(require_admin)])
 def preview_prices(payload: PricePreview):
     return _call(_store().pricing_preview, payload.model_dump())

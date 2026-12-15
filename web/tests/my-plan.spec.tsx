@@ -51,7 +51,7 @@ it("renders only public model names and point rates without administrative prici
   expect(rates).toHaveTextContent("9,007,199,254,740,993.123456");
   expect(rates).toHaveTextContent("0.000001");
   expect(rates).not.toHaveTextContent(/trusted|undefined|price_version|points_per_cny|supplier_model/);
-  expect(screen.queryByText(/CNY cost price import/)).toBeNull();
+  expect(screen.queryByText(/CNY cost prices/)).toBeNull();
 });
 it("loading and failed retrieval remain unknown, and retain the last confirmed snapshot", async () => {
   mocks.me.mockRejectedValueOnce(new Error("offline"));
