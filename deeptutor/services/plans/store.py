@@ -1147,6 +1147,27 @@ class PlanStore:
                 )
             return self._body(row)
 
+    def turn_history(self, account_id: str) -> list[dict]:
+        """一个账号提过的所有「问题」：只有开始时间和状态，没有内容。
+
+        「问题」指 ``source == "turn"`` 且不是别的执行派生出来的那一行（重新生成、后台辅助调用
+        都不算）。给家长看的使用情况报告用：报告只数次数、看时间，不碰聊天内容。
+        """
+        with self._transaction(write=False) as db:
+            rows = db.execute(
+                "SELECT body FROM executions WHERE account_id=?", (account_id,)
+            ).fetchall()
+        history: list[dict] = []
+        for row in rows:
+            body = self._body(row)
+            if body.get("source") != "turn" or body.get("parent_operation_id"):
+                continue
+            started = body.get("started_at")
+            if isinstance(started, str) and started:
+                history.append({"started_at": started, "state": body.get("state")})
+        history.sort(key=lambda item: item["started_at"])
+        return history
+
     def finish_execution(self, identity: BillingIdentity, state="settled") -> None:
         with self._transaction() as db:
             row = db.execute(
