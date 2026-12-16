@@ -1,5 +1,5 @@
 {
-  "fingerprint": "a891ba73f041122faad26fa02b5164e615635033ae293a844dc27db1176d540c",
+  "fingerprint": "9f42aaa1c06c7248abfe219dc246131ba81bfd21472cf9f1ba28e2b804375ff9",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -313,6 +313,14 @@
       {
         "path": "/admin/enabled",
         "name": "set_switch",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/admin/public-url",
+        "name": "set_public_url",
         "kind": "http",
         "methods": [
           "PUT"

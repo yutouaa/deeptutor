@@ -87,6 +87,8 @@ jobs:
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
+            deeptutor/services/wechat \
+            deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \
@@ -94,6 +96,7 @@ jobs:
             web/e2e/student/stack \
             tests/multi_user \
             tests/services/plans \
+            tests/services/wechat \
             tests/services/test_login_throttle.py \
             tests/agents/chat/test_student_tutoring_policy.py \
             tests/scripts \
@@ -112,6 +115,8 @@ jobs:
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
+            deeptutor/services/wechat \
+            deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \
@@ -119,6 +124,7 @@ jobs:
             web/e2e/student/stack \
             tests/multi_user \
             tests/services/plans \
+            tests/services/wechat \
             tests/services/test_login_throttle.py \
             tests/agents/chat/test_student_tutoring_policy.py \
             tests/scripts \

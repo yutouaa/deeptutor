@@ -22,6 +22,7 @@ _REFUSAL_STATUS = {
     "slot_taken": 409,
     "guardian_required": 422,
     "too_many": 429,
+    "bad_public_url": 422,
 }
 
 
@@ -44,6 +45,13 @@ class SwitchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class PublicUrlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: 空串清掉；只认 ``http(s)://主机[:端口]``，写法由 ``store.normalize_public_url`` 把关。
+    url: str = Field(default="", max_length=store.MAX_PUBLIC_URL_CHARS + 20)
 
 
 async def require_student_account(_payload=Depends(require_auth)) -> str:
@@ -139,7 +147,15 @@ def administration():
         rows.append(
             {**bot.public(), "student_id": bot.student_id, "username": names[bot.student_id]}
         )
-    return {"enabled": enabled, "bots": rows, "gateway": store.read_gateway_beat()}
+    address, source = store.effective_public_url()
+    return {
+        "enabled": enabled,
+        "bots": rows,
+        "gateway": store.read_gateway_beat(),
+        "public_url": store.get_public_url(),
+        "effective_public_url": address,
+        "public_url_source": source,
+    }
 
 
 @router.put("/admin/enabled", dependencies=[Depends(require_admin)])
@@ -150,6 +166,20 @@ def set_switch(body: SwitchRequest):
         raise _storage_failure(exc) from exc
     audit.log_admin_action("wechat_switch", None, {"enabled": body.enabled})
     return {"enabled": store.is_enabled()}
+
+
+@router.put("/admin/public-url", dependencies=[Depends(require_admin)])
+def set_public_url(body: PublicUrlRequest):
+    """管理员填站点地址：家长机器人发给家长的网页链接用它拼完整地址。"""
+    try:
+        saved = store.set_public_url(body.url)
+    except store.BindingError as exc:
+        raise _refuse(exc) from exc
+    except store.BindingStorageError as exc:
+        raise _storage_failure(exc) from exc
+    audit.log_admin_action("wechat_public_url", None, {"set": bool(saved)})
+    address, source = store.effective_public_url()
+    return {"public_url": saved, "effective_public_url": address, "public_url_source": source}
 
 
 @router.delete("/admin/bots/{bot_id}", dependencies=[Depends(require_admin)])

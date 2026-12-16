@@ -8,9 +8,13 @@
 * ``pending``（刚扫码）：家长第一次说话时，机器人先自我介绍、说明能看到什么，并请家长回复
   「同意」确认三件事（是家长、同意孩子在微信里用学习机器人、同意按这样的方式收到学习情况）。
   回复「同意」之前不给任何学习情况；回复「取消」就删掉这个机器人。三天没回复自动取消。
-* ``active``：发任意一句话就给一份使用情况；``帮助``、``取消连接``、``关闭周报`` ``开启周报``
-  这几个词有专门的意思。每周日晚上 8 点（北京时间）尽力推一份周报：微信只让机器人在收到消息之后
+* ``active``：发任意一句话就给一份使用情况；``帮助``、``链接``、``取消连接``、``关闭周报``
+  ``开启周报`` 这几个词有专门的意思。每周日晚上 8 点（北京时间）尽力推一份周报：微信只让机器人在收到消息之后
   回话，推送靠家长上一条消息留下的凭证，发不出去就算了（不补发、不重试）。
+
+家长同意之后，机器人把这个学生现成的家长网页链接发给家长一次（站点地址在管理员的微信页填，见
+``parent_link``）；家长之后发「链接」可以再要。链接里有口令，所以这条消息不进「没发出去就留着下次发」
+的暂存（暂存会写盘，而口令本来就不落盘），没送到就等家长自己要。
 
 「同意」同时是学生自己绑定机器人时要的监护人确认（见 ``binding.parent_has_agreed``），所以确认
 的句子里写明了「同意孩子在微信里使用学习机器人」。
@@ -39,6 +43,7 @@ from .common import BotGone, normalize_text
 from .ilink import ILinkSessionExpired, extract_text
 from .messages import LOCAL_TZ
 from .outbound import DeliveryReport, Outbound
+from .parent_link import parent_link_url
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +65,9 @@ _AGREE = frozenset(
 )
 _DECLINE = frozenset({"取消", "不同意", "拒绝", "不是家长", "no"})
 _HELP = frozenset({"帮助", "help", "说明", "菜单", "怎么用"})
+_LINK = frozenset(
+    {"链接", "家长链接", "网页", "网页版", "要链接", "发链接", "发我链接", "给我链接", "link"}
+)
 _UNBIND = frozenset(
     {"取消连接", "取消绑定", "解除绑定", "解除连接", "解除", "解绑", "断开", "断开连接"}
 )
@@ -72,7 +80,7 @@ _BARE_CANCEL = frozenset({"不要", "停止", "停", "退出"})
 
 
 def classify(text: str) -> str:
-    """一句话的意思：agree | decline | help | unbind | weekly_off | weekly_on | cancel | other。
+    """一句话的意思：agree | decline | help | link | unbind | weekly_off | weekly_on | cancel | other。
 
     只认整句话就是这个词（去掉两头的标点、空格和斜杠之后）：「我同意你说的，但是……」不算同意。
     """
@@ -86,6 +94,8 @@ def classify(text: str) -> str:
         return "decline"
     if word in _HELP:
         return "help"
+    if word in _LINK:
+        return "link"
     if word in _UNBIND:
         return "unbind"
     if word in _WEEKLY_OFF:
@@ -189,7 +199,8 @@ class ParentBotHandler:
         if found is None:
             await self._say(user, texts.STUDENT_GONE, stash=False)
             raise BotGone("account")
-        report = await self._say(user, texts.intro(found[0]), stash=False)
+        has_link = await asyncio.to_thread(parent_link_url, bot.student_id) is not None
+        report = await self._say(user, texts.intro(found[0], with_link=has_link), stash=False)
         if report.complete and report.sent:
             # 说明真的送到了才算数；没送到就下次再说一遍，不让「同意」落在一段没人看过的话后面
             self._extra["intro_at"] = self._clock()
@@ -204,6 +215,7 @@ class ParentBotHandler:
         await self._audit("wechat_parent_agreed", activated)
         await self._say(user, texts.AGREED)
         await self._send_report(activated, user)
+        await self._send_link(activated, user)
 
     async def _leave(self, bot: Bot, user: str, *, declined: bool) -> None:
         """家长不同意或要解除：先删机器人（令牌作废），再说一声。"""
@@ -234,6 +246,8 @@ class ParentBotHandler:
         word = classify(text)
         if word == "help":
             await self._say(user, texts.HELP)
+        elif word == "link":
+            await self._send_link(bot, user, asked=True)
         elif word == "unbind":
             await self._leave(bot, user, declined=False)
         elif word == "cancel":
@@ -260,6 +274,26 @@ class ParentBotHandler:
         if report is None:
             return DeliveryReport() if weekly else await self._say(user, texts.STUDENT_GONE)
         return await self._say(user, reports.render(report, weekly=weekly), stash=not weekly)
+
+    async def _send_link(self, bot: Bot, user: str, *, asked: bool = False) -> DeliveryReport:
+        """把这个学生现成的家长网页链接发给家长。
+
+        同意之后自动发一次（没有可发的就不出声：没填站点地址、管理员关了链接都是管理员的决定，
+        不拿它去打扰家长）；家长自己要的时候没有就明说。不替学生新建链接。
+        口令在地址里：不进暂存、不进日志。
+        """
+        try:
+            url = await asyncio.to_thread(parent_link_url, bot.student_id)
+        except Exception:
+            logger.exception("wechat parent link lookup failed (bot %s)", bot.id)
+            url = None
+        if url is None:
+            logger.info("wechat parent link not sent, none available (bot %s)", bot.id)
+            return await self._say(user, texts.LINK_UNAVAILABLE) if asked else DeliveryReport()
+        found = await asyncio.to_thread(identity.get_user_by_id, bot.student_id)
+        if found is None:
+            return await self._say(user, texts.STUDENT_GONE) if asked else DeliveryReport()
+        return await self._say(user, texts.link_message(found[0], url), stash=False)
 
     # -- 每周汇报 ----------------------------------------------------------
 

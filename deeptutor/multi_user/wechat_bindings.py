@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -26,6 +27,7 @@ import sys
 import threading
 import time
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from deeptutor.services.file_io import atomic_write_text
 
@@ -65,6 +67,7 @@ BindingErrorCode = Literal[
     "unknown_replace",
     "unknown_session",
     "bad_role",
+    "bad_public_url",
 ]
 
 
@@ -187,6 +190,7 @@ def _load_bots() -> dict[str, Any]:
     return {
         "version": 1,
         "enabled": bool(data.get("enabled", False)),
+        "public_url": data["public_url"] if isinstance(data.get("public_url"), str) else "",
         "bots": bots if isinstance(bots, dict) else {},
     }
 
@@ -309,6 +313,73 @@ def set_enabled(enabled: bool) -> None:
         data = _load_bots()
         data["enabled"] = bool(enabled)
         _write_json(_bots_file(), data)
+
+
+#: 站点地址也能由部署环境给（和视频学习的回调用同一个名字）；管理员页里填的优先。
+PUBLIC_URL_ENV = "DEEPTUTOR_PUBLIC_URL"
+MAX_PUBLIC_URL_CHARS = 200
+
+
+def normalize_public_url(value: str) -> str:
+    """站点地址只认 ``http(s)://主机[:端口]``：不带路径、参数和账号密码，末尾的斜杠去掉。
+
+    空串表示「不填」。不合格抛 ``BindingError("bad_public_url")``：这个地址会被拼进发给家长的
+    链接里，所以写错了宁可拒绝，也不要悄悄发出一个打不开（或者指向别处）的链接。
+    """
+    text = str(value or "").strip().rstrip("/")
+    if not text:
+        return ""
+    if len(text) > MAX_PUBLIC_URL_CHARS or _CONTROL_CHARS.search(text) or " " in text:
+        raise BindingError("bad_public_url")
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise BindingError("bad_public_url") from None
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path
+        or parts.query
+        or parts.fragment
+    ):
+        raise BindingError("bad_public_url")
+    host = parts.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+
+def get_public_url() -> str:
+    """管理员在微信页填的站点地址（没填就是空串）。"""
+    try:
+        return normalize_public_url(_load_bots()["public_url"])
+    except BindingError:
+        return ""
+
+
+def set_public_url(value: str) -> str:
+    """保存站点地址（空串清掉）；返回存下的规范写法。"""
+    normalized = normalize_public_url(value)
+    with _write_lock():
+        data = _load_bots()
+        data["public_url"] = normalized
+        _write_json(_bots_file(), data)
+    return normalized
+
+
+def effective_public_url() -> tuple[str, str]:
+    """（地址，来源）：来源是 ``setting``（管理员填的）、``env``（部署环境给的）或空串（都没有）。"""
+    stored = get_public_url()
+    if stored:
+        return stored, "setting"
+    try:
+        configured = normalize_public_url(os.environ.get(PUBLIC_URL_ENV, ""))
+    except BindingError:
+        configured = ""
+    return (configured, "env") if configured else ("", "")
 
 
 def list_bots(*, student_id: str | None = None, now: float | None = None) -> list[Bot]:
@@ -832,7 +903,9 @@ __all__ = [
     "GATEWAY_ALIVE_S",
     "MAX_PAIR_ATTEMPTS",
     "MAX_PARENT_BOTS",
+    "MAX_PUBLIC_URL_CHARS",
     "PENDING_TTL_S",
+    "PUBLIC_URL_ENV",
     "ROLES",
     "ROLE_PARENT",
     "ROLE_STUDENT",
@@ -850,8 +923,10 @@ __all__ = [
     "create_bot",
     "create_session",
     "delete_runtime_state",
+    "effective_public_url",
     "delete_session",
     "get_bot",
+    "get_public_url",
     "get_session",
     "has_student",
     "is_enabled",
@@ -860,6 +935,7 @@ __all__ = [
     "load_runtime_state",
     "mark_needs_rescan",
     "new_pair_code",
+    "normalize_public_url",
     "pending_expired",
     "prune_expired",
     "prune_orphan_state",
@@ -870,6 +946,7 @@ __all__ = [
     "remove_student",
     "save_runtime_state",
     "set_enabled",
+    "set_public_url",
     "touch",
     "update_bot",
     "update_session",

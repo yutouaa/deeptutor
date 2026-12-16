@@ -72,7 +72,15 @@ export interface WechatGatewayStatus {
   seen_ago_s: number | null;
 }
 
-export interface WechatAdminView {
+/** 站点地址：管理员填的那一份，加上真正在用的那一份（管理员没填时可能来自部署环境）。 */
+export interface WechatPublicUrlState {
+  public_url: string;
+  effective_public_url: string;
+  /** ``setting``：管理员填的；``env``：部署环境给的；空串：都没有。 */
+  public_url_source: "setting" | "env" | "";
+}
+
+export interface WechatAdminView extends WechatPublicUrlState {
   enabled: boolean;
   bots: WechatAdminBot[];
   gateway?: WechatGatewayStatus;
@@ -179,6 +187,10 @@ export function getWechatAdmin(): Promise<WechatAdminView> {
 
 export function setWechatEnabled(enabled: boolean): Promise<{ enabled: boolean }> {
   return call<{ enabled: boolean }>("/api/wechat/admin/enabled", jsonInit("PUT", { enabled }));
+}
+
+export function setWechatPublicUrl(url: string): Promise<WechatPublicUrlState> {
+  return call<WechatPublicUrlState>("/api/wechat/admin/public-url", jsonInit("PUT", { url }));
 }
 
 export function adminUnbindWechatBot(botId: string): Promise<{ ok: boolean }> {

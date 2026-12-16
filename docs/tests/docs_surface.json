@@ -770,6 +770,7 @@
     "/api/wechat/admin",
     "/api/wechat/admin/bots/{bot_id}",
     "/api/wechat/admin/enabled",
+    "/api/wechat/admin/public-url",
     "/api/wechat/bind",
     "/api/wechat/bind/{session_id}",
     "/api/wechat/bind/{session_id}/verify",

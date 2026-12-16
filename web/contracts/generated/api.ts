@@ -12699,6 +12699,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/wechat/admin/public-url": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Set Public Url
+     * @description 管理员填站点地址：家长机器人发给家长的网页链接用它拼完整地址。
+     */
+    readonly put: operations["set_public_url_api_wechat_admin_public_url_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/wechat/bind": {
     readonly parameters: {
       readonly query?: never;
@@ -18157,6 +18177,14 @@ export interface components {
       /** Weekly Units */
       readonly weekly_units: string;
     };
+    /** PublicUrlRequest */
+    readonly PublicUrlRequest: {
+      /**
+       * Url
+       * @default
+       */
+      readonly url: string;
+    };
     /** QuestionBankMaterial */
     readonly QuestionBankMaterial: {
       /** Entry Count */
@@ -21432,6 +21460,7 @@ export type SchemaProviderProbePayload =
   components["schemas"]["ProviderProbePayload"];
 export type SchemaPublicModelRate = components["schemas"]["PublicModelRate"];
 export type SchemaPublicPlan = components["schemas"]["PublicPlan"];
+export type SchemaPublicUrlRequest = components["schemas"]["PublicUrlRequest"];
 export type SchemaQuestionBankMaterial =
   components["schemas"]["QuestionBankMaterial"];
 export type SchemaQuestionBankStats =
@@ -50159,6 +50188,43 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["SwitchRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly set_public_url_api_wechat_admin_public_url_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PublicUrlRequest"];
       };
     };
     readonly responses: {

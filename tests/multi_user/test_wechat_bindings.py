@@ -392,3 +392,41 @@ def test_remove_bot_deletes_its_token_from_disk():
     assert wb.remove_bot(bot.id) is True
     assert wb.remove_bot(bot.id) is False
     assert "disk-visible-token" not in (wb.wechat_root() / "bots.json").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 站点地址（发给家长的网页链接用）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("", ""),
+        ("   ", ""),
+        ("https://study.example.com", "https://study.example.com"),
+        ("https://study.example.com/", "https://study.example.com"),
+        (" HTTP://Study.Example.COM:3782// ", "http://study.example.com:3782"),
+        ("http://[::1]:3782", "http://[::1]:3782"),
+    ],
+)
+def test_the_site_address_is_kept_in_one_plain_form(said, kept):
+    assert wb.normalize_public_url(said) == kept
+
+
+def test_the_site_address_survives_the_other_writes_to_the_same_file(mu_isolated_root):
+    wb.set_public_url("https://study.example.com")
+    wb.set_enabled(True)
+    assert wb.get_public_url() == "https://study.example.com"
+    wb.set_public_url("")
+    assert wb.is_enabled() is True and wb.get_public_url() == ""
+
+
+def test_a_damaged_site_address_in_the_file_reads_as_not_set(mu_isolated_root):
+    wb.set_enabled(True)
+    path = wb.wechat_root() / "bots.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["public_url"] = "https://evil.example.com/steal?x="
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert wb.get_public_url() == ""
+    assert wb.effective_public_url() == ("", "")

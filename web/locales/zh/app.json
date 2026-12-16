@@ -7699,5 +7699,14 @@
   "Open: {{url}}": "打开：{{url}}",
   "No sign-in needed. Chats and photos are not shown. Please do not pass the link on.": "不用登录；看不到聊天内容和照片。请不要转发给别人。",
   "A parent link is switched on. A parent who has it can see how many questions you ask each day and how much quota is used. They cannot see your chats or photos.": "已开启家长链接：拿到链接的家长能看到你每天问了几次、额度用了多少，看不到你的聊天内容和照片。",
-  "Shown as percentages.": "只用百分比表示。"
+  "Shown as percentages.": "只用百分比表示。",
+  "Parent links": "家长链接",
+  "Site address for parent links": "家长链接用的站点地址",
+  "After a parent agrees, the bot sends a web link to the study record. It needs the address parents can open on their phones, for example https://study.example.com. Leave it empty and the bot sends no link.": "家长在微信里同意之后，机器人会发一个看学习情况的网页链接给家长。这里要填家长手机上打得开的站点地址，比如 https://study.example.com。留空的话，机器人就不发链接。",
+  "Use this page's address": "用当前页面的地址",
+  "Parent links are built on {{url}}.": "家长链接用的地址是 {{url}}。",
+  "Parent links are built on {{url}}, taken from the server settings.": "家长链接用的地址是 {{url}}，来自服务器的设置。",
+  "No address yet. Parents who connect will not get the web link, only the bot's reports.": "还没有地址：家长连上机器人之后收不到网页链接，只有机器人发的报告。",
+  "No address set.": "没有填地址。",
+  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "地址要写成 https://study.example.com 这样：http 或 https 开头，后面是域名，域名后面不要再加别的。"
 }
