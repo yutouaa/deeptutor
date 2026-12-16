@@ -612,3 +612,151 @@ async def test_a_student_who_does_not_exist_has_no_report(world, monkeypatch, tm
     from deeptutor.services.wechat.reports import build_report
 
     assert build_report("u_" + "1" * 32, beijing(2026, 12, 16, 12)) is None
+
+
+# ---------------------------------------------------------------------------
+# 家长同意之后，机器人把孩子现成的家长网页链接发过去
+# ---------------------------------------------------------------------------
+
+SITE = "https://study.example.com"
+
+
+def give_the_student_a_link(world, *, site: str | None = SITE):
+    """建号时自动有的那个家长链接（这里的学生是直接存进去的，所以补一个）和管理员填的站点地址。"""
+    from deeptutor.multi_user import parent_links
+
+    if site is not None:
+        store.set_public_url(site)
+    return parent_links.create_link(world.student, created_by="boss")
+
+
+@pytest.mark.asyncio
+async def test_agreeing_sends_the_link_after_the_first_report(world):
+    link = give_the_student_a_link(world)
+    world.make_bot(introduced=True)
+    await world.say("同意")
+    assert world.replies() == [
+        texts.AGREED,
+        render(canned_report()),
+        texts.link_message("stu", f"{SITE}/parent/{link.token}"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_without_a_site_address_the_parent_just_gets_the_report(world):
+    give_the_student_a_link(world, site=None)
+    world.make_bot(introduced=True)
+    await world.say("同意")
+    assert world.replies() == [texts.AGREED, render(canned_report())]
+
+
+@pytest.mark.asyncio
+async def test_a_link_the_admin_switched_off_is_not_made_again_for_the_parent(world):
+    from deeptutor.multi_user import parent_links
+
+    store.set_public_url(SITE)
+    assert parent_links.get_link(world.student) is None
+    world.make_bot(introduced=True)
+    await world.say("同意")
+    assert world.replies() == [texts.AGREED, render(canned_report())]
+    assert parent_links.get_link(world.student) is None
+
+
+@pytest.mark.asyncio
+async def test_the_introduction_only_promises_a_link_that_will_come(world):
+    assert "网页链接" not in texts.intro("stu")
+    assert "网页链接" in texts.intro("stu", with_link=True)
+
+    world.make_bot()
+    await world.say("你好")
+    assert world.replies() == [texts.intro("stu")]
+
+    give_the_student_a_link(world)
+    world.make_bot(owner="wx-parent-2")
+    await world.say("你好")
+    assert world.replies() == [texts.intro("stu", with_link=True)]
+
+
+@pytest.mark.asyncio
+async def test_asking_for_the_link_sends_it_again_and_follows_a_new_one(world):
+    first = give_the_student_a_link(world)
+    world.make_bot(active=True)
+    await world.say("链接")
+    await world.say("/链接。")
+    newer = give_the_student_a_link(world)  # 管理员重新生成：旧的作废
+    await world.say("家长链接")
+    assert world.replies() == [
+        texts.link_message("stu", f"{SITE}/parent/{first.token}"),
+        texts.link_message("stu", f"{SITE}/parent/{first.token}"),
+        texts.link_message("stu", f"{SITE}/parent/{newer.token}"),
+    ]
+    assert world.report_calls == []  # 要链接不用查账本
+
+
+@pytest.mark.asyncio
+async def test_asking_for_a_link_that_does_not_exist_says_so(world):
+    world.make_bot(active=True)
+    await world.say("链接")
+    give_the_student_a_link(world, site=None)
+    await world.say("链接")
+    assert world.replies() == [texts.LINK_UNAVAILABLE, texts.LINK_UNAVAILABLE]
+
+
+@pytest.mark.asyncio
+async def test_the_site_address_can_come_from_the_deployment_and_the_admins_wins(
+    world, monkeypatch
+):
+    link = give_the_student_a_link(world, site=None)
+    monkeypatch.setenv("DEEPTUTOR_PUBLIC_URL", "https://from-env.example.com/")
+    world.make_bot(active=True)
+    await world.say("链接")
+    store.set_public_url(SITE)
+    await world.say("链接")
+    assert world.replies() == [
+        texts.link_message("stu", f"https://from-env.example.com/parent/{link.token}"),
+        texts.link_message("stu", f"{SITE}/parent/{link.token}"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_link_wechat_refused_is_not_kept_on_disk_for_later(world, mu_isolated_root):
+    link = give_the_student_a_link(world)
+    world.make_bot(introduced=True)
+    world.remote.reply_quota = 2  # 同意的话和第一份报告送到了，链接被拒
+    await world.say("同意")
+    assert world.replies() == [texts.AGREED, render(canned_report())]
+    assert world.outbound.pending(OWNER) == 0
+    # 口令本来就不落盘：机器人的运行状态里也不能有它
+    for path in (mu_isolated_root / "data" / "system" / "wechat").rglob("*.json"):
+        assert link.token not in path.read_text(encoding="utf-8"), path
+    # 家长自己要，就给
+    world.remote.reply_quota = 10
+    await world.say("链接")
+    assert world.replies()[-1] == texts.link_message("stu", f"{SITE}/parent/{link.token}")
+
+
+@pytest.mark.asyncio
+async def test_the_link_is_not_written_to_the_log(world, caplog):
+    import logging
+
+    link = give_the_student_a_link(world)
+    world.make_bot(introduced=True)
+    with caplog.at_level(logging.DEBUG):
+        await world.say("同意")
+        await world.say("链接")
+    assert link.token not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_help_mentions_the_link_word(world):
+    assert "「链接」" in texts.HELP
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_student_gets_the_plain_explanation_not_a_link(world):
+    # 真删账号时 purge 会清掉链接；这里只删账号、链接文件还在，也不能把链接发出去
+    give_the_student_a_link(world)
+    world.make_bot(active=True)
+    delete_user("stu")
+    await world.say("链接")
+    assert world.replies() == [texts.STUDENT_GONE]

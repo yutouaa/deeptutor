@@ -46,11 +46,34 @@ function answer(status: number, body: unknown) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
 }
 
-function serve(view: WechatAdminView, refuse?: { status: number; code: string }) {
+/** 管理员页一次读到的东西；站点地址那几项默认「没有」。 */
+type Page = Omit<WechatAdminView, "public_url" | "effective_public_url" | "public_url_source"> &
+  Partial<WechatAdminView>;
+
+function blank(page: Page): WechatAdminView {
+  return { public_url: "", effective_public_url: "", public_url_source: "", ...page };
+}
+
+function serve(page: Page, refuse?: { status: number; code: string }) {
+  const view = blank(page);
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     if (refuse) return answer(refuse.status, { detail: { code: refuse.code } });
     if (url === "/api/wechat/admin" && method === "GET") return answer(200, view);
+    if (url === "/api/wechat/admin/public-url" && method === "PUT") {
+      const address = String(JSON.parse(String(init?.body)).url);
+      if (address && !/^https?:\/\/[^/]+$/.test(address)) {
+        return answer(422, { detail: { code: "bad_public_url" } });
+      }
+      view.public_url = address;
+      view.effective_public_url = address;
+      view.public_url_source = address ? "setting" : "";
+      return answer(200, {
+        public_url: view.public_url,
+        effective_public_url: view.effective_public_url,
+        public_url_source: view.public_url_source,
+      });
+    }
     if (url === "/api/wechat/admin/enabled" && method === "PUT") {
       view.enabled = JSON.parse(String(init?.body)).enabled;
       return answer(200, { enabled: view.enabled });
@@ -115,7 +138,7 @@ describe("the WeChat admin page", () => {
   });
 
   it("shows the switch as it is and flips it on the server", async () => {
-    const view: WechatAdminView = { enabled: false, bots: [] };
+    const view: Page = { enabled: false, bots: [] };
     serve(view);
     await mount();
 
@@ -165,7 +188,7 @@ describe("the WeChat admin page", () => {
   });
 
   it("says when the switch could not be changed and leaves it as it was", async () => {
-    const view: WechatAdminView = { enabled: false, bots: [] };
+    const view: Page = { enabled: false, bots: [] };
     serve(view);
     await mount();
     const normal = mocks.fetch.getMockImplementation()!;
@@ -222,4 +245,72 @@ describe("the WeChat admin page", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The server could not read or save the WeChat connections.");
     expect(screen.queryByRole("switch")).toBeNull();
   });
+  it("warns that parents get no web link while the feature is on and no address is set", async () => {
+    serve({ enabled: true, bots: [] });
+    await mount();
+    expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent(
+      "No address yet. Parents who connect will not get the web link, only the bot's reports.",
+    );
+  });
+
+  it("does not nag about the address while the feature is off", async () => {
+    serve({ enabled: false, bots: [] });
+    await mount();
+    expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent("No address set.");
+  });
+
+  it("saves the address and says which address the parent links are built on", async () => {
+    serve({ enabled: true, bots: [] });
+    await mount();
+    const input = screen.getByTestId("wechat-site-address");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: " https://study.example.com " } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(sent("PUT", /\/admin\/public-url$/)).toEqual([{ url: "https://study.example.com" }]);
+    expect(input).toHaveValue("https://study.example.com");
+    expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent(
+      "Parent links are built on https://study.example.com.",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("explains a refused address instead of saving it", async () => {
+    serve({ enabled: true, bots: [] });
+    await mount();
+    fireEvent.change(screen.getByTestId("wechat-site-address"), {
+      target: { value: "https://study.example.com/parent" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("The address must look like https://study.example.com");
+    expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent("No address yet.");
+  });
+
+  it("fills in the address of the page the admin is looking at", async () => {
+    serve({ enabled: true, bots: [] });
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Use this page's address" }));
+    expect(screen.getByTestId("wechat-site-address")).toHaveValue(window.location.origin);
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("says when the address comes from the server settings", async () => {
+    serve({
+      enabled: true,
+      bots: [],
+      effective_public_url: "https://from-env.example.com",
+      public_url_source: "env",
+    });
+    await mount();
+    expect(screen.getByTestId("wechat-site-address")).toHaveValue("");
+    expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent(
+      "Parent links are built on https://from-env.example.com, taken from the server settings.",
+    );
+  });
+
 });

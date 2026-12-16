@@ -18,6 +18,7 @@ import {
 } from "@/lib/wechat-api";
 import { Button, cn, InlineAlert } from "@/shared/ui";
 import { formatWhen, wechatProblemText } from "./copy";
+import { SiteAddressRow } from "./SiteAddressRow";
 import { BotStatus, BUTTON_SIZE, ConnectionRow, HAIRLINE, META_TEXT, ROW_TEXT, StatusLabel } from "./ui";
 
 /** 需要人处理的排前面：要重新扫码的，其次还在等对方的，正常的放最后（同一档保持服务器给的顺序）。 */
@@ -179,6 +180,13 @@ export function AdminWechat() {
                 )}
               </div>
             ) : null}
+          </SettingSection>
+
+          <SettingSection title={t("Parent links")}>
+            <SiteAddressRow
+              view={view}
+              onSaved={(next) => setView((current) => (current ? { ...current, ...next } : current))}
+            />
           </SettingSection>
 
           <SettingSection title={t("Connections")}>

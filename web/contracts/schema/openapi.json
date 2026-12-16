@@ -11258,6 +11258,19 @@
         "title": "PublicPlan",
         "type": "object"
       },
+      "PublicUrlRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "default": "",
+            "maxLength": 220,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "PublicUrlRequest",
+        "type": "object"
+      },
       "QuestionBankMaterial": {
         "properties": {
           "entry_count": {
@@ -77177,6 +77190,80 @@
           }
         },
         "summary": "Set Switch",
+        "tags": [
+          "wechat"
+        ]
+      }
+    },
+    "/api/wechat/admin/public-url": {
+      "put": {
+        "description": "管理员填站点地址：家长机器人发给家长的网页链接用它拼完整地址。",
+        "operationId": "set_public_url_api_wechat_admin_public_url_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Public Url",
         "tags": [
           "wechat"
         ]

@@ -23,6 +23,10 @@ export function wechatProblemText(t: TFunction, code: string): string {
       return t(
         "This WeChat account is already used for another connection here. Use a different WeChat account.",
       );
+    case "bad_public_url":
+      return t(
+        "The address must look like https://study.example.com: http or https, the host, and nothing after it.",
+      );
     case "wechat_unreachable":
       return t("Could not reach WeChat. Please try again in a moment.");
     case "network":

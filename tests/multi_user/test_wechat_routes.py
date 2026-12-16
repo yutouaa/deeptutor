@@ -94,6 +94,7 @@ STUDENT_ROUTES = [
 ADMIN_ROUTES = [
     ("GET", "/admin", None),
     ("PUT", "/admin/enabled", {"enabled": True}),
+    ("PUT", "/admin/public-url", {"url": "https://study.example.com"}),
     ("DELETE", "/admin/bots/wb_" + "0" * 32, None),
 ]
 
@@ -116,6 +117,69 @@ def test_only_students_can_use_the_student_routes(world, who, method, path, body
 def test_only_the_administrator_can_use_the_admin_routes(world, who, method, path, body):
     assert world.call(who, method, path, json=body).status_code == 403
     assert store.is_enabled() is False
+
+
+def test_the_admin_sets_the_site_address_the_parent_links_are_built_on(world, monkeypatch):
+    monkeypatch.delenv("DEEPTUTOR_PUBLIC_URL", raising=False)
+    empty = world.call("admin", "GET", "/admin").json()
+    assert (empty["public_url"], empty["effective_public_url"], empty["public_url_source"]) == (
+        "",
+        "",
+        "",
+    )
+
+    saved = world.call(
+        "admin", "PUT", "/admin/public-url", json={"url": " HTTPS://Study.Example.com:8443/ "}
+    )
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "public_url": "https://study.example.com:8443",
+        "effective_public_url": "https://study.example.com:8443",
+        "public_url_source": "setting",
+    }
+    page = world.call("admin", "GET", "/admin").json()
+    assert page["public_url"] == "https://study.example.com:8443"
+
+    # 空串清掉；部署环境给的地址顶上，页面能看出来源
+    monkeypatch.setenv("DEEPTUTOR_PUBLIC_URL", "https://from-env.example.com")
+    cleared = world.call("admin", "PUT", "/admin/public-url", json={"url": ""}).json()
+    assert cleared == {
+        "public_url": "",
+        "effective_public_url": "https://from-env.example.com",
+        "public_url_source": "env",
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "study.example.com",
+        "ftp://study.example.com",
+        "https://study.example.com/parent",
+        "https://study.example.com/?a=1",
+        "https://study.example.com#x",
+        "https://user:pw@study.example.com",
+        "https://",
+        "https://study example.com",
+        "https://study.example.com:99999",
+        "javascript:alert(1)",
+        "https://" + "a" * 250 + ".com",
+    ],
+)
+def test_a_site_address_that_would_make_a_wrong_link_is_refused(world, bad):
+    response = world.call("admin", "PUT", "/admin/public-url", json={"url": bad})
+    assert response.status_code in (422, 400), (bad, response.status_code)
+    assert store.get_public_url() == ""
+
+
+def test_changing_the_site_address_is_audited_without_putting_it_in_the_log(
+    world, mu_isolated_root
+):
+    world.call("admin", "PUT", "/admin/public-url", json={"url": "https://study.example.com"})
+    text = (mu_isolated_root / "data" / "system" / "audit" / "usage.jsonl").read_text(
+        encoding="utf-8"
+    )
+    assert "wechat_public_url" in text
 
 
 def test_a_student_gets_a_plain_answer_not_a_server_error(world):

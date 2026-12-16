@@ -7699,5 +7699,14 @@
   "Open: {{url}}": "Open: {{url}}",
   "No sign-in needed. Chats and photos are not shown. Please do not pass the link on.": "No sign-in needed. Chats and photos are not shown. Please do not pass the link on.",
   "A parent link is switched on. A parent who has it can see how many questions you ask each day and how much quota is used. They cannot see your chats or photos.": "A parent link is switched on. A parent who has it can see how many questions you ask each day and how much quota is used. They cannot see your chats or photos.",
-  "Shown as percentages.": "Shown as percentages."
+  "Shown as percentages.": "Shown as percentages.",
+  "Parent links": "Parent links",
+  "Site address for parent links": "Site address for parent links",
+  "After a parent agrees, the bot sends a web link to the study record. It needs the address parents can open on their phones, for example https://study.example.com. Leave it empty and the bot sends no link.": "After a parent agrees, the bot sends a web link to the study record. It needs the address parents can open on their phones, for example https://study.example.com. Leave it empty and the bot sends no link.",
+  "Use this page's address": "Use this page's address",
+  "Parent links are built on {{url}}.": "Parent links are built on {{url}}.",
+  "Parent links are built on {{url}}, taken from the server settings.": "Parent links are built on {{url}}, taken from the server settings.",
+  "No address yet. Parents who connect will not get the web link, only the bot's reports.": "No address yet. Parents who connect will not get the web link, only the bot's reports.",
+  "No address set.": "No address set.",
+  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "The address must look like https://study.example.com: http or https, the host, and nothing after it."
 }
