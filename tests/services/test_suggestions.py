@@ -861,6 +861,19 @@ async def test_each_refresh_steers_clear_of_what_was_just_offered(monkeypatch) -
     assert first.shown == ()
 
 
+@pytest.mark.asyncio
+async def test_replaying_a_refresh_keeps_what_was_already_offered(monkeypatch) -> None:
+    """断线后按原操作取回结果，不再调用模型，也不丢掉「已经建议过的」。"""
+    _stub_material(monkeypatch, [_hit("chat", "Chain rule")])
+    calls = _stub_llm(monkeypatch, _THREE)
+    await suggestions.refresh_suggestions("first")
+    second = await suggestions.refresh_suggestions("second")
+    assert second.shown
+
+    assert await suggestions.refresh_suggestions("second") == second
+    assert len(calls) == 2
+
+
 def test_offered_history_is_bounded() -> None:
     value = suggestions.SuggestionSet(
         suggestions=(suggestions.Suggestion("new", "p"),),

@@ -142,7 +142,7 @@ def test_manual_suggestions_requires_id_and_replays_saved_api_receipt(api, monke
     actor[0] = "student"
     calls = []
 
-    async def generate():
+    async def generate(_running=None):
         calls.append(1)
         return suggestions.SuggestionSet(
             (suggestions.Suggestion("保存的建议", "问题"),), "zh", 123, "material"
