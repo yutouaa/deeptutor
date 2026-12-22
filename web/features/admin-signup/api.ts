@@ -3,11 +3,13 @@ import type { SignupMode } from "@/lib/auth";
 
 export type { SignupMode } from "@/lib/auth";
 
-/** 一个存好的套餐模板的某个版本；`name` 是建码时服务端查到存下的。 */
+/** 现在用这个码（或试用套餐）注册会开的套餐：服务端每次都换成模板的最新版本。 */
 export interface SignupPlanRef {
   template_id: string;
   version: number;
   name?: string;
+  /** 现在开不出来的原因码；空就是开得出来。 */
+  problem?: string | null;
 }
 
 export interface SignupSettings {

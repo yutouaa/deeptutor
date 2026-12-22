@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { formatDate, type Language } from "@/lib/datetime";
 import { Button, StatusChip } from "@/shared/ui";
 import type { SignupInvite } from "./api";
-import { inviteLink, STATUS_LABEL, STATUS_TONE } from "./model";
+import { inviteLink, planProblemText, STATUS_LABEL, STATUS_TONE } from "./model";
 
 /** 邀请码列表：一行一个码，写着带什么套餐、用了几次、谁用的，能复制链接、撤销或删掉。 */
 export function InviteList({
@@ -87,6 +87,11 @@ export function InviteList({
               ? t("Valid until {{date}}", { date: formatDate(new Date(invite.expires_at), lang) })
               : t("No expiry")}
           </p>
+          {invite.status === "active" && planProblemText(invite.plan) ? (
+            <p className="text-xs leading-relaxed text-red-600 dark:text-red-400" data-testid="invite-plan-problem">
+              {t(planProblemText(invite.plan) ?? "")}
+            </p>
+          ) : null}
           {invite.redeemed.length > 0 ? (
             <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
               {t("Signed up with it: {{users}}", {

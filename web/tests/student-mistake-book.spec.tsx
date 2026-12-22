@@ -95,6 +95,14 @@ describe("MistakeBook", () => {
     expect(screen.getByText("第 3 题")).toBeTruthy();
   });
 
+  it("shows a saved explanation without the markers the chat turns into answer boxes", async () => {
+    listing([entry(1, { question_type: "chat_saved", explanation: "先试第一步：\n\n[[answer:q1]]" })], []);
+    render(<MistakeBook />);
+    const card = await screen.findByTestId("mistake-card");
+    expect(card).toHaveTextContent("先试第一步：");
+    expect(card).not.toHaveTextContent("[[answer");
+  });
+
   it("moves a question to the mastered column and back", async () => {
     listing([entry(1)], []);
     render(<MistakeBook />);

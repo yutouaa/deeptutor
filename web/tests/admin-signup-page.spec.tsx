@@ -53,7 +53,7 @@ interface Invite {
   expires_at: string | null;
   max_uses: number;
   used: number;
-  plan: { template_id: string; version: number; name?: string } | null;
+  plan: { template_id: string; version: number; name?: string; problem?: string | null } | null;
   status: "active" | "revoked" | "expired" | "used_up";
   redeemed: Array<{ username: string; at: string }>;
 }
@@ -72,7 +72,7 @@ const invite = (over: Partial<Invite>): Invite => ({
 });
 
 interface World {
-  settings: { mode: string; open_plan: { template_id: string; version: number; name?: string } | null; open_daily_limit: number };
+  settings: { mode: string; open_plan: { template_id: string; version: number; name?: string; problem?: string | null } | null; open_daily_limit: number };
   invites: Invite[];
   plansFail?: boolean;
   loadFail?: boolean;
@@ -203,6 +203,37 @@ describe("the sign-up page", () => {
     // 撤销了的码只能删，不能再复制链接。
     expect(within(rows[1]).queryByRole("button", { name: /Copy invite link/ })).toBeNull();
     expect(within(rows[1]).getByRole("button", { name: "Delete invite code DDDD-EEEE-FFFF" })).toBeInTheDocument();
+  });
+
+  it("says which codes cannot open their plan right now, and how to fix it", async () => {
+    const plan = { template_id: "plan-a", version: 2, name: "月卡" };
+    world.invites = [
+      invite({ code: "AAAA-AAAA-AAAA", plan: { ...plan, problem: "pricing_conflict" } }),
+      invite({ code: "BBBB-BBBB-BBBB", plan: { ...plan, problem: "template_unavailable" } }),
+      invite({ code: "CCCC-CCCC-CCCC", plan: { ...plan, problem: "pricing_unavailable" } }),
+      invite({ code: "DDDD-DDDD-DDDD", plan: { ...plan, problem: null } }),
+      // 已经不能用的码，套餐开不开得出来无所谓。
+      invite({ code: "EEEE-EEEE-EEEE", status: "used_up", plan: { ...plan, problem: "pricing_conflict" } }),
+    ];
+    await mount();
+    const rows = await screen.findAllByTestId("invite-row");
+    const problem = (row: HTMLElement) => within(row).queryByTestId("invite-plan-problem")?.textContent ?? null;
+    expect(problem(rows[0])).toMatch(/^Prices changed .* save it\.$/);
+    expect(problem(rows[1])).toMatch(/switched off/);
+    expect(problem(rows[2])).toMatch(/cannot be opened right now/);
+    expect(problem(rows[3])).toBeNull();
+    expect(problem(rows[4])).toBeNull();
+  });
+
+  it("warns when the trial plan cannot be opened", async () => {
+    world.settings = {
+      mode: "open",
+      open_plan: { template_id: "plan-a", version: 2, name: "月卡", problem: "pricing_conflict" },
+      open_daily_limit: 50,
+    };
+    await mount();
+    expect(await screen.findByLabelText("Trial plan")).toHaveValue("plan-a:2");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Prices changed after this plan was saved/);
   });
 
   it("saves a switch to invite-code mode at once", async () => {

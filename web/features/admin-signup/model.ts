@@ -1,6 +1,6 @@
 import type { TemplateVersion } from "@/features/plans/types";
 import { latestTemplates } from "@/features/plans/latest-templates";
-import type { InviteStatus, SignupMode } from "./api";
+import type { InviteStatus, SignupMode, SignupPlanRef } from "./api";
 
 /** 邀请码能带的套餐：每个模板只看最新版本，要是套餐（不是加包）而且开着。 */
 export function sellablePlans(templates: readonly TemplateVersion[]): TemplateVersion[] {
@@ -16,6 +16,22 @@ export function parsePlanKey(key: string): { template_id: string; version: numbe
   if (at < 1) return null;
   const version = Number.parseInt(key.slice(at + 1), 10);
   return Number.isInteger(version) && version > 0 ? { template_id: key.slice(0, at), version } : null;
+}
+
+/** 码（或试用套餐）带的套餐现在开不出来时给管理员看的话；开得出来就是 `null`。 */
+export function planProblemText(plan: SignupPlanRef | null): string | null {
+  switch (plan?.problem) {
+    case undefined:
+    case null:
+    case "":
+      return null;
+    case "pricing_conflict":
+      return "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Under Plans and add-ons, open this plan, pick the current price version, review the rates and save it.";
+    case "template_unavailable":
+      return "This plan is switched off, so new sign-ups get an account but no plan. Switch it on under Plans and add-ons, or use another plan.";
+    default:
+      return "This plan cannot be opened right now, so new sign-ups get an account but no plan. Check it under Plans and add-ons.";
+  }
 }
 
 /** 发给学生的注册链接：打开就自动填好邀请码。 */

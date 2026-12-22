@@ -16,9 +16,15 @@ const INPUT_CLASS = cn(
 );
 const LABEL_CLASS = "mb-1.5 block text-sm font-medium text-[var(--foreground)]";
 
+const SUBMIT_CLASS = cn(
+  "w-full rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)]",
+  "transition-opacity hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-50",
+);
+
 /**
  * 学生自助注册表单。建好账号就已经登录，直接进学习区；套餐由邀请码带上，
  * 没有套餐时聊天页会提示「请联系管理员」，和管理员手建的账号一样。
+ * 码本来带着套餐却没开出来时，先停下来说一声：不说的话，学生以为注册好就能用了。
  */
 export function StudentSignupForm({
   mode,
@@ -37,6 +43,8 @@ export function StudentSignupForm({
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // 账号建好了、套餐没开出来：这里放套餐的名字。
+  const [unopenedPlan, setUnopenedPlan] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -54,11 +62,41 @@ export function StudentSignupForm({
       setLoading(false);
       return;
     }
+    if (result.planName && !result.planActivated) {
+      setUnopenedPlan(result.planName);
+      setLoading(false);
+      return;
+    }
+    await enter();
+  }
+
+  async function enter() {
+    setLoading(true);
     // 先问一遍「我是谁」：新账号的外壳（学生版）要在画第一帧之前就定下来，
-    // 界面语言也要换成账号自己的（建号时写的中文）。
+    // 界面语言也要换成账号自己的（建号时写的中文）。换语言会让注册页重新挂载，它一看
+    // 已经登录就直接进学习区，所以上面那句「套餐还没有开通」要在换语言之前给学生看完。
     await fetchAuthStatus();
     await adoptStudentLanguage();
     router.replace("/");
+  }
+
+  if (unopenedPlan !== null) {
+    return (
+      <div className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
+        <div role="status" className="space-y-2">
+          <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Your account is ready")}</h2>
+          <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
+            {t(
+              "But your plan, {{plan}}, is not open yet. Tell your teacher or administrator your username, {{username}}, and ask them to open it. You can ask questions after that.",
+              { plan: unopenedPlan, username: username.trim() },
+            )}
+          </p>
+        </div>
+        <button type="button" onClick={() => void enter()} disabled={loading} className={SUBMIT_CLASS}>
+          {t("OK, go in")}
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -155,7 +193,7 @@ export function StudentSignupForm({
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+          className={SUBMIT_CLASS}
         >
           {loading ? t("Creating account…") : t("Create account")}
         </button>

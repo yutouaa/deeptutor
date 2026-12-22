@@ -237,6 +237,10 @@ class RegisterRequest(BaseModel):
         v = v.strip()
         if not v:
             raise ValueError("Username or email cannot be empty")
+        # Checked before the patterns run: the name is stored in the account file
+        # and read on every lookup, and 254 is the longest address e-mail allows.
+        if len(v) > 254:
+            raise ValueError("Username or email is too long (at most 254 characters)")
         # Accept standard email addresses (used by PocketBase mode) or plain
         # usernames (used by the built-in SQLite/JSON auth mode).
         #
@@ -244,7 +248,11 @@ class RegisterRequest(BaseModel):
         # accounts from a staff roster use real names like "于冬阳", and the
         # ASCII-only charset rejected every one of them. CJK-only names allow
         # two characters (张伟) where Latin usernames require three (abc).
-        email_re = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+        #
+        # The name is also a path segment in the admin routes
+        # (``/users/{username}/...``), so an address may not carry ``/``, ``%`` or
+        # markup: an account named ``a/b@c.d`` could never be disabled or reset.
+        email_re = re.compile(r"^[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+$")
         plain_re = re.compile(r"^[A-Za-z0-9_\-.]{3,64}$")
         cjk_re = re.compile(r"^[\u4e00-\u9fff]{2,64}$")
         if not (email_re.match(v) or plain_re.match(v) or cjk_re.match(v)):
@@ -340,7 +348,10 @@ class SignupRequest(RegisterRequest):
 
 
 class SignupPlanRef(BaseModel):
-    """A saved plan template version that a signup activates."""
+    """The plan template a signup opens, at the version the admin picked it from.
+
+    Signups open the template's latest version, not this one.
+    """
 
     template_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
@@ -1522,9 +1533,8 @@ def _plan_ref_for_template(ref: SignupPlanRef) -> dict:
     """Check that a saved plan template can be sold, and return it with its name.
 
     Only a *plan* (not an add-on) whose latest version is enabled can be attached to
-    a signup, and the pinned version itself must be enabled: that is what activation
-    needs, so a code made from a disabled template is refused here and not at the
-    student's first signup.
+    a signup: that is what activation needs, so a code made from a disabled template
+    is refused here and not at the student's first signup.
     """
     from deeptutor.services.plans.store import get_plan_store
 
@@ -1551,6 +1561,29 @@ def _plan_ref_for_template(ref: SignupPlanRef) -> dict:
         "version": ref.version,
         "name": str(pinned.get("name") or ""),
     }
+
+
+def _current_signup_plan(plan: dict | None) -> dict | None:
+    """What a signup carrying *plan* would open right now.
+
+    A code or the trial setting names a template; the version it stores is only the
+    one that was current when it was saved. Saving a new price retires that version
+    for good, so a signup always opens the template's latest version. ``problem`` is
+    the reason that version cannot be opened yet (usually ``pricing_conflict``: the
+    price changed and the template was not saved again), or ``None``.
+    """
+    if plan is None:
+        return None
+    from deeptutor.services.plans.store import get_plan_store
+
+    try:
+        offer = get_plan_store().plan_offer(plan["template_id"])
+    except Exception:
+        logger.warning("Could not read plan template %s", plan.get("template_id"), exc_info=True)
+        return {**plan, "problem": "plans_unavailable"}
+    if offer is None:
+        return {**plan, "problem": "template_unavailable"}
+    return offer
 
 
 def _activate_signup_plan(account_id: str, plan: dict, note: str) -> bool:
@@ -1642,7 +1675,11 @@ async def signup(body: SignupRequest, request: Request, response: Response) -> d
             try:
                 reservation = signup_store.reserve_invite(body.invite_code)
             except signup_store.SignupError as exc:
-                if exc.code in {"invite_invalid", "invite_expired", "invite_used_up"}:
+                # Only a made-up code is a guess. A class still passing round a code
+                # that is used up, expired or revoked must not lock everyone out.
+                if exc.code == "invite_invalid" and not signup_store.is_issued_code(
+                    body.invite_code
+                ):
                     SIGNUP_CODE_THROTTLE.record_failure(SIGNUP_CODE_KEY)
                 http_status = (
                     status.HTTP_400_BAD_REQUEST
@@ -1700,6 +1737,7 @@ async def signup(body: SignupRequest, request: Request, response: Response) -> d
         source = "自助注册（开放注册的试用套餐）"
     plan_activated = False
     if plan is not None:
+        plan = await asyncio.to_thread(_current_signup_plan, plan)
         plan_activated = await asyncio.to_thread(_activate_signup_plan, user_id, plan, source)
     if reserved_code:
         signup_store.commit_invite(reserved_code, body.username)
@@ -1737,12 +1775,24 @@ async def signup(body: SignupRequest, request: Request, response: Response) -> d
 async def signup_admin_overview(_: TokenPayload = Depends(require_admin)) -> dict:
     """Admin: the switch, the trial plan, and every invite code with who used it."""
     try:
-        return {
-            "settings": signup_store.get_settings(),
-            "invites": signup_store.list_invites(),
-        }
+        settings = signup_store.get_settings()
+        invites = signup_store.list_invites()
     except signup_store.SignupError as exc:
         raise _signup_refusal(status.HTTP_503_SERVICE_UNAVAILABLE, exc.code, exc.message) from None
+    # Many codes carry the same plan: look each template up once.
+    offers = {
+        plan["template_id"]: _current_signup_plan(plan)
+        for plan in [settings["open_plan"], *(invite["plan"] for invite in invites)]
+        if plan is not None
+    }
+
+    def current(plan: dict | None) -> dict | None:
+        return offers[plan["template_id"]] if plan is not None else None
+
+    return {
+        "settings": {**settings, "open_plan": current(settings["open_plan"])},
+        "invites": [{**invite, "plan": current(invite["plan"])} for invite in invites],
+    }
 
 
 @router.put("/signup/settings")
@@ -1768,7 +1818,7 @@ async def signup_admin_update_settings(
             "open_daily_limit": settings["open_daily_limit"],
         },
     )
-    return settings
+    return {**settings, "open_plan": _current_signup_plan(settings["open_plan"])}
 
 
 @router.post("/signup/invites", status_code=status.HTTP_201_CREATED)
@@ -1794,7 +1844,7 @@ async def signup_admin_create_invite(
             "plan": (invite["plan"] or {}).get("name"),
         },
     )
-    return invite
+    return {**invite, "plan": _current_signup_plan(invite["plan"])}
 
 
 @router.post("/signup/invites/{code}/revoke")

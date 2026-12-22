@@ -757,6 +757,36 @@ class PlanStore:
                 for r in db.execute("SELECT body FROM templates ORDER BY id,version")
             ]
 
+    def plan_offer(self, template_id: str) -> dict | None:
+        """现在给一个新账号开这个套餐会用哪个版本，开不开得出来。没有这个模板就是 ``None``。
+
+        邀请码和试用套餐记的是模板，不是某个版本：模板绑着保存那一刻的价格版本，改过价格后旧版本
+        再也开不出来，重新保存出来的新版本才行。所以开通时一律用最新版本。``problem`` 是开不出来的
+        原因码（和 ``apply_action`` 会抛的一样），``None`` 就是开得出来；只读，不碰账户。
+        """
+        with self._transaction(write=False) as db:
+            row = db.execute(
+                "SELECT body FROM templates WHERE id=? ORDER BY version DESC LIMIT 1",
+                (template_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            latest = self._body(row)
+            problem = None
+            try:
+                template = self._template(db, template_id, latest["version"])
+                if template["kind"] != "plan":
+                    raise PlanAccessError("template_invalid", "Activation requires a plan template")
+                self._check_template_pricing(db, template)
+            except PlanAccessError as exc:
+                problem = exc.code
+        return {
+            "template_id": template_id,
+            "version": latest["version"],
+            "name": str(latest.get("name") or ""),
+            "problem": problem,
+        }
+
     def _template(self, db, template_id: str, version: int) -> dict:
         template = self._body(
             db.execute(

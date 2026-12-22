@@ -19360,7 +19360,9 @@ export interface components {
     };
     /**
      * SignupPlanRef
-     * @description A saved plan template version that a signup activates.
+     * @description The plan template a signup opens, at the version the admin picked it from.
+     *
+     *     Signups open the template's latest version, not this one.
      */
     readonly SignupPlanRef: {
       /** Template Id */

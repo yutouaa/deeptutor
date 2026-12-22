@@ -1,3 +1,4 @@
+import { splitAnswerMarkers } from "@/features/chat/inline-answers/markers";
 import type { NotebookEntry } from "@/lib/notebook-api";
 
 /**
@@ -13,7 +14,7 @@ export const PHOTO_QUESTION_TEXT = "（这道题是一张照片，回到那次�
 
 const MAX_QUESTION_CHARS = 4_000;
 const MAX_EXPLANATION_CHARS = 20_000;
-/** 「再练一道」带进输入框的原题最多这么长，免得一整页长文塞满输入框。 */
+/** 「再练一道」带进输入框的原题（或讲解）最多这么长，免得一整页长文塞满输入框。 */
 const MAX_PRACTICE_QUOTE_CHARS = 600;
 
 export type MistakeTab = "open" | "mastered";
@@ -94,13 +95,30 @@ export function draftFromAnswer(
   };
 }
 
+/**
+ * 讲解里能给人看的部分：老师的回答里夹着 `[[answer:q1]]` 这种作答标记，聊天页会换成作答框，
+ * 错题本里没有作答框，去掉就好。存进去的原文不动，以前收的也一样能看。
+ */
+export function readableExplanation(explanation: string | null | undefined): string {
+  return splitAnswerMarkers(explanation ?? "")
+    .map((part) => (part.type === "text" ? part.content : ""))
+    .join("")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** 「再练一道类似的」预填到聊天输入框的话：学生读一遍再自己发，不会自动发出去、不扣额度。 */
 export function practicePrompt(
-  entry: Pick<NotebookEntry, "question" | "question_type">,
+  entry: Pick<NotebookEntry, "question" | "question_type" | "explanation">,
 ): string {
-  const quote = entry.question === PHOTO_QUESTION_TEXT ? "" : clip(entry.question.trim(), MAX_PRACTICE_QUOTE_CHARS);
+  // 照片题没有题目文字，而新对话看不到那张照片：带上当时的讲解，老师才知道是哪种题。
+  if (entry.question === PHOTO_QUESTION_TEXT) {
+    const explanation = clip(readableExplanation(entry.explanation), MAX_PRACTICE_QUOTE_CHARS);
+    return `有一道拍照问的题我还有点不明白，下面是当时的讲解。请照着这道题再出一道类似的题让我练，我答完你再讲。\n\n${explanation}`;
+  }
+  const quote = clip(entry.question.trim(), MAX_PRACTICE_QUOTE_CHARS);
   const lead = isChatSaved(entry)
     ? "下面这道题我还有点不明白。请照着它再出一道类似的题让我练，我答完你再讲。"
     : "下面这道题我做错了。请照着它再出一道类似的题让我练，我答完你再讲。";
-  return quote ? `${lead}\n\n${quote}` : lead;
+  return `${lead}\n\n${quote}`;
 }

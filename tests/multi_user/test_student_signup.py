@@ -515,6 +515,33 @@ def test_guessing_codes_is_throttled_for_everyone(world):
     assert _used(signup_store.normalize_code(good)) == 0
 
 
+def test_a_used_up_expired_or_revoked_code_is_not_a_guess(world):
+    """一个班传着用同一个码，用完之后再来的人不能把所有人的注册锁住。"""
+    from deeptutor.services.login_throttle import SIGNUP_CODE_THROTTLE
+
+    signup_store.update_settings(mode="invite")
+    full = signup_store.create_invite(max_uses=1)["code"]
+    stale = signup_store.create_invite(expires_in_days=1)["code"]
+    revoked = signup_store.create_invite()["code"]
+    signup_store.revoke_invite(revoked)
+    path = signup_store._state_file()
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["invites"][signup_store.normalize_code(stale)]["expires_at_ts"] = 1.0
+    path.write_text(json.dumps(state), encoding="utf-8")
+    assert world.signup(username="first", invite_code=full).status_code == 201
+
+    for i in range(SIGNUP_CODE_THROTTLE._max_failures):
+        for code, expected in (
+            (full, "invite_used_up"),
+            (stale, "invite_expired"),
+            (revoked, "invite_invalid"),
+        ):
+            assert _detail_code(world.signup(username=f"late{i:03d}", invite_code=code)) == expected
+
+    good = signup_store.create_invite()["code"]
+    assert world.signup(username="innocent", invite_code=good).status_code == 201
+
+
 def test_open_mode_signs_up_without_a_code_and_without_a_plan(world):
     signup_store.update_settings(mode="open")
     created = world.signup()
@@ -627,6 +654,115 @@ def test_a_plan_that_cannot_open_keeps_the_account_and_says_so(world, monkeypatc
     assert "xiaoming" in load_users()
     # 码照常记作已用：学生拿到了账号，只是套餐要管理员补开。
     assert _used(signup_store.normalize_code(code)) == 1
+
+
+def _resave(world, plan, name, *, rate="2", **extra):
+    """管理员改了价（存一版新的就绪价格），再把模板照新价重新保存一遍。"""
+    return world.plan_template(
+        name,
+        operation_id=f"resave-{name}-{rate}",
+        template_id=plan["template_id"],
+        expected_revision=plan["revision"],
+        models=[
+            {
+                "profile_id": "p",
+                "model_id": "m",
+                "meter_id": "openai_text_v1",
+                "rates": {"input": rate, "output": rate},
+            }
+        ],
+        **extra,
+    )
+
+
+def _admin_state(world) -> dict:
+    world.as_admin()
+    try:
+        answer = world.client.get("/api/auth/signup/admin")
+    finally:
+        world.not_admin()
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_a_code_made_before_a_price_change_still_opens_its_plan(world):
+    signup_store.update_settings(mode="invite")
+    plan = world.plan_template("月卡")
+    code = world.make_code(plan, max_uses=5)
+    assert world.signup(username="before", invite_code=code).json()["plan_activated"] is True
+
+    newer = _resave(world, plan, "月卡", total_points="0.000200")
+    assert newer["version"] == plan["version"] + 1
+
+    after = world.signup(username="after", invite_code=code).json()
+
+    assert (after["plan_name"], after["plan_activated"]) == ("月卡", True)
+    # 开的是最新版本（点数也按新版本给），不是建码时的那一版。
+    snapshot = world.plans.snapshot(after["user_id"])
+    assert snapshot["plan"]["version"] == newer["version"]
+    assert snapshot["plan"]["total_units"] == newer["total_units"]
+    row = _admin_state(world)["invites"][0]
+    assert (row["plan"]["version"], row["plan"]["problem"]) == (newer["version"], None)
+
+
+def test_the_trial_plan_follows_the_template_after_a_price_change(world):
+    trial = world.plan_template("试用卡")
+    signup_store.update_settings(
+        mode="open",
+        open_plan={"template_id": trial["template_id"], "version": trial["version"], "name": "旧"},
+    )
+    _resave(world, trial, "试用卡")
+
+    body = world.signup().json()
+
+    assert (body["plan_name"], body["plan_activated"]) == ("试用卡", True)
+    assert _admin_state(world)["settings"]["open_plan"]["problem"] is None
+
+
+def test_the_admin_sees_a_code_whose_plan_cannot_open_yet(world):
+    """改了价但还没重新保存模板：账号照样建，套餐开不出来，后台要看得见。"""
+    signup_store.update_settings(mode="invite")
+    plan = world.plan_template("月卡")
+    code = world.make_code(plan, max_uses=5)
+    plain = world.make_code(max_uses=5)
+    # 给另一个模板存价时出了新的就绪价格版本，「月卡」还停在旧价格上。
+    other = world.plan_template("年卡")
+    _resave(world, other, "年卡")
+
+    body = world.signup(username="amy", invite_code=code).json()
+    assert (body["plan_name"], body["plan_activated"]) == ("月卡", False)
+
+    rows = {row["code"]: row for row in _admin_state(world)["invites"]}
+    assert rows[code]["plan"]["problem"] == "pricing_conflict"
+    assert rows[plain]["plan"] is None
+
+    # 重新保存一次模板，同一个码就又能开了。
+    _resave(world, plan, "月卡")
+    assert world.signup(username="bob", invite_code=code).json()["plan_activated"] is True
+    assert {row["code"]: row for row in _admin_state(world)["invites"]}[code]["plan"][
+        "problem"
+    ] is None
+
+
+def test_the_admin_sees_a_code_whose_plan_was_switched_off(world):
+    signup_store.update_settings(mode="invite")
+    plan = world.plan_template("月卡")
+    world.make_code(plan)
+    _resave(world, plan, "月卡", rate="1", enabled=False)
+    assert _admin_state(world)["invites"][0]["plan"]["problem"] == "template_unavailable"
+
+
+def test_the_admin_page_opens_when_the_plan_store_does_not(world, monkeypatch):
+    signup_store.update_settings(mode="invite")
+    plan = world.plan_template("月卡")
+    world.make_code(plan)
+
+    def boom(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(world.plans, "plan_offer", boom)
+    row = _admin_state(world)["invites"][0]
+    assert (row["plan"]["name"], row["plan"]["problem"]) == ("月卡", "plans_unavailable")
 
 
 def test_signup_is_written_to_the_audit_log_without_secrets(world):
