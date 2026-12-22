@@ -28,8 +28,7 @@ pre-commit run --all-files
 - CI 在跑测试前会生成 `data/user/settings/main.yaml`，并把 `tests/fixtures/ci_model_catalog.json` 复制为 `data/user/settings/model_catalog.json`；干净检出的仓库可能需要同样的准备。
 - 本机（Windows）系统 Python 没装 pytest，可用 `.venv-06\Scripts\python.exe -m pytest`（该环境没有 ruff）。pytest 默认的 `%TEMP%` basetemp 会报 `PermissionError`，需要加 `--basetemp=<目录> -p no:cacheprovider`。**basetemp 必须是短路径**（如 `C:/dt/x`）：路径过深会触发 Windows MAX_PATH，出现 `WinError 206` / `FileNotFoundError`，看起来像大面积测试失败（实测能把 400 多个失败降到 100 多个）。
 - 本机基线不是全绿：缺 Slack/Telegram SDK（partners 测试收集失败）、`pywin32`（MinerU 进程生命周期测试）、部分 Windows 多进程 SQLite 用例本身不稳定，合计约 110 个失败。判断改动是否引入回归时，在同一环境下对比改动前后的失败集合，不要看绝对数；`pytest-xdist` 在这里会内部崩溃，不要用 `-n`，需要并行时按目录手动分片。
-- `tests/services/test_suggestions.py` 在 `865ddd1e3`（合并官方 v1.7.2）上就会挂住：前 10 来个用例失败，之后无限等待。没装 `pytest-timeout`，整片 `tests/services` 会因此一直卡到外层超时，且得不到失败汇总。回归时用 `--ignore=tests/services/test_suggestions.py`，或按子目录拆成多组、每组外面套 `timeout`。
-- 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍，并可能让上面那类挂起用例更难定位。
+- 并行手动分片时，不要同时跑太多个 pytest 进程：14 个进程并发会把耗时拉长到原来的 3–4 倍。
 
 ### 持续集成（进 `develop` 的 PR）
 
@@ -113,7 +112,7 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 - 远端：`upstream` = HKUDS/DeepTutor，只用来拉取官方更新；`origin` = yutouaa/deeptutor（私有），保存二开代码与发布历史。不要把产品改动推到 upstream。
 - 长期分支：`main` 是官方同步基线，不写产品业务，只用 `git fetch upstream main:main`（只允许快进）更新；`develop` 是产品集成分支；`production` 是验收后的稳定发布分支。
 - 做功能：从最新 `develop` 建 `feature/*`、`fix/*` 任务分支，验收后合入 `develop`。不自行合入 `production`，不自行部署。
-- 官方约 4–5 天发一版，不要每版都跟：现在的基线是 v1.7.6 加官方尚未发版的 `dev`（2026-12-12 合入 `develop`），之后按月同步，或只在有安全修复时同步。
+- 官方约 4–5 天发一版，不要每版都跟：现在的基线是 v1.7.7 加官方尚未发版的 `dev`（到 `c46a1a789`，2026-12-22 合入 `develop`），之后按月同步，或只在有安全修复时同步。
 - `production` 还停在 v1.5.11，落后 `develop` 很多个提交：切它是上线动作，由 yu 授权后再做，线程和自动化都不合入。
 - 吸收官方更新：先更新 `main`；再从 `develop` 建 `sync/upstream-vX.Y.Z`，**放在独立 worktree 里**（主工作区可能有大量未提交改动）；在其中合并 `main`，解决冲突，重新生成契约并回归；验收后才合入 `develop`。官方更新靠合并进入，绝不用 `reset --hard` 覆盖二开分支。
 - 安全：默认保留本地修改；未经明确授权不执行强制重置、强制推送或清理未跟踪文件，不推送任何分支。

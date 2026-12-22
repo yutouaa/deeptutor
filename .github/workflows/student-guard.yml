@@ -187,6 +187,7 @@ jobs:
             tests/services/partner_groups \
             tests/services/partners \
             tests/services/test_subagent_backends.py \
+            tests/services/test_suggestions.py \
             tests/scripts \
             tests/test_packaging_metadata.py
 
