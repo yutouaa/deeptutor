@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 import json
+import sqlite3
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -91,13 +93,21 @@ def world(mu_isolated_root, monkeypatch, tmp_path):
     def sign_in_as(username: str) -> None:
         current["who"] = username
 
-    def ask(username: str, when: datetime, text: str = "我在问什么") -> None:
+    def ask(
+        username: str,
+        when: datetime,
+        text: str = "我在问什么",
+        *,
+        mode: str | None = None,
+        outcome: str = "completed",
+    ) -> None:
         """The ledger keeps one execution row per question: its start time and state."""
         from deeptutor.services.plans.access import BillingIdentity
 
         w.clock.now = when.timestamp()
         identity = BillingIdentity(w.ids[username], uuid4().hex, uuid4().hex, "turn")
-        w.ledger.begin_execution(identity, {"content": text})
+        w.ledger.begin_execution(identity, {"content": text, "capability": mode})
+        w.ledger.update_execution(identity, result={"turn_id": "t", "status": outcome})
         w.ledger.finish_execution(identity)
         w.clock.now = NOW.timestamp()
 
@@ -350,8 +360,10 @@ def test_the_page_never_carries_what_was_asked_or_cost_figures(world):
         "recent",
         "last_asked_at",
         "daily",
+        "study",
         "quota",
     }
+    assert set(body["study"]) == {"days", "answered", "first_try", "full_solutions"}
     assert set(body["quota"]) == {
         "state",
         "plan_name",
@@ -364,12 +376,80 @@ def test_the_page_never_carries_what_was_asked_or_cost_figures(world):
         assert key not in response.text.lower().replace("plan_name", "")
 
 
+def _practise(world, username: str, *answers: dict) -> None:
+    """学生在出题卡片上作答：写进学生自己的聊天库，和真的一样走存储那一层。"""
+    from deeptutor.multi_user.paths import get_path_service_for_scope, scope_for_user
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    scope = scope_for_user(world.ids[username], is_admin=False)
+    path = get_path_service_for_scope(scope).get_chat_history_db()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store = SQLiteSessionStore(path)
+    session = asyncio.run(store.create_session("练习"))
+    for answer in answers:
+        entry = {
+            "turn_id": "t1",
+            "question": "保密的题目",
+            "question_type": "choice",
+            "correct_answer": "A",
+            "user_answer": "A",
+            "is_correct": True,
+            **answer,
+        }
+        asyncio.run(store.upsert_notebook_entries(session["id"], [entry]))
+    with sqlite3.connect(path) as conn:  # 存储用真实时间记作答时刻，测试里的「现在」是 NOW
+        conn.execute("UPDATE notebook_entries SET created_at = ?", (NOW.timestamp() - 3600,))
+
+
+def test_the_page_tells_solved_alone_from_solved_after_seeing_the_answer(world):
+    _practise(
+        world,
+        "xiaoming",
+        {"question_id": "q1"},
+        {"question_id": "q2", "user_answer": "B", "is_correct": False},
+        # 答错之后卡片亮出答案，再改对：做过，但不是独立做对。
+        {"question_id": "q3", "user_answer": "C", "is_correct": False},
+        {"question_id": "q3", "user_answer": "A", "is_correct": True},
+    )
+    world.ask("xiaoming", _beijing(2026, 12, 15, 9), mode="deep_solve")
+    world.ask("xiaoming", _beijing(2026, 12, 15, 10), mode="deep_solve", outcome="failed")
+    world.ask("xiaoming", _beijing(2026, 12, 15, 11))
+    world.ask("xiaoming", _beijing(2026, 12, 1, 11), mode="deep_solve")  # 7 天以前
+
+    response = _view(world, world.link("xiaoming"))
+
+    assert response.json()["study"] == {
+        "days": 7,
+        "answered": 3,
+        "first_try": 1,
+        "full_solutions": 1,
+    }
+    assert "保密的题目" not in response.text
+    # 别的学生的练习不会串过来。
+    assert _view(world, world.link("xiaohong")).json()["study"]["answered"] == 0
+
+
+def test_a_practice_record_that_cannot_be_read_is_left_out_and_the_page_still_opens(world):
+    from deeptutor.multi_user.paths import get_path_service_for_scope, scope_for_user
+
+    scope = scope_for_user(world.ids["xiaoming"], is_admin=False)
+    path = get_path_service_for_scope(scope).get_chat_history_db()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"this is not a database" * 100)
+
+    response = _view(world, world.link("xiaoming"))
+
+    assert response.status_code == 200
+    assert response.json()["study"] is None
+
+
 def test_a_student_with_no_questions_shows_zeros_not_an_error(world):
     token = world.link("xiaohong")
     body = _view(world, token).json()
     assert body["week"] == {"days": 0, "questions": 0}
     assert body["last_asked_at"] is None
     assert sum(day["questions"] for day in body["daily"]) == 0
+    assert body["study"] == {"days": 7, "answered": 0, "first_try": 0, "full_solutions": 0}
     assert body["grade"] is None
 
 

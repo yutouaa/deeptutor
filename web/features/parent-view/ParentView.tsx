@@ -35,7 +35,7 @@ function Value({ children }: { children: React.ReactNode }) {
 
 /**
  * 家长看孩子学习情况的页面：不用登录，凭链接里的口令打开。
- * 只显示次数、天数、时间和额度百分比；聊天内容、照片、问了什么，这里没有，后端也不给。
+ * 只显示次数、题数、天数、时间和额度百分比；聊天内容、照片、问了什么、题目是什么，这里没有，后端也不给。
  */
 export function ParentView({ token }: { token: string }) {
   const t = useChineseT();
@@ -197,6 +197,32 @@ function Report({ data, t }: { data: ParentViewData; t: ReturnType<typeof useChi
         </div>
       </SettingSection>
 
+      {data.study ? (
+        <SettingSection
+          title={t("Practice and solutions")}
+          description={t("Last {{count}} days, today included.", { count: data.study.days })}
+        >
+          <SettingRow
+            title={t("Practice questions answered")}
+            control={<Value>{t("{{value}} questions", { value: data.study.answered })}</Value>}
+          />
+          <SettingRow
+            title={t("Right on the first try")}
+            description={t(
+              "The first answer was right. Changing the answer afterwards does not count.",
+            )}
+            control={<Value>{t("{{value}} questions", { value: data.study.first_try })}</Value>}
+          />
+          <SettingRow
+            title={t("Full solutions opened")}
+            description={t(
+              "Counted when the solve mode is used. Hints given in Q&A are not counted.",
+            )}
+            control={<Value>{t("{{value}} times", { value: data.study.full_solutions })}</Value>}
+          />
+        </SettingSection>
+      ) : null}
+
       <SettingSection title={t("Quota")} description={t("Shown as percentages.")}>
         <div className="flex items-start gap-2.5 py-4">
           <span
@@ -213,7 +239,7 @@ function Report({ data, t }: { data: ParentViewData; t: ReturnType<typeof useChi
       </SettingSection>
 
       <p className="px-1 pb-8 pt-1 text-[12px] leading-relaxed text-[var(--muted-foreground)]">
-        {t("You can only see counts, days and quota here. Chats and photos are never shown.")}
+        {t("You can only see counts, days and quota here. Chats, photos and the questions themselves are never shown.")}
         <br />
         {t("Refresh the page to see the latest numbers.")}
       </p>

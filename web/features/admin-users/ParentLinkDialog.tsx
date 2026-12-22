@@ -233,7 +233,7 @@ export function ParentLinkDialog({
           <>
             <p className="text-sm leading-5 text-muted-foreground">
               {t(
-                "Give a parent a link and they can see how many questions {{username}} asks each day and how much of the quota is used. They need no account and cannot see chats or photos.",
+                "Give a parent a link and they can see how many questions {{username}} asks each day, how many practice questions were right on the first try, how often a full solution was opened and how much of the quota is used. They need no account and cannot see chats or photos.",
                 { username: user.username },
               )}
             </p>

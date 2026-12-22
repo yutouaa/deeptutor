@@ -1,10 +1,12 @@
 """家长机器人对家长说的固定句子（只有中文）。
 
 写给家长看：先说清楚能看到什么、看不到什么，每一步都可以退出。孩子问了什么、发了什么照片，
-从来不会出现在这里；这里只有次数、天数、时间和套餐的百分比。
+从来不会出现在这里；这里只有次数、天数、时间、做题的对错数和套餐的百分比。
 """
 
 from __future__ import annotations
+
+from deeptutor.services.study_summary import StudySummary
 
 from .messages import date_of, percent_phrase, weekday_of
 from .quota import QuotaSummary
@@ -12,7 +14,9 @@ from .quota import QuotaSummary
 #: 每周自动汇报的时间，写在话里给家长看（代码里的时刻在 ``parent_bot.WEEKLY_*``，改一边要改另一边）。
 WEEKLY_WHEN = "每周日晚上 8 点"
 
-PRIVACY_LINE = "我只告诉你次数和时间，看不到、也不会告诉你孩子问了什么，更看不到孩子发的照片。"
+PRIVACY_LINE = (
+    "我只告诉你次数、对错数和时间，看不到、也不会告诉你孩子问了什么，更看不到孩子发的照片。"
+)
 
 
 def intro(student_name: str, *, with_link: bool = False) -> str:
@@ -31,6 +35,7 @@ def intro(student_name: str, *, with_link: bool = False) -> str:
         "我能告诉你的：\n"
         "· 这周、最近 7 天孩子用了几天、提了多少个问题\n"
         "· 最近一次提问是什么时候\n"
+        "· 最近 7 天独立做对几道练习题、看了几次完整解答\n"
         "· 学习套餐还剩多少、什么时候到期\n"
         f"{link_line}"
         f"{PRIVACY_LINE}\n"
@@ -74,7 +79,7 @@ def link_message(student_name: str, url: str) -> str:
     return (
         f"「{student_name}」的学习情况也可以在网页上看，不用登录：\n"
         f"{url}\n"
-        "网页上同样只有次数、天数和套餐百分比，看不到聊天内容和照片。\n"
+        "网页上同样只有次数、天数、对错数和套餐百分比，看不到聊天内容和照片。\n"
         "拿到这个链接的人都能打开，请只自己保存、不要转发。想再要一次，发「链接」就行。"
     )
 
@@ -94,6 +99,19 @@ STUDENT_GONE = "这个学习账号现在不能使用了，暂时看不到学习�
 REPORT_FAILED = "暂时查不到学习情况，请稍后再试。"
 
 WEEKLY_HEADER = "【每周汇报】"
+
+
+def study_lines(study: StudySummary) -> list[str]:
+    """做题情况两行：独立做对几题，看了几次完整解答。只说数字，不评价孩子。"""
+    if study.answered:
+        practice = f"练习题（最近 {study.days} 天）：做了 {study.answered} 题，独立做对 {study.first_try} 题"
+    else:
+        practice = f"练习题（最近 {study.days} 天）：还没有做"
+    if study.full_solutions:
+        solutions = f"直接看完整解答（最近 {study.days} 天）：{study.full_solutions} 次"
+    else:
+        solutions = f"直接看完整解答（最近 {study.days} 天）：没有"
+    return [practice, solutions]
 
 
 def quota_lines(summary: QuotaSummary | None) -> str:

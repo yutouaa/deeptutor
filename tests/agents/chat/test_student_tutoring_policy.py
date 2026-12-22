@@ -26,16 +26,24 @@ HEADING = "## student_tutoring_policy\n"
 RULES = {
     "zh": {
         "photo": "看不清的题号和内容要明说",
-        "answer_on_request": "直接给结论和必要的推理",
         "hint_then_wait": "先给最小的提示",
+        "no_answer_in_the_first_hint": "这一轮不给最终答案",
+        "answer_after_a_try_or_second_ask": "或再次说要答案，就直接给结论和必要的推理，不要再追问",
+        "facts_are_not_held_back": "问概念或事实时，直接回答",
         "new_problem": "考点相同、换了条件或情境的新题",
         "grade": "小学题不要用方程组、函数这类初中内容",
         "privacy": "不要询问或记录他的真实姓名、学校、电话",
     },
     "en": {
         "photo": "name the question numbers and parts of a photo you cannot read",
-        "answer_on_request": "give the conclusion and the necessary reasoning directly",
         "hint_then_wait": "give the smallest hint",
+        "no_answer_in_the_first_hint": "do not give the final answer in that reply",
+        "answer_after_a_try_or_second_ask": (
+            "or ask for the answer again, give the conclusion and the necessary reasoning directly"
+        ),
+        "facts_are_not_held_back": (
+            "Answer directly when they check their own answer or ask about a concept or a fact"
+        ),
         "new_problem": "same skill but different conditions or setting",
         "grade": "do not use middle-school content such as systems of equations or functions",
         "privacy": "Do not ask for or record the student's real name, school or phone number",

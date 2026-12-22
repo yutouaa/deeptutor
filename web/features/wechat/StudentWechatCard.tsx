@@ -263,7 +263,7 @@ export function StudentWechatCard() {
           </div>
           <p className={cn(ROW_TEXT, "mt-1")}>
             {t(
-              "A parent scans with their own WeChat and has to agree there. Then the bot sends them a short report of how often you studied and how much of your plan is left. Your chats are never shared.",
+              "A parent scans with their own WeChat and has to agree there. Then the bot sends them a short report of how often you studied, how many practice questions you got right on the first try, how often you opened a full solution and how much of your plan is left. Your chats are never shared.",
             )}
           </p>
 

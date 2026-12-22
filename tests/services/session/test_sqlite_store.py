@@ -1413,3 +1413,51 @@ async def test_source_projection_skips_ui_trace_and_preserves_branch_and_snapsho
         sibling,
         leaf,
     ]
+
+
+def _answer_changed(store: SQLiteSessionStore) -> list[int]:
+    with sqlite3.connect(store.db_path) as conn:
+        return [row[0] for row in conn.execute("SELECT answer_changed FROM notebook_entries")]
+
+
+def test_a_quiz_answer_changed_after_the_first_submission_is_remembered(
+    store: SQLiteSessionStore,
+) -> None:
+    """卡片提交后会亮出答案，所以改过的答案要一直记着，再改回来也不清掉。"""
+    session = asyncio.run(store.create_session("quiz"))
+    base = {"turn_id": "t", "question_id": "q", "question": "1+1?", "question_type": "choice"}
+
+    def submit(answer: str, correct: bool, **extra: object) -> None:
+        item = {**base, "user_answer": answer, "is_correct": correct, **extra}
+        asyncio.run(store.upsert_notebook_entries(session["id"], [item]))
+
+    submit("B", False, user_answer_images=[])
+    # 同一次提交还会由 ``/quiz-results`` 再写一遍，答案相同，不算改过。
+    submit("B", False)
+    assert _answer_changed(store) == [0]
+
+    submit("A", True, user_answer_images=[])
+    assert _answer_changed(store) == [1]
+    submit("A", True)
+    assert _answer_changed(store) == [1]
+
+
+def test_filling_in_an_answer_that_was_still_empty_is_not_a_change(
+    store: SQLiteSessionStore,
+) -> None:
+    session = asyncio.run(store.create_session("quiz"))
+    base = {"turn_id": "t", "question_id": "q", "question": "1+1?", "question_type": "written"}
+    photo = [{"id": "p1", "url": "/a.png", "filename": "a.png", "mime_type": "image/png"}]
+    other = [{"id": "p2", "url": "/b.png", "filename": "b.png", "mime_type": "image/png"}]
+
+    def submit(**item: object) -> None:
+        asyncio.run(store.upsert_notebook_entries(session["id"], [{**base, **item}]))
+
+    submit(user_answer="")
+    submit(user_answer="", user_answer_images=photo)
+    assert _answer_changed(store) == [0]
+    submit(user_answer="", user_answer_images=photo)
+    assert _answer_changed(store) == [0]
+    # 只拍照作答的题，换了一张照片就是换了答案。
+    submit(user_answer="", user_answer_images=other)
+    assert _answer_changed(store) == [1]

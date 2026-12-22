@@ -10051,6 +10051,35 @@
         "title": "ParentQuota",
         "type": "object"
       },
+      "ParentStudy": {
+        "description": "最近 ``days`` 天的做题情况：只有题数和次数，没有题目和作答。",
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "first_try": {
+            "title": "First Try",
+            "type": "integer"
+          },
+          "full_solutions": {
+            "title": "Full Solutions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "answered",
+          "first_try",
+          "full_solutions"
+        ],
+        "title": "ParentStudy",
+        "type": "object"
+      },
       "ParentViewResponse": {
         "properties": {
           "daily": {
@@ -10102,6 +10131,16 @@
           "student_name": {
             "title": "Student Name",
             "type": "string"
+          },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParentStudy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "week": {
             "$ref": "#/components/schemas/ParentPeriod"
