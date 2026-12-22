@@ -187,6 +187,10 @@ def _payload(**overrides):
         "enable_web_search": True,
         "partner_id": "p-1",
         "bot_id": "b-1",
+        "consult_partner_id": "p-1",
+        "partner_discussion_group_id": "g-1",
+        "answer_by": "partner:p-1",
+        "subagent_consult_budget": 3,
         "attachments": [],
         **overrides,
     }
@@ -205,6 +209,10 @@ def test_student_payload_is_stripped_of_tools_and_knowledge(student_user):
     assert result["enable_web_search"] is False
     assert result["partner_id"] is None
     assert result["bot_id"] is None
+    assert result["consult_partner_id"] is None
+    assert result["partner_discussion_group_id"] is None
+    assert result["answer_by"] == ""
+    assert result["subagent_consult_budget"] is None
 
 
 @pytest.mark.parametrize("capability", ["chat", "deep_solve", "deep_question"])

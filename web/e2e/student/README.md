@@ -8,7 +8,7 @@
 
 ```bash
 cd web
-npm ci --legacy-peer-deps            # 第一次
+npm ci                                # 第一次
 npx playwright install chromium      # 第一次（云端沙箱已预装，不用装）
 npm run e2e:student:build            # 构建前端到 .next-e2e，改了前端代码要重新构建
 npm run e2e:student                  # 桌面和手机两个尺寸各跑一遍，约 4 分钟

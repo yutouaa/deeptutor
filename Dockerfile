@@ -48,8 +48,8 @@ RUN set -eux; \
     npm config set fetch-timeout 600000; \
     npm config set fetch-retries 5; \
     npm config set replace-registry-host always; \
-    if ! npm ci --legacy-peer-deps --registry="${NPM_REGISTRY}"; then \
-        npm ci --legacy-peer-deps --registry="${NPM_REGISTRY_FALLBACK}"; \
+    if ! npm ci --registry="${NPM_REGISTRY}"; then \
+        npm ci --registry="${NPM_REGISTRY_FALLBACK}"; \
     fi
 
 # ============================================

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from loguru import logger
-from openai import AsyncOpenAI
+from openai import APIStatusError, AsyncOpenAI
 
 from deeptutor.services.keypool import KeyPool
 from deeptutor.services.llm.capabilities import (
@@ -1277,20 +1277,39 @@ class OpenAICompatProvider(LLMProvider):
             reasoning_content=reasoning_content,
         )
 
-    @staticmethod
-    def _handle_error(e: Exception) -> LLMResponse:
+    @classmethod
+    def _format_error(
+        cls,
+        e: Exception,
+        *,
+        include_http_status: bool = True,
+    ) -> LLMResponse:
         if isinstance(e, PermissionError):
             raise e
+        status_code = (
+            cls._status_code_from_exception(e)
+            if include_http_status and isinstance(e, APIStatusError)
+            else None
+        )
         body = (
             getattr(e, "doc", None)
             or getattr(e, "body", None)
             or getattr(getattr(e, "response", None), "text", None)
         )
         body_text = body if isinstance(body, str) else str(body) if body is not None else ""
-        msg = (
-            f"Error: {body_text.strip()[:500]}" if body_text.strip() else f"Error calling LLM: {e}"
-        )
+        stripped = body_text.strip()
+        if stripped:
+            prefix = f"Error: HTTP {status_code}: " if status_code is not None else "Error: "
+            msg = f"{prefix}{stripped[:500]}"
+        elif status_code is not None:
+            msg = f"Error calling LLM: HTTP {status_code}: {e}"
+        else:
+            msg = f"Error calling LLM: {e}"
         return LLMResponse(content=msg, finish_reason="error")
+
+    @classmethod
+    def _handle_error(cls, e: Exception) -> LLMResponse:
+        return cls._format_error(e, include_http_status=True)
 
     # ------------------------------------------------------------------
     # Public API
@@ -1510,6 +1529,7 @@ class OpenAICompatProvider(LLMProvider):
         request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
         idle_timeout_s = get_stream_idle_timeout_seconds()
         stream = None
+        stream_opened = False
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1537,6 +1557,7 @@ class OpenAICompatProvider(LLMProvider):
                         raise
 
                     async with managed_openai_stream(stream):
+                        stream_opened = True
                         progress = _SemanticProgress()
 
                         # The acquired provider lease and current account own this operation.
@@ -1662,6 +1683,7 @@ class OpenAICompatProvider(LLMProvider):
                     if not self._should_fallback_from_responses_error(responses_error):
                         raise
                     self._record_responses_failure(model, reasoning_effort)
+                    stream_opened = False
 
             request_kwargs["stream"] = True
             if self._spec is None or self._spec.supports_stream_options:
@@ -1671,6 +1693,7 @@ class OpenAICompatProvider(LLMProvider):
             )
 
             async with managed_openai_stream(stream):
+                stream_opened = True
                 chunks: list[Any] = []
                 stream_iter = stream.__aiter__()
                 # Mirrors the accumulation ``_parse_chunks`` does after the fact,
@@ -1741,6 +1764,8 @@ class OpenAICompatProvider(LLMProvider):
                     on_tool_args_delta,
                     **retry_extra_kwargs,
                 )
+            if stream_opened:
+                return self._format_error(e, include_http_status=False)
             return self._handle_error(e)
 
         finally:

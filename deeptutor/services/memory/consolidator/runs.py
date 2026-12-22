@@ -160,7 +160,9 @@ class RunManager:
             return run if owner is None or owner == account_id else None
         if account_id is None:
             return None
-        saved = get_plan_store().operation(run_id, account_id)
+        # ``operation`` 给非管理员的是删减过的回执，缺 layer / mode，恢复不出这次运行；
+        # ``get_execution`` 是服务端自己读的原始记录，同样只认本账号的。
+        saved = get_plan_store().get_execution(run_id, account_id) or {}
         data = saved.get("result")
         if not data or "mode" not in data:
             return None

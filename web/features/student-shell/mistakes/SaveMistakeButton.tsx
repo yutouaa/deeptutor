@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BookmarkCheck, BookmarkPlus } from "lucide-react";
-import { RoughActionButton } from "@/features/chat/messages";
+import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
 import { upsertNotebookEntry } from "@/lib/notebook-api";
 import { CHAT_SAVED_TYPE, draftFromAnswer, type ChatLine } from "./model";
 
