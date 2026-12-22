@@ -380,6 +380,12 @@ def reserve_invite(
         return {"code": code, "plan": _clean_plan(record.get("plan"))}
 
 
+def is_issued_code(raw_code: str | None) -> bool:
+    """这个码是不是真的发过（用完、过期、撤销的也算）。真码不是猜出来的，不该算进猜码次数。"""
+    with _LOCK:
+        return normalize_code(raw_code) in _load()["invites"]
+
+
 def release_invite(raw_code: str) -> None:
     """账号没建成：把占的次数还回去。"""
     code = normalize_code(raw_code)
@@ -441,6 +447,7 @@ __all__ = [
     "delete_invite",
     "display_code",
     "get_settings",
+    "is_issued_code",
     "list_invites",
     "normalize_code",
     "release_invite",

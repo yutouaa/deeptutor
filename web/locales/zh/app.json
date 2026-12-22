@@ -7708,5 +7708,11 @@
   "Parent links are built on {{url}}, taken from the server settings.": "家长链接用的地址是 {{url}}，来自服务器的设置。",
   "No address yet. Parents who connect will not get the web link, only the bot's reports.": "还没有地址：家长连上机器人之后收不到网页链接，只有机器人发的报告。",
   "No address set.": "没有填地址。",
-  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "地址要写成 https://study.example.com 这样：http 或 https 开头，后面是域名，域名后面不要再加别的。"
+  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "地址要写成 https://study.example.com 这样：http 或 https 开头，后面是域名，域名后面不要再加别的。",
+  "Your account is ready": "账号建好了",
+  "But your plan, {{plan}}, is not open yet. Tell your teacher or administrator your username, {{username}}, and ask them to open it. You can ask questions after that.": "不过「{{plan}}」还没有开通。请把你的用户名 {{username}} 告诉老师或管理员，请他们开通，开通之后就能提问了。",
+  "OK, go in": "知道了，先进去",
+  "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Open Plans and add-ons, edit this plan and save it again.": "价格改过以后，这个套餐还没有重新保存，现在注册的人有账号、没有套餐。请到「套餐与加包」里编辑这个套餐，重新保存一次。",
+  "This plan is switched off, so new sign-ups get an account but no plan. Switch it on under Plans and add-ons, or use another plan.": "这个套餐已经停用，现在注册的人有账号、没有套餐。请到「套餐与加包」里启用它，或者换一个套餐。",
+  "This plan cannot be opened right now, so new sign-ups get an account but no plan. Check it under Plans and add-ons.": "这个套餐现在开不出来，注册的人有账号、没有套餐。请到「套餐与加包」里检查一下。"
 }

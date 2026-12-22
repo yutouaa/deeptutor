@@ -30,6 +30,9 @@ from deeptutor.api.routers.auth import LoginRequest, RegisterRequest
         "a-b-c",
         "abc",  # minimum length (3)
         "x" * 64,  # maximum length (64)
+        "kid+math@example.com",
+        "张伟@example.com",
+        "a" * 242 + "@example.com",  # 254 characters, the longest address e-mail allows
     ],
 )
 def test_register_accepts_email_or_plain_username(username: str) -> None:
@@ -47,6 +50,15 @@ def test_register_accepts_email_or_plain_username(username: str) -> None:
         "@nodomain",  # has '@' but is not a valid email
         "bad@",  # malformed email, '@' disqualifies it as a plain username
         "no-at-but-bad!",  # '!' is outside the plain-username charset
+        # The name is a path segment in the admin routes: these accounts could be
+        # made and then never disabled, reset or deleted one at a time.
+        "a/b@example.com",
+        "a@example.com/b",
+        "a%2Fb@example.com",
+        "<img/src=x>@example.com",
+        "a?b#c@example.com",
+        "a" * 243 + "@example.com",  # 255 characters, one over the limit
+        "a" * 2_000_000 + "@example.com",
     ],
 )
 def test_register_rejects_invalid_username(username: str) -> None:

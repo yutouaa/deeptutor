@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { CreateInviteDialog } from "./CreateInviteDialog";
 import { InviteList } from "./InviteList";
-import { MODE_COPY, MODES, parsePlanKey, planKey, sellablePlans } from "./model";
+import { MODE_COPY, MODES, parsePlanKey, planKey, planProblemText, sellablePlans } from "./model";
 
 type Confirm =
   | { kind: "open" }
@@ -254,6 +254,11 @@ export default function SignupAdminPage() {
                       className={inputClass}
                     />
                   </Field>
+                  {planProblemText(settings.open_plan) ? (
+                    <InlineAlert tone="danger" className="sm:col-span-2">
+                      {t(planProblemText(settings.open_plan) ?? "")}
+                    </InlineAlert>
+                  ) : null}
                   <div className="sm:col-span-2">
                     <Button size="sm" onClick={saveOpenSettings} loading={saving} disabled={!openSettingsDirty}>
                       {t("Save")}

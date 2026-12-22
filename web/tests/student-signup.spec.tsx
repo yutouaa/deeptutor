@@ -111,11 +111,14 @@ describe("what the sign-up form checks before it sends anything", () => {
     expect(signupInputProblem(ok)).toBeNull();
     expect(signupInputProblem({ ...ok, username: "张伟", mode: "open", inviteCode: "" })).toBeNull();
     expect(signupInputProblem({ ...ok, username: "kid@example.com" })).toBeNull();
+    expect(signupInputProblem({ ...ok, username: "张伟+math@mail.example.com" })).toBeNull();
   });
 
   it.each([
     [{ username: "ab" }, "Use 3 to 64 letters"],
     [{ username: "has space" }, "Use 3 to 64 letters"],
+    [{ username: "a/b@example.com" }, "Use 3 to 64 letters"],
+    [{ username: `${"a".repeat(243)}@example.com` }, "Use 3 to 64 letters"],
     [{ password: "short", confirmPassword: "short" }, "Password must be at least 8 characters"],
     [{ password: "字".repeat(30), confirmPassword: "字".repeat(30) }, "Password is too long"],
     [{ confirmPassword: "different-password" }, "Passwords do not match"],
@@ -226,8 +229,8 @@ describe("the words for each refusal", () => {
 });
 
 describe("the sign-up form", () => {
-  async function mount(props: React.ComponentProps<typeof StudentSignupForm>) {
-    serve();
+  async function mount(props: React.ComponentProps<typeof StudentSignupForm>, options?: ServerOptions) {
+    serve(options);
     await act(async () => {
       render(<StudentSignupForm {...props} />);
     });
@@ -252,6 +255,22 @@ describe("the sign-up form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Passwords do not match");
     expect(signupCalls()).toHaveLength(0);
+  });
+
+  it("stops to say so when the code's plan did not open", async () => {
+    await mount(
+      { mode: "invite" },
+      { signup: answer(201, { ok: true, plan_name: "月卡", plan_activated: false }) },
+    );
+    fillForm({ code: "abcd-efgh-jkmn" });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    const note = await screen.findByRole("status");
+    expect(note).toHaveTextContent("Your account is ready");
+    expect(note).toHaveTextContent("月卡, is not open yet");
+    expect(note).toHaveTextContent("xiaoming");
+    expect(mocks.replace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "OK, go in" }));
+    expect(mocks.replace).toHaveBeenCalledWith("/");
   });
 
   it("signs the student in and sends them to the learning area", async () => {

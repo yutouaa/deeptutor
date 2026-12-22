@@ -7708,5 +7708,11 @@
   "Parent links are built on {{url}}, taken from the server settings.": "Parent links are built on {{url}}, taken from the server settings.",
   "No address yet. Parents who connect will not get the web link, only the bot's reports.": "No address yet. Parents who connect will not get the web link, only the bot's reports.",
   "No address set.": "No address set.",
-  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "The address must look like https://study.example.com: http or https, the host, and nothing after it."
+  "The address must look like https://study.example.com: http or https, the host, and nothing after it.": "The address must look like https://study.example.com: http or https, the host, and nothing after it.",
+  "Your account is ready": "Your account is ready",
+  "But your plan, {{plan}}, is not open yet. Tell your teacher or administrator your username, {{username}}, and ask them to open it. You can ask questions after that.": "But your plan, {{plan}}, is not open yet. Tell your teacher or administrator your username, {{username}}, and ask them to open it. You can ask questions after that.",
+  "OK, go in": "OK, go in",
+  "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Open Plans and add-ons, edit this plan and save it again.": "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Open Plans and add-ons, edit this plan and save it again.",
+  "This plan is switched off, so new sign-ups get an account but no plan. Switch it on under Plans and add-ons, or use another plan.": "This plan is switched off, so new sign-ups get an account but no plan. Switch it on under Plans and add-ons, or use another plan.",
+  "This plan cannot be opened right now, so new sign-ups get an account but no plan. Check it under Plans and add-ons.": "This plan cannot be opened right now, so new sign-ups get an account but no plan. Check it under Plans and add-ons."
 }
