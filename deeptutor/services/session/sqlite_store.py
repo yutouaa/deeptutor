@@ -537,6 +537,7 @@ class SQLiteSessionStore:
             self._migrate_notebook_entry_origins(conn)
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
+            self._migrate_notebook_entries_add_answer_changed(conn)
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -794,6 +795,15 @@ class SQLiteSessionStore:
         if cols and "ai_verdict_json" not in cols:
             conn.execute(
                 "ALTER TABLE notebook_entries ADD COLUMN ai_verdict_json TEXT NOT NULL DEFAULT ''"
+            )
+
+    @staticmethod
+    def _migrate_notebook_entries_add_answer_changed(conn: sqlite3.Connection) -> None:
+        """记住这道题的答案有没有改过：卡片提交后会亮出答案，改过再对的不算独立做对。"""
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)").fetchall()}
+        if cols and "answer_changed" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN answer_changed INTEGER NOT NULL DEFAULT 0"
             )
 
     @staticmethod
@@ -3586,6 +3596,16 @@ class SQLiteSessionStore:
                     correct_answer = excluded.correct_answer,
                     explanation = excluded.explanation,
                     difficulty = excluded.difficulty,
+                    answer_changed = CASE
+                        WHEN notebook_entries.user_answer = ''
+                            AND notebook_entries.user_answer_images_json IN ('', '[]')
+                            THEN notebook_entries.answer_changed
+                        WHEN notebook_entries.user_answer != excluded.user_answer THEN 1
+                        WHEN excluded.user_answer_images_json NOT IN ('', '[]')
+                            AND notebook_entries.user_answer_images_json
+                                != excluded.user_answer_images_json THEN 1
+                        ELSE notebook_entries.answer_changed
+                    END,
                     user_answer = excluded.user_answer,
                     user_answer_images_json = CASE
                         WHEN ? THEN notebook_entries.user_answer_images_json

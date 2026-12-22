@@ -17659,6 +17659,20 @@ export interface components {
       /** Week Percent */
       readonly week_percent?: number | null;
     };
+    /**
+     * ParentStudy
+     * @description 最近 ``days`` 天的做题情况：只有题数和次数，没有题目和作答。
+     */
+    readonly ParentStudy: {
+      /** Answered */
+      readonly answered: number;
+      /** Days */
+      readonly days: number;
+      /** First Try */
+      readonly first_try: number;
+      /** Full Solutions */
+      readonly full_solutions: number;
+    };
     /** ParentViewResponse */
     readonly ParentViewResponse: {
       /** Daily */
@@ -17673,6 +17687,7 @@ export interface components {
       readonly recent: components["schemas"]["ParentPeriod"];
       /** Student Name */
       readonly student_name: string;
+      readonly study?: components["schemas"]["ParentStudy"] | null;
       readonly week: components["schemas"]["ParentPeriod"];
     };
     /** PartnerGroupMessageRequest */
@@ -21411,6 +21426,7 @@ export type SchemaPairResponse = components["schemas"]["PairResponse"];
 export type SchemaParentDay = components["schemas"]["ParentDay"];
 export type SchemaParentPeriod = components["schemas"]["ParentPeriod"];
 export type SchemaParentQuota = components["schemas"]["ParentQuota"];
+export type SchemaParentStudy = components["schemas"]["ParentStudy"];
 export type SchemaParentViewResponse =
   components["schemas"]["ParentViewResponse"];
 export type SchemaPartnerGroupMessageRequest =

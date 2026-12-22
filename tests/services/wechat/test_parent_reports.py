@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from deeptutor.services.study_summary import StudySummary
 from deeptutor.services.wechat import parent_messages as texts
 from deeptutor.services.wechat.messages import LOCAL_TZ
 from deeptutor.services.wechat.parent_bot import classify, latest_weekly_moment
@@ -123,6 +124,22 @@ def test_the_report_has_numbers_times_and_the_plan_and_nothing_else():
         "",
         texts.PRIVACY_LINE,
     ]
+
+
+def test_the_report_says_what_was_solved_alone_and_how_many_full_solutions_were_opened():
+    lines = render(
+        report(study=StudySummary(answered=9, first_try=6, full_solutions=2))
+    ).splitlines()
+    assert lines[5:9] == [
+        "",
+        "练习题（最近 7 天）：做了 9 题，独立做对 6 题",
+        "直接看完整解答（最近 7 天）：2 次",
+        "",
+    ]
+    # 没做练习、没看过完整解答时说成一句话，不摆一排 0。
+    quiet = render(report(study=StudySummary()))
+    assert "练习题（最近 7 天）：还没有做" in quiet
+    assert "直接看完整解答（最近 7 天）：没有" in quiet
 
 
 def test_the_weekly_report_says_so_at_the_top():

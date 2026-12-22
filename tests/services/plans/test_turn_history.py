@@ -58,7 +58,38 @@ def test_each_question_is_listed_with_its_start_time_and_state(store, clock):
 
     assert [item["state"] for item in history] == ["settled", "running"]
     assert history[0]["started_at"] < history[1]["started_at"]
-    assert all(set(item) == {"started_at", "state"} for item in history)
+    assert all(set(item) == {"started_at", "state", "mode", "outcome"} for item in history)
+
+
+def test_the_mode_and_the_outcome_come_along_so_a_parent_can_be_told_how_many_full_solutions(store):
+    solved = _identity()
+    store.begin_execution(solved, {"content": "private", "capability": "deep_solve"})
+    store.update_execution(solved, result={"turn_id": "t1", "status": "completed"})
+    store.finish_execution(solved)
+    broken = _identity()
+    store.begin_execution(broken, {"content": "private", "capability": "deep_solve"})
+    store.update_execution(broken, result={"turn_id": "t2", "status": "failed"})
+    # 答失败的回合照样走正常结算，所以光看 state 分不出来。
+    store.finish_execution(broken)
+    chat = _identity()
+    store.begin_execution(chat, {"content": "private", "capability": None})
+
+    history = store.turn_history("student")
+
+    assert [(item["mode"], item["state"], item["outcome"]) for item in history] == [
+        ("deep_solve", "settled", "completed"),
+        ("deep_solve", "settled", "failed"),
+        ("", "running", ""),
+    ]
+    assert "private" not in repr(history)
+
+
+def test_recording_the_mode_does_not_change_what_counts_as_the_same_request(store):
+    """同一个操作号重发，靠请求摘要认；多记的模式名不能让它变成另一个请求。"""
+    identity = _identity()
+    payload = {"content": "hi", "capability": "deep_solve"}
+    assert store.begin_execution(identity, payload)["created"] is True
+    assert store.begin_execution(identity, dict(payload))["created"] is False
 
 
 def test_nothing_of_the_question_itself_comes_back(store):

@@ -36,7 +36,7 @@ export function ParentLinkNotice() {
       <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Parent link")}</h2>
       <p className="mt-0.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
         {t(
-          "A parent link is switched on. A parent who has it can see how many questions you ask each day and how much quota is used. They cannot see your chats or photos.",
+          "A parent link is switched on. A parent who has it can see how many questions you ask each day, how many practice questions you got right on the first try, how often you opened a full solution and how much quota is used. They cannot see your chats or photos.",
         )}
       </p>
     </section>

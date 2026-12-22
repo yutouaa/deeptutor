@@ -117,6 +117,11 @@ test.describe("家长查看链接", () => {
     await expect(parent.page.locator('[data-testid="parent-bar"][data-questions="2"]')).toHaveCount(1);
     await expect(parent.page.getByText("额度", { exact: true }).first()).toBeVisible();
 
+    // 做题情况：两个问题都是「问答」，没做练习题，也没看完整解答。
+    await expect(parent.page.getByText("做题情况")).toBeVisible();
+    await expect(parent.page.getByText("独立做对")).toBeVisible();
+    await expect(parent.page.getByText("0 次", { exact: true })).toBeVisible();
+
     // 家长看不到问了什么，也看不到回答。
     const text = (await parent.page.locator("body").innerText()) ?? "";
     expect(text).not.toContain(secret);

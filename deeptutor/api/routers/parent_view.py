@@ -1,7 +1,7 @@
 """家长查看页的接口：凭链接里的口令（不用登录）读孩子的使用情况。
 
 口令对不上、被撤销、被新链接替换、学生被删或停用，一律答同一个 404，不说是哪一种。
-答案里只有次数、天数、时间和额度百分比（``services/parent_view.py``），没有聊天内容和照片。
+答案里只有次数、天数、时间、做题的对错数和额度百分比（``services/parent_view.py``），没有聊天内容和照片。
 响应不缓存、不带来源页地址、不让搜索引擎收录。
 
 口令有 128 位认证码，猜不出来，所以这里不另做失败限次；每次请求先验认证码，对不上就不会碰账本。
@@ -42,6 +42,15 @@ class ParentDay(BaseModel):
     questions: int
 
 
+class ParentStudy(BaseModel):
+    """最近 ``days`` 天的做题情况：只有题数和次数，没有题目和作答。"""
+
+    days: int
+    answered: int
+    first_try: int
+    full_solutions: int
+
+
 class ParentQuota(BaseModel):
     """额度摘要：只有百分比和日期，没有点数。"""
 
@@ -61,6 +70,7 @@ class ParentViewResponse(BaseModel):
     recent: ParentPeriod
     last_asked_at: str | None = None
     daily: list[ParentDay]
+    study: ParentStudy | None = None
     quota: ParentQuota | None = None
 
 
