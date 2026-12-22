@@ -51,13 +51,17 @@ export function limitToStudentCapabilities<T extends { value: string }>(
 /**
  * The mode a starter group belongs to, so picking "practice" on the empty chat
  * also switches to practice questions instead of leaving the student in Q&A.
+ *
+ * "solve" stays in Q&A on purpose: its starters ask for a hint at each step and
+ * no final answer, which is what the tutoring rules there do. `deep_solve`
+ * writes the whole solution, so it is only ever the student's own pick (and the
+ * parent page counts it).
  */
 export function capabilityForStarter(group: string): string | null {
   switch (group) {
     case "explain":
-      return "";
     case "solve":
-      return "deep_solve";
+      return "";
     case "practice":
       return "deep_question";
     default:
