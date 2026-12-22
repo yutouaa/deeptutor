@@ -56,7 +56,8 @@ async function openParentDialog(page: Page, student: Student) {
 /** 弹窗里「发给家长的那段话」里的完整地址。 */
 async function linkIn(dialog: ReturnType<Page["getByRole"]>): Promise<string> {
   const message = dialog.getByLabel("Message to send");
-  await expect(message).toBeVisible();
+  // 那段话固定用中文，管理员界面是英文时中文文案要另外加载，刚打开的一瞬间框是空的。
+  await expect(message).toHaveValue(/\/parent\//);
   const text = await message.inputValue();
   const match = /(https?:\/\/\S+\/parent\/\S+)/.exec(text);
   expect(match, "那段话里有链接").not.toBeNull();
