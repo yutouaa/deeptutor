@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 常用命令
 
-安装：`pip install -e ".[all]"` 与 `cd web && npm ci --legacy-peer-deps`。`deeptutor start --dev` 同时启动后端（`:8001`）和 Next.js（`:3782`）；`deeptutor serve --port 8001` 只启动后端。
+安装：`pip install -e ".[all]"` 与 `cd web && npm ci`。`deeptutor start --dev` 同时启动后端（`:8001`）和 Next.js（`:3782`）；`deeptutor serve --port 8001` 只启动后端。
 
 ### 后端
 

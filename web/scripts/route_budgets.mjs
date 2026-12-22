@@ -12,38 +12,41 @@ const NEXT_OUTPUT_DIR = path.resolve(WEB_ROOT, process.env.DEEPTUTOR_NEXT_DIST_D
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
 
-// Preview redesign baseline (2026-10-26, raw production JS): chat 1072KB,
-// notebook home 450KB, reading 1342KB, mastery 1063KB. These measurements
-// are identical on preview before the Edge TTS change; retain ~2–4% headroom.
-// Inline answer cards (2026-11-28) add the card, its marker parser and the
-// question/answer anchors to the chat and reading routes: measured 1113KB
-// and 1371KB raw JS. Keep a small headroom above those measurements.
-// v1.7.5 follow-up (2026-12-03): loading the ModelGo card separately brings
-// chat and the co-writer index back under budget. Production builds measure
-// 516KB for the co-writer document and 1440KB for the reading session;
-// both routes already exceeded their limits before the ModelGo change.
+// Each ceiling is a measured production size plus 4%, rounded up: the top of
+// the 2–4% headroom this gate keeps. The root shell is measured once and
+// removed from every route. Replace a measured size only from a new production
+// run. Do not raise a ceiling so one feature PR can pass (#3189).
+//
+// 数字是本 fork 自己的实测（2026-12-22，合并官方 dev @ c46a1a7898 之后的生产构建），和官方的不同：
+// 官方把英文文案整包放在根外壳里（363KB），我们拆成按需加载（96KB），各路由之间共用的块也就分得
+// 不一样。官方把对话记录拆成按需加载（#3142）之后，我们的聊天页从 1037KB 降到 780KB。
+const HEADROOM = 1.04;
+
+function budgetFromMeasurement(measuredKb) {
+  return Math.ceil(measuredKb * HEADROOM);
+}
+
 const ROUTE_TARGETS = [
-  { route: "/chat", requestPath: "/chat", budgetKb: 1_060 },
-  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_060 },
-  { route: "/settings", requestPath: "/settings", budgetKb: 840 },
-  { route: "/knowledge-bases", requestPath: "/knowledge-bases", budgetKb: 550 },
-  { route: "/co-writer", requestPath: "/co-writer", budgetKb: 470 },
-  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", budgetKb: 520 },
+  { route: "/chat", requestPath: "/chat", measuredKb: 780 },
+  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", measuredKb: 780 },
+  { route: "/settings", requestPath: "/settings", measuredKb: 149 },
+  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 540 },
+  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 479 },
+  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 533 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",
     requestPath: "/learning/reading/perf-budget/sessions/perf-session",
-    budgetKb: 1_450,
+    measuredKb: 984,
   },
   {
     route: "/learning/mastery/[pathId]/sessions/[sessionId]",
     requestPath: "/learning/mastery/perf-budget/sessions/perf-session",
-    budgetKb: 1_090,
+    measuredKb: 611,
   },
 ];
 
-// 2026-12-15：英文文案整包（约 290KB）挪出根外壳、改成按需加载后，根外壳从 377KB 降到 88KB，
-// 聊天页从 1252KB 降到 1037KB；预算跟着收紧，免得有人把整包英文又塞回根外壳。
-const ROOT_SHELL_BUDGET_KB = 110;
+// 英文文案整包（约 290KB）不在这里面；谁把它又塞回根外壳，这条就会红。
+const ROOT_SHELL_MEASURED_KB = 96;
 const SERVER_TIMEOUT_MS = 20_000;
 
 function assertBuildPresent() {
@@ -218,10 +221,19 @@ async function main() {
     for (const row of rows) {
       if (only && !only.has(row.route)) continue;
       const routeChunks = difference(row.chunks, frameworkChunks, appShellChunks);
-      failed = printRow(row.route, kb(sumChunkSizes(routeChunks)), row.budgetKb) || failed;
+      failed =
+        printRow(
+          row.route,
+          kb(sumChunkSizes(routeChunks)),
+          budgetFromMeasurement(row.measuredKb),
+        ) || failed;
     }
     failed =
-      printRow("root-app-shell", kb(sumChunkSizes(appShellChunks)), ROOT_SHELL_BUDGET_KB) || failed;
+      printRow(
+        "root-app-shell",
+        kb(sumChunkSizes(appShellChunks)),
+        budgetFromMeasurement(ROOT_SHELL_MEASURED_KB),
+      ) || failed;
 
     if (failed) process.exitCode = 1;
   } finally {
