@@ -12,6 +12,17 @@ export interface ParentDay {
   questions: number;
 }
 
+/** 最近 `days` 天的做题情况：只有题数和次数，没有题目和作答。 */
+export interface ParentStudy {
+  days: number;
+  /** 批改出对错的练习题数。 */
+  answered: number;
+  /** 其中第一次提交就答对的。 */
+  first_try: number;
+  /** 用「解题」模式看完整解答的次数。 */
+  full_solutions: number;
+}
+
 export interface ParentQuota {
   /** ok / tight / week_exhausted / total_exhausted / expired / none / held */
   state: string;
@@ -30,6 +41,8 @@ export interface ParentViewData {
   recent: ParentPeriod;
   last_asked_at: string | null;
   daily: ParentDay[];
+  /** 后端读不到做题记录时是 null，页面就不显示这一栏，不报假的 0。 */
+  study: ParentStudy | null;
   quota: ParentQuota | null;
 }
 

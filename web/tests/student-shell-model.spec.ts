@@ -73,7 +73,9 @@ describe("student modes", () => {
 
   it("sends a starter to its own mode", () => {
     expect(capabilityForStarter("explain")).toBe("");
-    expect(capabilityForStarter("solve")).toBe("deep_solve");
+    // The "solve" starters ask for hints, so they must not open the mode that
+    // writes the whole solution.
+    expect(capabilityForStarter("solve")).toBe("");
     expect(capabilityForStarter("practice")).toBe("deep_question");
     expect(capabilityForStarter("research")).toBeNull();
   });

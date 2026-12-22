@@ -56,7 +56,8 @@ async function openParentDialog(page: Page, student: Student) {
 /** 弹窗里「发给家长的那段话」里的完整地址。 */
 async function linkIn(dialog: ReturnType<Page["getByRole"]>): Promise<string> {
   const message = dialog.getByLabel("Message to send");
-  await expect(message).toBeVisible();
+  // 那段话固定用中文，管理员界面是英文时中文文案要另外加载，刚打开的一瞬间框是空的。
+  await expect(message).toHaveValue(/\/parent\//);
   const text = await message.inputValue();
   const match = /(https?:\/\/\S+\/parent\/\S+)/.exec(text);
   expect(match, "那段话里有链接").not.toBeNull();
@@ -116,6 +117,11 @@ test.describe("家长查看链接", () => {
     await expect(bars).toHaveCount(14);
     await expect(parent.page.locator('[data-testid="parent-bar"][data-questions="2"]')).toHaveCount(1);
     await expect(parent.page.getByText("额度", { exact: true }).first()).toBeVisible();
+
+    // 做题情况：两个问题都是「问答」，没做练习题，也没看完整解答。
+    await expect(parent.page.getByText("做题情况")).toBeVisible();
+    await expect(parent.page.getByText("独立做对")).toBeVisible();
+    await expect(parent.page.getByText("0 次", { exact: true })).toBeVisible();
 
     // 家长看不到问了什么，也看不到回答。
     const text = (await parent.page.locator("body").innerText()) ?? "";

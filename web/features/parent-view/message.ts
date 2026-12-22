@@ -14,7 +14,7 @@ export function parentLinkMessage(
   t: TFunction,
 ): string {
   return [
-    t("Here is the study record of {{username}}: how many questions per day and how much quota is used.", {
+    t("Here is the study record of {{username}}: how many questions per day, how practice went and how much quota is used.", {
       username,
     }),
     t("Open: {{url}}", { url }),

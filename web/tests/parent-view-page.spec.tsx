@@ -36,6 +36,7 @@ function view(patch: Record<string, unknown> = {}) {
     recent: { days: 3, questions: 4 },
     last_asked_at: "2026-12-16T03:15:00+00:00",
     daily,
+    study: { days: 7, answered: 9, first_try: 6, full_solutions: 2 },
     quota: {
       state: "ok",
       plan_name: "标准套餐",
@@ -92,6 +93,28 @@ describe("the parent page", () => {
     );
     expect(screen.getByText(/看不到聊天内容和照片/)).toBeTruthy();
     expect(missing).toEqual([]);
+  });
+
+  it("says how many practice questions were right on the first try and how many full solutions were opened", async () => {
+    mocks.fetch.mockResolvedValue(answer(200, view()));
+    render(<ParentView token="t" />);
+
+    expect(await screen.findByText("做题情况")).toBeTruthy();
+    expect(screen.getByText("最近 7 天，包括今天。")).toBeTruthy();
+    expect(screen.getByText("独立做对")).toBeTruthy();
+    expect(screen.getByText("9 题")).toBeTruthy();
+    expect(screen.getByText("6 题")).toBeTruthy();
+    expect(screen.getByText("直接看完整解答")).toBeTruthy();
+    expect(screen.getByText("2 次")).toBeTruthy();
+    expect(missing).toEqual([]);
+  });
+
+  it("leaves the practice block out when the server could not read it, instead of showing zeros", async () => {
+    mocks.fetch.mockResolvedValue(answer(200, view({ study: null })));
+    render(<ParentView token="t" />);
+    await screen.findByRole("heading", { name: "xiaoming 的学习情况" });
+    expect(screen.queryByText("做题情况")).toBeNull();
+    expect(screen.queryByText("0 题")).toBeNull();
   });
 
   it("asks without sign-in credentials and does not bounce to the login page", async () => {

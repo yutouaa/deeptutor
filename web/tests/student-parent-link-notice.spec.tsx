@@ -20,6 +20,8 @@ describe("the parent link notice on a student's account page", () => {
     mocks.active.mockResolvedValue(true);
     render(<ParentLinkNotice />);
     const notice = await screen.findByTestId("parent-link-notice");
+    expect(notice.textContent).toContain("how many practice questions you got right on the first try");
+    expect(notice.textContent).toContain("how often you opened a full solution");
     expect(notice.textContent).toContain("They cannot see your chats or photos.");
   });
 

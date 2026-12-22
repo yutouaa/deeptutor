@@ -1,8 +1,9 @@
-"""家长查看页的数据：这个学生最近 14 天每天问了几次，这周和最近 7 天的次数，额度还剩几成。
+"""家长查看页的数据：这个学生最近 14 天每天问了几次，这周和最近 7 天的次数，做题情况，额度还剩几成。
 
-和微信里的家长简报（``services/wechat/reports.py``）用同一套数：来源只有套餐账本里每个提问的
-「开始时间」和状态（``PlanStore.turn_history``），额度来自 ``services/wechat/quota.py`` 的摘要。
-**不碰聊天记录，也不碰问题的内容**，学生用了哪个模型、花了多少点数也不出现：家长只看得到
+和微信里的家长简报（``services/wechat/reports.py``）用同一套数：提问次数来自套餐账本里每个提问的
+「开始时间」和状态（``PlanStore.turn_history``），额度来自 ``services/wechat/quota.py`` 的摘要，
+做题情况（独立做对几题、看了几次完整解答）来自 ``services/study_summary.py``，只有数字。
+**不取聊天内容，也不取题目和作答**，学生用了哪个模型、花了多少点数也不出现：家长只看得到
 次数、天数、时间和百分比。日期一律按北京时间算，和微信简报一致。
 """
 
@@ -12,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import time
 from typing import Any
 
+from deeptutor.services.study_summary import StudySummary, build_study_summary
 from deeptutor.services.wechat.messages import LOCAL_TZ
 from deeptutor.services.wechat.quota import QuotaSummary, current_summary
 from deeptutor.services.wechat.reports import count_usage
@@ -62,6 +64,17 @@ def _quota(summary: QuotaSummary | None) -> dict[str, Any] | None:
     }
 
 
+def _study(summary: StudySummary | None) -> dict[str, Any] | None:
+    if summary is None:
+        return None
+    return {
+        "days": summary.days,
+        "answered": summary.answered,
+        "first_try": summary.first_try,
+        "full_solutions": summary.full_solutions,
+    }
+
+
 def build_parent_view(student_id: str, now: float | None = None) -> dict[str, Any] | None:
     """读这个学生的提问记录和套餐，整理成家长页的内容。账号不在了是 None；账本打不开会抛错。"""
     from deeptutor.multi_user.identity import get_user_by_id
@@ -75,7 +88,8 @@ def build_parent_view(student_id: str, now: float | None = None) -> dict[str, An
     if record.get("preset") != "student" or record.get("disabled"):
         return None
     moment = time.time() if now is None else now
-    started = [item["started_at"] for item in get_plan_store().turn_history(student_id)]
+    history = get_plan_store().turn_history(student_id)
+    started = [item["started_at"] for item in history]
     counts = count_usage(started, moment)
     local_now = datetime.fromtimestamp(moment, LOCAL_TZ)
     return {
@@ -86,6 +100,7 @@ def build_parent_view(student_id: str, now: float | None = None) -> dict[str, An
         "recent": {"days": counts.recent_days, "questions": counts.recent_questions},
         "last_asked_at": counts.last_asked_at.isoformat() if counts.last_asked_at else None,
         "daily": daily_questions(started, moment),
+        "study": _study(build_study_summary(student_id, history, moment)),
         "quota": _quota(current_summary(student_id)),
     }
 

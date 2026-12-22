@@ -1,7 +1,8 @@
-"""家长的使用情况报告：孩子这周、最近 7 天提了几个问题、用了几天，最近一次是什么时候。
+"""家长的使用情况报告：孩子这周、最近 7 天提了几个问题、用了几天，最近一次是什么时候，做题情况怎样。
 
-数据只来自套餐账本里每个提问的「开始时间」和状态（``PlanStore.turn_history``）：不碰聊天记录，
-也不碰问题的内容。日期按北京时间算（家长和学生都在国内，服务器所在的时区不该影响家长看到的话）。
+提问次数来自套餐账本里每个提问的「开始时间」和状态（``PlanStore.turn_history``），做题情况是
+``services/study_summary.py`` 的三个数字：不取聊天内容，也不取题目和作答。日期按北京时间算
+（家长和学生都在国内，服务器所在的时区不该影响家长看到的话）。
 
 分成三步，各自能单独测：``count_usage``（只数数，纯函数）、``build_report``（读账本和套餐，
 有 I/O）、``render``（排成一段文字，纯函数）。
@@ -13,6 +14,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import time
+
+from deeptutor.services.study_summary import StudySummary, build_study_summary
 
 from . import parent_messages as texts
 from .messages import LOCAL_TZ, weekday_of
@@ -39,6 +42,8 @@ class UsageReport:
     now: datetime
     counts: UsageCounts
     quota: QuotaSummary | None
+    #: 做题情况；读不到时是 None，报告里就不写这一栏。
+    study: StudySummary | None = None
 
 
 def _parse(value: object) -> datetime | None:
@@ -100,6 +105,7 @@ def build_report(student_id: str, now: float | None = None) -> UsageReport | Non
         now=datetime.fromtimestamp(moment, LOCAL_TZ),
         counts=count_usage((item["started_at"] for item in history), moment),
         quota=current_summary(student_id),
+        study=build_study_summary(student_id, history, moment),
     )
 
 
@@ -123,7 +129,7 @@ def _last_line(counts: UsageCounts, now: datetime) -> str:
 
 
 def render(report: UsageReport, *, weekly: bool = False) -> str:
-    """排成发给家长的文字：只有次数、天数、时间和套餐百分比。"""
+    """排成发给家长的文字：只有次数、天数、时间、做题的对错数和套餐百分比。"""
     now = report.now
     counts = report.counts
     day = weekday_of(now.isoformat())
@@ -135,6 +141,7 @@ def render(report: UsageReport, *, weekly: bool = False) -> str:
         _period_line("最近 7 天", counts.recent_days, counts.recent_questions),
         _last_line(counts, now),
         "",
+        *([*texts.study_lines(report.study), ""] if report.study is not None else []),
         texts.quota_lines(report.quota),
         "",
         texts.PRIVACY_LINE,

@@ -1130,6 +1130,11 @@ class PlanStore:
                     "operation_conflict", "The operation ID already identifies a management action"
                 )
             body = {**identity.to_dict(), "state": "running", "started_at": iso(self.clock())}
+            # 只多记一个模式名（问答、解题、出题），给家长数「看了几次完整解答」用；
+            # 不进摘要、不影响扣点，也不含提问内容。
+            mode = payload.get("capability")
+            if isinstance(mode, str) and mode:
+                body["mode"] = mode
             db.execute(
                 "INSERT INTO executions (operation_id, account_id, digest, body) VALUES (?,?,?,?)",
                 (identity.operation_id, identity.account_id, digest(payload), json.dumps(body)),
@@ -1148,7 +1153,11 @@ class PlanStore:
             return self._body(row)
 
     def turn_history(self, account_id: str) -> list[dict]:
-        """一个账号提过的所有「问题」：只有开始时间和状态，没有内容。
+        """一个账号提过的所有「问题」：只有开始时间、状态、用的模式和答成没有，没有内容。
+
+        ``mode`` 是问答 / 解题 / 出题的模式名；没指定模式的提问和这个字段出现之前的旧记录是空串。
+        ``outcome`` 是回合的结局（completed / failed / cancelled），还没结束是空串；``state`` 只说
+        结算，答失败的回合也会是 settled，要分清「答成了」得看 ``outcome``。
 
         「问题」指 ``source == "turn"`` 且不是别的执行派生出来的那一行（重新生成、后台辅助调用
         都不算）。给家长看的使用情况报告用：报告只数次数、看时间，不碰聊天内容。
@@ -1164,7 +1173,17 @@ class PlanStore:
                 continue
             started = body.get("started_at")
             if isinstance(started, str) and started:
-                history.append({"started_at": started, "state": body.get("state")})
+                result = body.get("result")
+                history.append(
+                    {
+                        "started_at": started,
+                        "state": body.get("state"),
+                        "mode": body.get("mode") or "",
+                        "outcome": str(
+                            (result.get("status") or "") if isinstance(result, dict) else ""
+                        ),
+                    }
+                )
         history.sort(key=lambda item: item["started_at"])
         return history
 
