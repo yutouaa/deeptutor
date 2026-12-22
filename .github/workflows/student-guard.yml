@@ -12,7 +12,6 @@ name: Student Guard
 #   - 整个仓库的 ruff check / ruff format --check（上游文件里有 12 处导入顺序、28 个文件格式不符；
 #     本 fork 自己的代码那份清单已经在 backend 任务里守着）
 #   - npm run i18n:audit（pt 缺约 246 条，16 个文件有写死的文案）
-#   - npm run perf:check（/chat 路由 1242KB，超出 1120KB 的预算）
 #   - tests/i18n（pt、fr、hu、tr 的语言包覆盖率，同样是翻译欠账）
 # 修好其中一项，就把对应的检查加进来。
 
@@ -210,7 +209,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Generated contracts match the schema files
         run: npm run contracts:check
@@ -253,7 +252,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       # Dockerfile 部署时跑的也是这一步；构建坏了要在合并前知道，而不是在服务器上。
       - name: Production build

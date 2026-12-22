@@ -252,6 +252,11 @@ def apply_student_policy(payload: dict[str, Any], *, workspace_mode: str = "") -
         "enable_web_search": False,
         "partner_id": None,
         "bot_id": None,
+        # 官方的「请伙伴帮忙」「伙伴小组讨论」「换别人来答」：学生没有伙伴，一律不带。
+        "consult_partner_id": None,
+        "partner_discussion_group_id": None,
+        "answer_by": "",
+        "subagent_consult_budget": None,
         "attachments": kept,
     }
 
