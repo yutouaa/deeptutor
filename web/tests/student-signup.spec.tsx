@@ -268,9 +268,12 @@ describe("the sign-up form", () => {
     expect(note).toHaveTextContent("Your account is ready");
     expect(note).toHaveTextContent("月卡, is not open yet");
     expect(note).toHaveTextContent("xiaoming");
+    // 换语言会让注册页重新挂载、直接跳走，所以要等学生看完这句、自己点进去再换。
+    expect(mocks.adoptLanguage).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "OK, go in" }));
-    expect(mocks.replace).toHaveBeenCalledWith("/");
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/"));
+    expect(mocks.adoptLanguage).toHaveBeenCalledTimes(1);
   });
 
   it("signs the student in and sends them to the learning area", async () => {

@@ -62,14 +62,21 @@ export function StudentSignupForm({
       setLoading(false);
       return;
     }
-    // 先问一遍「我是谁」：新账号的外壳（学生版）要在画第一帧之前就定下来，
-    // 界面语言也要换成账号自己的（建号时写的中文）。
-    await fetchAuthStatus();
-    await adoptStudentLanguage();
     if (result.planName && !result.planActivated) {
       setUnopenedPlan(result.planName);
+      setLoading(false);
       return;
     }
+    await enter();
+  }
+
+  async function enter() {
+    setLoading(true);
+    // 先问一遍「我是谁」：新账号的外壳（学生版）要在画第一帧之前就定下来，
+    // 界面语言也要换成账号自己的（建号时写的中文）。换语言会让注册页重新挂载，它一看
+    // 已经登录就直接进学习区，所以上面那句「套餐还没有开通」要在换语言之前给学生看完。
+    await fetchAuthStatus();
+    await adoptStudentLanguage();
     router.replace("/");
   }
 
@@ -85,7 +92,7 @@ export function StudentSignupForm({
             )}
           </p>
         </div>
-        <button type="button" onClick={() => router.replace("/")} className={SUBMIT_CLASS}>
+        <button type="button" onClick={() => void enter()} disabled={loading} className={SUBMIT_CLASS}>
           {t("OK, go in")}
         </button>
       </div>

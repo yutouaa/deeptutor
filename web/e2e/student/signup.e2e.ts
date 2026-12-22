@@ -172,13 +172,45 @@ test.describe("学生自助注册（邀请码）", () => {
     await second.close();
   });
 
+  test("码带的套餐没开出来：先停下来告诉学生，点了才进去", async ({ browser }) => {
+    const code = await makeCode({ withPlan: false });
+    const context = await browser.newContext();
+    const student = await context.newPage();
+    // 真的改一次价会让别的用例开不出套餐，所以账号真建、只把回答改成「套餐没开出来」。
+    // （地址后面会带 ?dt_workspace=，所以用正则去对。）
+    // 守的是这句话停得住：登录和换语言会让注册页重新挂载，它一看已经登录就会跳走。
+    await student.route(/\/api\/auth\/signup(?:\?|$)/, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as Record<string, unknown>;
+      // 不带原来的响应头：里面的压缩标记和长度对不上改过的内容。登录 cookie 已经进了这个浏览器。
+      await route.fulfill({
+        status: response.status(),
+        json: { ...body, plan_name: "月卡", plan_activated: false },
+      });
+    });
+    await student.goto(`/register?code=${code}`);
+    await student.locator("#signup-username").fill(uniqueId("noplan"));
+    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
+    await student.locator("#signup-confirm").fill(STUDENT_PASSWORD);
+    await student.locator('button[type="submit"]').click();
+
+    const enter = student.getByRole("button", { name: /^(知道了，先进去|OK, go in)$/ });
+    await expect(enter).toBeVisible();
+    await student.waitForTimeout(1500);
+    await expect(enter).toBeVisible();
+    await expect(student).toHaveURL(/\/register/);
+    await enter.click();
+    await expect(student).toHaveURL(/\/chat/);
+    await context.close();
+  });
+
   test("注册页上两次密码不一致，提示在页面里，不发请求", async ({ browser }) => {
     const code = await makeCode({ withPlan: false });
     const context = await browser.newContext();
     const student = await context.newPage();
     let signupCalls = 0;
     student.on("request", (request) => {
-      if (request.url().endsWith("/api/auth/signup")) signupCalls += 1;
+      if (new URL(request.url()).pathname === "/api/auth/signup") signupCalls += 1;
     });
     await student.goto(`/register?code=${code}`);
     await student.locator("#signup-username").fill(uniqueId("typo"));
