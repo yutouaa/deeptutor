@@ -8,7 +8,7 @@ import { SaveMistakeButton } from "@/features/student-shell/mistakes/SaveMistake
 const mocks = vi.hoisted(() => ({ upsert: vi.fn() }));
 
 vi.mock("@/lib/notebook-api", () => ({ upsertNotebookEntry: mocks.upsert }));
-vi.mock("@/features/chat/messages", () => ({
+vi.mock("@/features/chat/messages/RoughActionButton", () => ({
   RoughActionButton: ({
     label,
     onClick,
