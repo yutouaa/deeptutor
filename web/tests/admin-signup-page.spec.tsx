@@ -218,7 +218,7 @@ describe("the sign-up page", () => {
     await mount();
     const rows = await screen.findAllByTestId("invite-row");
     const problem = (row: HTMLElement) => within(row).queryByTestId("invite-plan-problem")?.textContent ?? null;
-    expect(problem(rows[0])).toMatch(/^Prices changed .* save it again\.$/);
+    expect(problem(rows[0])).toMatch(/^Prices changed .* save it\.$/);
     expect(problem(rows[1])).toMatch(/switched off/);
     expect(problem(rows[2])).toMatch(/cannot be opened right now/);
     expect(problem(rows[3])).toBeNull();

@@ -26,7 +26,7 @@ export function planProblemText(plan: SignupPlanRef | null): string | null {
     case "":
       return null;
     case "pricing_conflict":
-      return "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Open Plans and add-ons, edit this plan and save it again.";
+      return "Prices changed after this plan was saved, so new sign-ups get an account but no plan. Under Plans and add-ons, open this plan, pick the current price version, review the rates and save it.";
     case "template_unavailable":
       return "This plan is switched off, so new sign-ups get an account but no plan. Switch it on under Plans and add-ons, or use another plan.";
     default:
