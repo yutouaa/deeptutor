@@ -8,7 +8,7 @@ import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { NotebookEntry } from "@/lib/notebook-api";
 import { practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer, questionResult } from "@/lib/question-bank-answers";
-import { isChatSaved } from "./model";
+import { isChatSaved, readableExplanation } from "./model";
 
 interface MistakeCardProps {
   entry: NotebookEntry;
@@ -80,6 +80,7 @@ export function MistakeCard({
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
   const saved = isChatSaved(entry);
+  const explanation = readableExplanation(entry.explanation);
   const result = questionResult(entry);
   const hasSession = Boolean(entry.session_id);
 
@@ -163,7 +164,7 @@ export function MistakeCard({
         </div>
       ) : null}
 
-      {(entry.explanation || (!hasOptions && !saved)) ? (
+      {(explanation || (!hasOptions && !saved)) ? (
         <details className="mt-3 space-y-2">
           <summary className="cursor-pointer py-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
             {t("Answer and explanation")}
@@ -178,7 +179,7 @@ export function MistakeCard({
               />
             </div>
           ) : null}
-          {entry.explanation ? (
+          {explanation ? (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
               <div className="mb-1 text-[10.5px] font-medium tracking-wide text-blue-600 dark:text-blue-400">
                 {saved ? t("The explanation you saved") : t("Explanation")}
@@ -186,7 +187,7 @@ export function MistakeCard({
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
                   learningTextSize={16}
-                  content={entry.explanation}
+                  content={explanation}
                   variant="prose"
                   className="text-[13px] leading-relaxed"
                   enableMath

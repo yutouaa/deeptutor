@@ -9,6 +9,7 @@ import {
   mistakeFilter,
   practicePrompt,
   questionBefore,
+  readableExplanation,
   type ChatLine,
 } from "@/features/student-shell/mistakes/model";
 
@@ -74,15 +75,37 @@ test("the list asks for wrong answers only, split by mastered or not", () => {
 });
 
 test("practice again hands over a sentence to read, with the question quoted", () => {
-  const quiz = practicePrompt({ question: "3+5=?", question_type: "choice" });
+  const quiz = practicePrompt({ question: "3+5=?", question_type: "choice", explanation: "五加三" });
   assert.match(quiz, /做错了/);
   assert.match(quiz, /3\+5=\?/);
-  const saved = practicePrompt({ question: "解方程", question_type: CHAT_SAVED_TYPE });
+  assert.ok(!quiz.includes("五加三"));
+  const saved = practicePrompt({ question: "解方程", question_type: CHAT_SAVED_TYPE, explanation: "" });
   assert.match(saved, /还有点不明白/);
-  const photo = practicePrompt({ question: PHOTO_QUESTION_TEXT, question_type: CHAT_SAVED_TYPE });
-  assert.ok(!photo.includes("照片"));
-  const long = practicePrompt({ question: "长".repeat(2_000), question_type: "choice" });
+  const long = practicePrompt({ question: "长".repeat(2_000), question_type: "choice", explanation: "" });
   assert.ok(long.length < 700);
   assert.equal(isChatSaved({ question_type: CHAT_SAVED_TYPE }), true);
   assert.equal(isChatSaved({ question_type: "choice" }), false);
+});
+
+test("practice again on a photo question carries the explanation, since the new chat cannot see the photo", () => {
+  const photo = practicePrompt({
+    question: PHOTO_QUESTION_TEXT,
+    question_type: CHAT_SAVED_TYPE,
+    explanation: "求 2(x+3)=14：先把括号展开。\n\n[[answer:q1]]",
+  });
+  assert.match(photo, /2\(x\+3\)=14/);
+  assert.ok(!photo.includes(PHOTO_QUESTION_TEXT));
+  assert.ok(!photo.includes("[["));
+  const long = practicePrompt({
+    question: PHOTO_QUESTION_TEXT,
+    question_type: CHAT_SAVED_TYPE,
+    explanation: "长".repeat(5_000),
+  });
+  assert.ok(long.length < 700);
+});
+
+test("answer-box markers are taken out of a saved explanation, and nothing else is", () => {
+  assert.equal(readableExplanation("你先试试：\n\n[[answer:q1]]\n\n再看第二步。"), "你先试试：\n\n再看第二步。");
+  assert.equal(readableExplanation("数组写成 a[[0]]，别的不变。"), "数组写成 a[[0]]，别的不变。");
+  assert.equal(readableExplanation(null), "");
 });
