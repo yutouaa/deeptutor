@@ -12,6 +12,7 @@ import threading
 from typing import Any
 from uuid import uuid4
 
+from deeptutor.runtime.home import resolve_once
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -20,6 +21,7 @@ from deeptutor.services.provider_registry import (
     wire_api_for_provider,
     wire_api_from_api_format,
 )
+from deeptutor.utils.read_cache import FileReadCache, file_signature
 
 from .embedding_endpoint import (
     is_gemini_native_embedding_endpoint,
@@ -285,6 +287,10 @@ def _default_catalog() -> dict[str, Any]:
     }
 
 
+# 路径 → 规范化之后的目录（JSON 文本），见 ``ModelCatalogService.load``。
+_normalized_catalogs: FileReadCache[str] = FileReadCache()
+
+
 class ModelCatalogService:
     _instances: dict[str, "ModelCatalogService"] = {}
 
@@ -335,7 +341,7 @@ class ModelCatalogService:
 
     @classmethod
     def get_instance(cls, path: Path | None = None) -> "ModelCatalogService":
-        resolved = (path or get_path_service().get_settings_file("model_catalog")).resolve()
+        resolved = resolve_once(path or get_path_service().get_settings_file("model_catalog"))
         key = str(resolved)
         if key not in cls._instances:
             cls._instances[key] = cls(resolved)
@@ -345,7 +351,14 @@ class ModelCatalogService:
         # Reads may migrate defaults. Serialize the complete read/migrate/write
         # with settings updates so an older snapshot cannot overwrite a save
         # or hold the destination open during this instance's replace (#1984).
+        #
+        # 一轮提问要读几十次目录，文件没变时用上次规范化好的结果，不加锁也不重算。写入是整个
+        # 替换文件，签名必然不同；存文本是为了每个读取者都拿到能随便改的独立一份。
+        cached = _normalized_catalogs.get(self.path, file_signature(self.path))
+        if cached is not None:
+            return json.loads(cached)
         with self._interprocess_lock():
+            signature = file_signature(self.path)
             loaded = self._read_existing_catalog()
             if loaded:
                 catalog = _default_catalog()
@@ -356,6 +369,10 @@ class ModelCatalogService:
                 self._normalize(catalog)
                 if merged_defaults or catalog != before:
                     self.save(catalog)
+                else:
+                    _normalized_catalogs.put(
+                        self.path, signature, json.dumps(catalog, ensure_ascii=False)
+                    )
                 return catalog
 
             catalog = _default_catalog()
@@ -390,6 +407,7 @@ class ModelCatalogService:
                     handle.flush()
                     os.fsync(handle.fileno())
                 os.replace(temp_path, self.path)
+                _normalized_catalogs.forget(self.path)
             finally:
                 temp_path.unlink(missing_ok=True)
             return normalized

@@ -160,25 +160,34 @@ export function TurnNavigator({
   // rects costs a single layout (they are read back-to-back with no
   // interleaved writes), which is cheaper and far less fragile than
   // caching offsets that every mid-stream reflow would invalidate.
+  const locate = useCallback((): string | null => {
+    const container = scrollRootRef.current;
+    if (!container) return null;
+    const containerTop = container.getBoundingClientRect().top;
+    let current: string | null = null;
+    for (const key of keyList) {
+      const el = container.querySelector<HTMLElement>(
+        `[data-turn-key="${key}"]`,
+      );
+      if (!el) continue;
+      if (el.getBoundingClientRect().top - containerTop <= ACTIVE_LINE_PX) {
+        current = key;
+      } else break;
+    }
+    return current ?? keyList[0] ?? null;
+  }, [scrollRootRef, keyList]);
+
+  // 窄屏（手机）上刻度条是藏起来的：不必跟着每一次滚动去找「现在在哪一问」。
+  // 回答一片片出来时列表一直在滚，对话一长，这一项就占掉不少时间。
+  const railHidden = left === null;
   useEffect(() => {
     const container = scrollRootRef.current;
-    if (!container) return;
+    if (!container || railHidden) return;
     let rafId = 0;
 
     const recompute = () => {
       rafId = 0;
-      const containerTop = container.getBoundingClientRect().top;
-      let current: string | null = null;
-      for (const key of keyList) {
-        const el = container.querySelector<HTMLElement>(
-          `[data-turn-key="${key}"]`,
-        );
-        if (!el) continue;
-        if (el.getBoundingClientRect().top - containerTop <= ACTIVE_LINE_PX) {
-          current = key;
-        } else break;
-      }
-      setActiveKey(current ?? keyList[0] ?? null);
+      setActiveKey(locate());
     };
     const schedule = () => {
       if (!rafId) rafId = requestAnimationFrame(recompute);
@@ -190,7 +199,7 @@ export function TurnNavigator({
       container.removeEventListener("scroll", schedule);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [scrollRootRef, keyList]);
+  }, [scrollRootRef, locate, railHidden]);
 
   // Keep the current tick in view when the track itself has to scroll.
   useEffect(() => {
@@ -216,7 +225,8 @@ export function TurnNavigator({
       )
         return;
       if (!keyList.length) return;
-      const at = activeKey ? keyList.indexOf(activeKey) : -1;
+      const current = railHidden ? locate() : activeKey;
+      const at = current ? keyList.indexOf(current) : -1;
       event.preventDefault();
       if (event.key === "ArrowUp") {
         onJump(keyList[Math.max(0, (at === -1 ? keyList.length : at) - 1)]);
@@ -227,7 +237,7 @@ export function TurnNavigator({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeKey, keyList, onJump, onJumpToBottom]);
+  }, [activeKey, keyList, locate, onJump, onJumpToBottom, railHidden]);
 
   // The card is parked beside the tick it describes, computed from the
   // rail's own geometry rather than measured: the row heights are still

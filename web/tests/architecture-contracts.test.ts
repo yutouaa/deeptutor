@@ -33,8 +33,11 @@ function sourceFiles(relativeRoot: string): string[] {
 const allSources = sourceRoots.flatMap(sourceFiles);
 
 test("browser storage methods stay behind the shared boundary", () => {
+  // Inline <head> scripts run before any bundle loads, so they cannot import
+  // the shared storage module.
+  const inlineHeadScripts = ["components/ThemeScript.tsx", "components/CatalogPreloadScript.tsx"];
   const violations = allSources
-    .filter((file) => !portablePath(file).endsWith("components/ThemeScript.tsx"))
+    .filter((file) => !inlineHeadScripts.some((name) => portablePath(file).endsWith(name)))
     .filter((file) => !portablePath(file).includes("shared/storage/"))
     .filter((file) =>
       /(?:window\.)?(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)/.test(

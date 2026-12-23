@@ -1454,6 +1454,7 @@ class _TurnExecution:
     next_seq: int = 1
     flush_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     flush_task: asyncio.Task[None] | None = None
+    flush_delay: float = 0.0
     events_persisted: bool = False
     persisted_events: list[dict[str, Any]] = field(default_factory=list)
     events_flushed: bool = False

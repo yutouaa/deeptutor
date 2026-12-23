@@ -53,8 +53,10 @@ export async function ensureLanguage(language: AppLanguage) {
   if (i18n.hasResourceBundle(language, "app")) return;
 
   if (language === "zh") {
-    const zhApp = (await import("@/locales/zh/app.json")).default;
-    i18n.addResourceBundle("zh", "app", zhApp, true, true);
+    // 块名给 components/CatalogPreloadScript.tsx 认：它让浏览器提前下载这一个文件。
+    const zhApp = (await import(/* webpackChunkName: "catalog-zh" */ "@/locales/zh/app.json")).default;
+    // 键是平的，不用逐条深拷贝（七千多条，慢手机上要几十毫秒）。
+    i18n.addResourceBundle("zh", "app", zhApp, false, true);
   }
 
   if (language === "zh-tw") {

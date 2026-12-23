@@ -96,6 +96,7 @@ import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
+import { useOffscreenRows } from "./useOffscreenRows";
 import { RoughActionButton } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
@@ -251,6 +252,21 @@ interface ChatMessageItem {
   failedSubmissionNoLlmAccess?: boolean;
   failedSubmissionNeedsReview?: boolean;
   orphanedFailedTurn?: OrphanedFailedTurn;
+}
+
+/**
+ * 这条回答有没有看得见的内容。判断一次要把整篇 Markdown 清理一遍，而回答每出来一片，列表里
+ * 每一条都会问一次：已经写完的消息对象不会变，记住答案就行。
+ */
+const visibleAnswers = new WeakMap<ChatMessageItem, boolean>();
+
+function hasVisibleAnswer(msg: ChatMessageItem): boolean {
+  let visible = visibleAnswers.get(msg);
+  if (visible === undefined) {
+    visible = hasVisibleMarkdownContent(msg.content);
+    visibleAnswers.set(msg, visible);
+  }
+  return visible;
 }
 
 interface NotebookReferenceGroup {
@@ -2208,6 +2224,8 @@ export const ChatMessageList = memo(function ChatMessageList({
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
 
+  const offscreenRow = useOffscreenRows();
+
   return (
     <>
       {messageRows.map(({ msg, originalIndex, pairedUserMessage }, rowIndex) => {
@@ -2289,16 +2307,17 @@ export const ChatMessageList = memo(function ChatMessageList({
         const isActiveAssistant =
           isStreaming && i === lastRenderedAssistantIndex;
         const msgDone = !isActiveAssistant;
-        const showActions = msgDone && hasVisibleMarkdownContent(msg.content);
+        const hasAnswer = hasVisibleAnswer(msg);
+        const showActions = msgDone && hasAnswer;
         const events = msg.events ?? [];
         const terminalError = [...events].reverse().find(
           (event) => event.type === "error" && Boolean(event.metadata?.turn_terminal),
-        ) ?? (!hasVisibleMarkdownContent(msg.content)
+        ) ?? (!hasAnswer
           ? [...events].reverse().find((event) => event.type === "error")
           : undefined);
         const stopped = terminalError?.metadata?.status === "cancelled" ||
           events.some((event) => event.type === "done" && event.metadata?.status === "cancelled");
-        const emptyResponse = !hasVisibleMarkdownContent(msg.content) &&
+        const emptyResponse = !hasAnswer &&
           !msg.attachments?.length &&
           !events.some((event) => ["result", "tool_call", "tool_result", "wait_for_input"].includes(event.type));
         const terminalErrorRetryable = Boolean(
@@ -2347,6 +2366,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         return (
           <div
             key={`${msg.role}-${i}`}
+            ref={hasAnswer && rowIndex < messageRows.length - 2 ? offscreenRow : undefined}
             className="w-full"
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}

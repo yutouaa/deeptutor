@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from deeptutor.runtime.home import resolve_once
+
 Role = Literal["admin", "user"]
 AccountPreset = Literal["standard", "learner", "custom", "student"]
 ScopeKind = Literal["admin", "user"]
@@ -69,7 +71,7 @@ class UserScope:
 
     @property
     def cache_key(self) -> str:
-        return f"{self.kind}:{self.user_id}:{self.root.resolve()}"
+        return f"{self.kind}:{self.user_id}:{resolve_once(self.root)}"
 
 
 @dataclass(frozen=True, slots=True)

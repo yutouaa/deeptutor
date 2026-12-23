@@ -14,6 +14,7 @@ import yaml
 
 from deeptutor.runtime.home import get_runtime_home
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.read_cache import safe_load_yaml_text
 
 # Runtime workspace root. Application settings live under PROJECT_ROOT/data/user/settings.
 PROJECT_ROOT = get_runtime_home()
@@ -339,8 +340,7 @@ def get_capability_params(capability: str) -> dict[str, Any]:
     path = get_runtime_settings_dir(PROJECT_ROOT) / "agents.yaml"
     cfg: dict[str, Any] = {}
     if path.exists():
-        with open(path, encoding="utf-8") as f:
-            agents_config = yaml.safe_load(f) or {}
+        agents_config = safe_load_yaml_text(path.read_text(encoding="utf-8")) or {}
         cfg = (agents_config.get("capabilities", {}) or {}).get(capability, {}) or {}
     known_keys = set(defaults)
     filtered_cfg = {key: value for key, value in cfg.items() if key in known_keys}

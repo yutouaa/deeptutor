@@ -2,7 +2,7 @@
 
 import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
@@ -32,6 +32,17 @@ import {
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
 import { readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
+
+// 聊天状态每来一段字就变一次，这个组件会跟着重跑；侧栏本身只在给它的东西真的变了时才重画。
+const SidebarView = memo(LayoutSidebarShell);
+
+const accountFooter = (collapsed: boolean) => (
+  <>
+    <ProfileLink collapsed={collapsed} />
+    <AdminLink collapsed={collapsed} />
+    <LogoutButton collapsed={collapsed} />
+  </>
+);
 
 export default function WorkspaceSidebar() {
   const { t } = useTranslation();
@@ -257,7 +268,7 @@ export default function WorkspaceSidebar() {
   );
 
   return (
-    <LayoutSidebarShell
+    <SidebarView
       showSessions
       sessions={liveSessions}
       liveSessionIds={liveSessionIds}
@@ -271,13 +282,7 @@ export default function WorkspaceSidebar() {
       onRenameSession={handleRenameSession}
       onDeleteSession={handleDeleteSession}
       onOrganizeSession={handleOrganizeSession}
-      footerSlot={(collapsed) => (
-        <>
-          <ProfileLink collapsed={collapsed} />
-          <AdminLink collapsed={collapsed} />
-          <LogoutButton collapsed={collapsed} />
-        </>
-      )}
+      footerSlot={accountFooter}
     />
   );
 }

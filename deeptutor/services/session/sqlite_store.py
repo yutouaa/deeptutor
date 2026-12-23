@@ -1811,6 +1811,19 @@ class SQLiteSessionStore:
             "timestamp": row["timestamp"],
         }
 
+    @staticmethod
+    def _insert_turn_events(conn: sqlite3.Connection, rows: dict[int, tuple[Any, ...]]) -> None:
+        values = list(rows.values())
+        # 9 列一行；分批是为了不超过旧版 SQLite 一条语句 999 个参数的上限。
+        for start in range(0, len(values), 100):
+            batch = values[start : start + 100]
+            conn.execute(
+                "INSERT INTO turn_events (turn_id, seq, type, source, stage, content, "
+                "metadata_json, timestamp, created_at) VALUES "
+                + ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(batch)),
+                [value for row in batch for value in row],
+            )
+
     def _append_turn_events_sync(
         self,
         turn_id: str,
@@ -1827,18 +1840,24 @@ class SQLiteSessionStore:
             if transaction is None:
                 conn.execute("BEGIN IMMEDIATE")
             turn = conn.execute(
-                "SELECT id, session_id, fencing_token FROM turns WHERE id = ?", (turn_id,)
+                """
+                SELECT session_id, fencing_token,
+                    COALESCE((SELECT MAX(seq) FROM turn_events WHERE turn_id = turns.id), 0)
+                        AS last_seq
+                FROM turns WHERE id = ?
+                """,
+                (turn_id,),
             ).fetchone()
             if turn is None:
                 raise ValueError(f"Turn not found: {turn_id}")
             if fencing_token is not None and int(turn["fencing_token"] or 0) != int(fencing_token):
                 raise RuntimeError(f"Turn lease lost: {turn_id}")
-            row = conn.execute(
-                "SELECT COALESCE(MAX(seq), 0) AS last_seq FROM turn_events WHERE turn_id = ?",
-                (turn_id,),
-            ).fetchone()
-            next_seq = (int(row["last_seq"]) if row else 0) + 1
+            last_seq = int(turn["last_seq"])
+            next_seq = last_seq + 1
             payloads: list[dict[str, Any]] = []
+            # 还没提交的新行。攒成一条多行 INSERT：每执行一条语句 sqlite3 都要放开再抢一次 GIL，
+            # 几十个人同时出字时，逐条「先查后插」让一次落库排上几十次队，回答就卡在这里。
+            fresh: dict[int, tuple[Any, ...]] = {}
             for event in events:
                 provided_seq = int(event.get("seq") or 0)
                 if provided_seq > 0:
@@ -1851,13 +1870,22 @@ class SQLiteSessionStore:
                 payload["seq"] = seq
                 payload["turn_id"] = payload.get("turn_id") or turn_id
                 payload["session_id"] = payload.get("session_id") or turn["session_id"]
-                existing = conn.execute(
-                    """
-                    SELECT type, source, stage, content, metadata_json, timestamp
-                    FROM turn_events WHERE turn_id = ? AND seq = ?
-                    """,
-                    (turn_id, seq),
-                ).fetchone()
+                if seq in fresh:
+                    self._insert_turn_events(conn, fresh)
+                    last_seq = max(last_seq, *fresh)
+                    fresh = {}
+                # 序号比库里最大的还大，就不可能已经存在，不用逐条去查。
+                existing = (
+                    conn.execute(
+                        """
+                        SELECT type, source, stage, content, metadata_json, timestamp
+                        FROM turn_events WHERE turn_id = ? AND seq = ?
+                        """,
+                        (turn_id, seq),
+                    ).fetchone()
+                    if seq <= last_seq
+                    else None
+                )
                 if existing is not None:
                     if not self._event_matches_row(payload, existing):
                         raise ValueError(f"Turn event conflict: {turn_id} seq={seq}")
@@ -1867,25 +1895,18 @@ class SQLiteSessionStore:
                 timestamp = float(payload.get("timestamp") or now)
                 payload["timestamp"] = timestamp
                 payloads.append(payload)
-                conn.execute(
-                    """
-                    INSERT INTO turn_events (
-                        turn_id, seq, type, source, stage, content,
-                        metadata_json, timestamp, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        turn_id,
-                        seq,
-                        payload.get("type", ""),
-                        payload.get("source", ""),
-                        payload.get("stage", ""),
-                        payload.get("content", "") or "",
-                        _json_dumps(payload.get("metadata", {})),
-                        timestamp,
-                        now,
-                    ),
+                fresh[seq] = (
+                    turn_id,
+                    seq,
+                    payload.get("type", ""),
+                    payload.get("source", ""),
+                    payload.get("stage", ""),
+                    payload.get("content", "") or "",
+                    _json_dumps(payload.get("metadata", {})),
+                    timestamp,
+                    now,
                 )
+            self._insert_turn_events(conn, fresh)
             if events:
                 conn.execute(
                     "UPDATE turns SET updated_at = ? WHERE id = ?",

@@ -317,7 +317,6 @@ interface SessionStatusSnapshot {
   sessionId: string;
   status: SessionRuntimeStatus;
   activeTurnId: string | null;
-  updatedAt: number;
 }
 
 export interface MessageAttachment {
@@ -4114,19 +4113,25 @@ export function ChatStateAdapterProvider({
     };
   }, [state]);
 
-  const sessionStatuses = useMemo<Record<string, SessionStatusSnapshot>>(() => {
-    const entries: Record<string, SessionStatusSnapshot> = {};
-    for (const session of Object.values(state.sessions)) {
-      if (!session.sessionId || session.status !== "running") continue;
-      entries[session.sessionId] = {
-        sessionId: session.sessionId,
-        status: session.status,
-        activeTurnId: session.activeTurnId,
-        updatedAt: session.updatedAt,
-      };
-    }
-    return entries;
-  }, [state.sessions]);
+  // 回答时每来一段字 state.sessions 都会换新。这里只认「哪些会话在跑、跑的是哪一轮」，
+  // 没变就还是同一个对象，侧栏不必跟着每段字重画一遍。
+  const runningTurns = JSON.stringify(
+    Object.values(state.sessions)
+      .filter((session) => session.sessionId && session.status === "running")
+      .map((session) => [session.sessionId, session.activeTurnId]),
+  );
+  const sessionStatuses = useMemo<Record<string, SessionStatusSnapshot>>(
+    () =>
+      Object.fromEntries(
+        (JSON.parse(runningTurns) as [string, string | null][]).map(
+          ([sessionId, activeTurnId]) => [
+            sessionId,
+            { sessionId, status: "running" as const, activeTurnId },
+          ],
+        ),
+      ),
+    [runningTurns],
+  );
 
   const setTools = useCallback((tools: string[]) => {
     dispatch({ type: "SET_TOOLS", tools });

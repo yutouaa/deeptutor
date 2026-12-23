@@ -68,6 +68,8 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 状态都在运行时目录（`DEEPTUTOR_HOME`，或 `--home`，否则为当前目录）下：设置在 `data/user/settings/*.json`；项目根目录的 `.env` 会被有意忽略。`data/` 已被 git 忽略。目录布局见 `deeptutor/multi_user/paths.py`：`data/user` 是管理员工作区，`data/users/<uid>` 是每个用户一份，`data/partners/<id>` 是伙伴（合成用户），`data/system` 存账号、授权、审计和各 owner 的密钥（不会挂载进沙箱 runner）。路径一律通过 `multi_user.paths` / `PathService` 解析，不要硬编码 `data/`。
 
+一轮提问会把同几个小文件、同几条路径读几十到几百遍，很多人同时提问时这些重复会把所有人的出字一起拖慢，所以热路径上有几处缓存，改动时别绕开：账号表、模型目录、技能说明、插件发现按文件签名缓存（`utils/read_cache.py`，存的对象会原样交给每个读取者，要么不可变，要么取出后自己复制）；工作区目录建过一次后只检查还在不在（`ensure_scope_workspace`），`PathService.ensure_all_directories` 多建一个目录，就要同步加进 `standard_directories()`；根目录用 `runtime/home.py` 的 `resolve_once` 解析。`subscribe_turn` 在回合有人跑着的时候隔几秒才核对一次库，回合事件攒 0.25–1 秒成批落库：需要「刚发生的事件」的代码听事件流，不要去读库。方案见 `openspec/changes/web-speed-and-capacity/`。
+
 ### 多用户
 
 `deeptutor/multi_user/` 里有当前用户的 `ContextVar`（认证关闭时 `get_current_user()` 回落为本地管理员）、每用户工作区，以及模型、知识库、技能、伙伴、工具、书籍的授权/访问模块。`tests/conftest.py` 有 autouse 守卫：测试若写入真实的 `data/system/user-secrets`、`user-mcp`、`user-cli-apps` 目录会直接失败，并且会阻止旧版 `multi-user/` 目录迁移；凡是触及账号级状态的测试，都要把 `paths.SYSTEM_ROOT` 和 `paths.ADMIN_WORKSPACE_ROOT` 重定向到 `tmp_path`。
@@ -100,6 +102,8 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 ### 前端
 
 Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (workspace)`。`web/proxy.ts` 在请求时把 `/api/*` 和 `/ws/*` 重写到后端，浏览器只和前端同源通信。业务代码按 `web/features/<name>/{model,store,transport}` 组织；API、WebSocket 与流式客户端的公共封装在 `web/lib/`（`api.ts`、`reconnecting-websocket.ts`、`stream.ts`）。
+
+和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；刚打开时前面的回答先按估计的高度占位再逐条量准，量的时候会挪滚动位置，新写的跳转要像 `scrollToChatTurn` 那样看 `lib/chat-row-shift.ts` 里的标记，没量完时直接跳、不用平滑滚动；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
 
 ## 约定
 

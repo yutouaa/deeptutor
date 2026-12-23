@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+import { ROWS_SHIFTED } from "@/lib/chat-row-shift";
+
 interface AutoScrollOptions {
   hasMessages: boolean;
   isStreaming: boolean;
@@ -115,6 +117,11 @@ export function useChatAutoScroll({
     container.addEventListener("load", schedule, true);
     observeContent();
 
+    // Rows measured off screen move scrollTop to keep the visible text still.
+    // Shift the remembered position with them so it is not read as a gesture.
+    const onRowsShifted = (event: Event) => {
+      positionRef.current.top += (event as CustomEvent<number>).detail;
+    };
     const release = () => { shouldAutoScrollRef.current = false; };
     const onWheel = (event: WheelEvent) => { if (event.deltaY < 0) release(); };
     let touchY = 0;
@@ -135,6 +142,7 @@ export function useChatAutoScroll({
       const target = event.target;
       if (target instanceof Element && target.closest("button,a,summary,[role='button']")) release();
     };
+    container.addEventListener(ROWS_SHIFTED, onRowsShifted);
     container.addEventListener("wheel", onWheel, { passive: true });
     container.addEventListener("touchstart", onTouchStart, { passive: true });
     container.addEventListener("touchmove", onTouchMove, { passive: true });
@@ -143,6 +151,7 @@ export function useChatAutoScroll({
     return () => {
       resize.disconnect(); mutations.disconnect();
       container.removeEventListener("load", schedule, true);
+      container.removeEventListener(ROWS_SHIFTED, onRowsShifted);
       container.removeEventListener("wheel", onWheel);
       container.removeEventListener("touchstart", onTouchStart);
       container.removeEventListener("touchmove", onTouchMove);

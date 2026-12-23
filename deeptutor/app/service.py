@@ -454,6 +454,8 @@ class TurnApplicationService:
     # The cap below exists only for a leaked lease; it is not the normal path.
     _POST_DONE_MAX_SECONDS = 30.0
     _CANCEL_WAIT_INTERVAL_SECONDS = 0.05
+    # 回合还有主人时，多久核对一次它在库里的状态（只为发现回合被删）。
+    _OWNED_STATUS_CHECK_SECONDS = 3.0
 
     @staticmethod
     def _done_has_tail(event: dict[str, Any]) -> bool:
@@ -490,12 +492,15 @@ class TurnApplicationService:
         # including durable events committed after the initial replay (#1971).
 
         first_done_at: float | None = time.monotonic() if done else None
+        next_status_check = 0.0
         while True:
             emitted = False
+            owned = True
             events = await self.coordinator.read_events(turn_id, last_seq)
             if not events and await self.coordinator.get_lease(turn_id) is None:
                 # The completed in-memory stream may have been reclaimed
                 # while this subscriber was paused. Its durable tail remains.
+                owned = False
                 events = await store.get_events(turn_id, last_seq)
             for event in events:
                 seq = int(event.get("seq") or 0)
@@ -524,6 +529,17 @@ class TurnApplicationService:
                 if not emitted:
                     await self._wait_for_turn_events(turn_id, last_seq)
                 continue
+            if emitted:
+                # 刚发出过事件：先把后面的读完，安静下来再看持久化状态。
+                continue
+            now = time.monotonic()
+            if owned and now < next_status_check:
+                # 租约还在，说明回合有人在跑，结束时会自己发 DONE。这时读回合那一行只是防止
+                # 回合被删掉，隔几秒看一次就够；原来每个流式片段都读一次库，几十个人同时提问时
+                # 这些读占掉了后端大半的时间。租约没了就照旧立刻核对。
+                await self._wait_for_turn_events(turn_id, last_seq)
+                continue
+            next_status_check = now + self._OWNED_STATUS_CHECK_SECONDS
             turn = await store.get_turn(turn_id)
             if turn is None:
                 return
@@ -576,8 +592,7 @@ class TurnApplicationService:
                     "timestamp": turn.get("finished_at") or time.time(),
                 }
                 return
-            if not emitted:
-                await self._wait_for_turn_events(turn_id, last_seq)
+            await self._wait_for_turn_events(turn_id, last_seq)
 
     async def _wait_for_turn_events(self, turn_id: str, after_seq: int) -> None:
         # Notifications accelerate the live path; they never replace durable

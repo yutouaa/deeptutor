@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from deeptutor.core.errors import AccessError
 from deeptutor.services.file_io import atomic_write_text
+from deeptutor.utils.read_cache import FileReadCache, file_signature
 from deeptutor.utils.secret_files import write_secret_text
 
 from .book_permission import (
@@ -221,6 +222,7 @@ def _write_users(users: dict[str, dict[str, Any]]) -> None:
     try:
         USERS_FILE.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(USERS_FILE, json.dumps(users, indent=2, ensure_ascii=False))
+        _users_cache.forget(USERS_FILE)
     except OSError as exc:
         # A read-only volume or an unwritable directory reaches the same answer
         # rather than a raw 500 carrying the server path.
@@ -324,13 +326,40 @@ def _env_admin_record(password_hash: str) -> dict[str, Any]:
     }
 
 
+# 账号表规范化之后的结果。每个带登录的请求都要读它好几次，账号越多越慢；文件没变就用上次的。
+# 本进程自己写表时立刻作废（``_write_users``），别的进程写的靠文件签名认出来。
+_users_cache: FileReadCache[dict[str, dict[str, Any]]] = FileReadCache(max_entries=8)
+
+
+def _own_copy(value: Any) -> Any:
+    """账号记录只有字典、列表和标量；比 ``deepcopy`` 快一个量级。"""
+    if isinstance(value, dict):
+        return {key: _own_copy(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_own_copy(item) for item in value]
+    return value
+
+
 def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     env_username: str = "",
     env_password_hash: str = "",
 ) -> dict[str, dict[str, Any]]:
-    """Load canonical users, migrating legacy records and env fallback in memory."""
+    """Load canonical users, migrating legacy records and env fallback in memory.
+
+    The caller owns the result: writers edit it in place and hand it back.
+    """
+    return _with_env_admin(_own_copy(_shared_users()), env_username, env_password_hash)
+
+
+def _shared_users() -> dict[str, dict[str, Any]]:
+    """The canonical store. Shared between readers, so never edit what this returns."""
     migrate_legacy_multi_user_tree()
+    signature = file_signature(USERS_FILE)
+    cached = _users_cache.get(USERS_FILE, signature)
+    if cached is not None:
+        return cached
     users: dict[str, dict[str, Any]] | None = None
+    readable = False
     try:
         USERS_FILE.stat()
     except FileNotFoundError:
@@ -339,6 +368,7 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
         _warn_unreadable_store(USERS_FILE, str(exc))
     else:
         users, problem = _read_users_document(USERS_FILE)
+        readable = not problem
         if problem:
             _warn_unreadable_store(USERS_FILE, problem)
 
@@ -349,7 +379,14 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
 
     if changed:
         _write_users(canonical)
+    elif readable:
+        _users_cache.put(USERS_FILE, signature, canonical)
+    return canonical
 
+
+def _with_env_admin(
+    canonical: dict[str, dict[str, Any]], env_username: str, env_password_hash: str
+) -> dict[str, dict[str, Any]]:
     # The bootstrap admin is merged in whenever it is configured, not only when
     # the store is empty. Falling back to it only for an empty store locked the
     # operator who bootstrapped the deployment out of their own instance the
@@ -491,13 +528,13 @@ def list_user_info(  # nosec B107 - empty defaults mean "no env fallback supplie
 
 
 def get_user(username: str) -> dict[str, Any] | None:
-    return load_users().get(username)
+    return _own_copy(_shared_users().get(username))
 
 
 def get_user_by_id(user_id: str) -> tuple[str, dict[str, Any]] | None:
-    for username, record in load_users().items():
+    for username, record in _shared_users().items():
         if str(record.get("id") or "") == user_id:
-            return username, record
+            return username, _own_copy(record)
     return None
 
 

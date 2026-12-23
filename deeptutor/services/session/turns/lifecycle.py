@@ -29,6 +29,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 _SUBSCRIPTION_POLL_SECONDS = 5.0
+# 流式片段多久落一次库。写库要占全局锁和线程池：两次之间至少隔开上一次耗时的
+# 这么多倍，人多时自己慢下来；进程崩溃最多丢最后 1 秒的片段。
+_FLUSH_DELAY_SECONDS = 0.25
+_FLUSH_DELAY_MAX_SECONDS = 1.0
+_FLUSH_DELAY_PER_WRITE_SECOND = 20.0
+# 攒到这么多片还没落库，才让回答停下来等写完。
+_MAX_UNSAVED_EVENTS = 200
+
+
+def _next_flush_delay(write_seconds: float) -> float:
+    return min(
+        _FLUSH_DELAY_MAX_SECONDS,
+        max(_FLUSH_DELAY_SECONDS, write_seconds * _FLUSH_DELAY_PER_WRITE_SECOND),
+    )
 
 
 class TurnLifecycle:
@@ -732,7 +746,7 @@ class TurnLifecycle:
                 execution.events.append(payload)
             subscribers = list(current.subscribers)
         if event.type == StreamEventType.DONE or (
-            len(execution.events) - len(execution.persisted_events) >= 25
+            len(execution.events) - len(execution.persisted_events) >= _MAX_UNSAVED_EVENTS
         ):
             # Never expose DONE to a process-local subscriber before the
             # complete event prefix is durable. Redis subscribers already
@@ -747,11 +761,12 @@ class TurnLifecycle:
 
     async def _flush_live_prefix(self, execution: _TurnExecution) -> None:
         """Bound the crash-loss window even when the next model/tool is quiet."""
-        delay = 0.25
+        delay = execution.flush_delay or _FLUSH_DELAY_SECONDS
         while True:
             await asyncio.sleep(delay)
             if execution.lease_lost:
                 return
+            started = time.perf_counter()
             try:
                 await self._flush_buffered_events(execution)
             except Exception:
@@ -760,9 +775,9 @@ class TurnLifecycle:
                 logger.exception("Live event persistence failed for turn %s", execution.turn_id)
                 delay = min(delay * 2, 5.0)
                 continue
+            delay = execution.flush_delay = _next_flush_delay(time.perf_counter() - started)
             if len(execution.persisted_events) == len(execution.events):
                 return
-            delay = 0.25
 
     async def _flush_buffered_events(self, execution: _TurnExecution) -> None:
         """Persist the pending prefix, serialized with periodic and terminal writes."""

@@ -42,7 +42,10 @@ export function ThinkingOrb({
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas) return;
+    // DeepTutor local change: wait for the first ink read before painting.
+    // Painting in the fallback ink first was wasted work, and with many orbs
+    // mounting at once each paint made the next orb's style read start over.
+    if (!canvas || ink === undefined) return;
     const dpr =
       Math.min(2, (typeof devicePixelRatio !== 'undefined' && devicePixelRatio) || 1) *
       superSample;

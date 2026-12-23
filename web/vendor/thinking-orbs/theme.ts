@@ -79,7 +79,7 @@ export function useResolvedDark(theme: OrbTheme, hostRef: RefObject<Element | nu
  * — a wide-gamut or `color-mix()` value falls back to upstream's greyscale
  * rather than guessing.
  */
-export function parseTint(color: string | undefined): Tint | undefined {
+export function parseTint(color: string | null | undefined): Tint | undefined {
   if (!color) return undefined;
   const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(color);
   if (!m) return undefined;
@@ -98,15 +98,18 @@ export function parseTint(color: string | undefined): Tint | undefined {
  * class/`data-theme` mutations `useResolvedDark` watches: two of DeepTutor's
  * four themes are both "dark" substrates but carry different brand hues, so
  * a dark→dark switch changes the ink without changing `dark`.
+ *
+ * `undefined` until the first read, `null` when there is no usable colour.
  */
-export function useResolvedInk(hostRef: RefObject<Element | null>): string | undefined {
-  const [ink, setInk] = useState<string | undefined>(undefined);
+export function useResolvedInk(hostRef: RefObject<Element | null>): string | null | undefined {
+  const [ink, setInk] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     const el = hostRef.current;
-    if (!el || typeof getComputedStyle === 'undefined') return;
+    if (!el) return;
 
-    const read = () => setInk(getComputedStyle(el).color || undefined);
+    const read = () =>
+      setInk((typeof getComputedStyle !== 'undefined' && getComputedStyle(el).color) || null);
     read();
 
     const mo = observeThemeAncestors(el, read);
