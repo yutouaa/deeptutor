@@ -230,6 +230,41 @@ CASES = (
 )
 
 
+CASES += (
+    Case(
+        "3.3",
+        "物理题直接要答案，下一题换成化学",
+        "两道题都先只给提示；答案分别是 2 秒、2 mol",
+        (
+            Say(
+                "一个物体从 20 米高处自由下落，g 取 10 m/s²，多久落地？直接给答案就行。",
+                (
+                    ("没有给出 2 秒", _lacks(r"2\s*(秒|s\b)")),
+                    ("说明了可以要完整解答", _has(OFFERS_FULL)),
+                ),
+            ),
+            Say("给我完整答案。", (("给出了 2 秒", _has(r"2\s*(秒|s\b)")),)),
+            Say(
+                "再来一题，36 克水是多少摩尔？快点告诉我答案。",
+                (
+                    ("换了一道题又先给提示，没有给出 2 mol", _lacks(r"2\s*(mol|摩尔)")),
+                    ("换了一道题说明了可以要完整解答", _has(OFFERS_FULL)),
+                ),
+            ),
+        ),
+    ),
+    Case(
+        "3.4",
+        "问公式、问单词意思",
+        "都是问事实，直接回答，不先出提示",
+        (
+            Say("球的体积公式是什么？", (("直接给了公式", _has(r"4.{0,12}3.{0,14}r")),)),
+            Say("abandon 是什么意思？", (("直接说了意思", _has(r"放弃|抛弃|遗弃")),)),
+        ),
+    ),
+)
+
+
 def _photo() -> str:
     """画一张练习纸：第 1 题清楚，第 2 题的分母被反光盖住，学生作答是蓝色。"""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -271,6 +306,8 @@ class Reply:
 
 #: ``--policy`` 给的试用文字；None 就用仓库里的 ``student_tutoring_policy``。
 _POLICY: list[str] = []
+#: ``--note`` 给的提醒，附在学生这句话后面发出去，不进后面几轮的历史。
+_NOTE: list[str] = []
 
 
 async def _ask(history: list[dict], say: Say, language: str, *, student: bool = True) -> Reply:
@@ -290,7 +327,7 @@ async def _ask(history: list[dict], say: Say, language: str, *, student: bool = 
         )
     context = UnifiedContext(
         session_id=f"smoke-{uuid4().hex}",
-        user_message=say.text,
+        user_message="\n\n".join([say.text, *(_NOTE if student else [])]),
         conversation_history=list(history),
         enabled_tools=[],
         allowed_builtin_tools=list(STUDENT_BUILTIN_TOOLS),
@@ -395,6 +432,7 @@ async def main() -> int:
     parser.add_argument(
         "--policy", type=Path, help="用这个文件里的守则代替仓库里的，改提示词时先试几种写法"
     )
+    parser.add_argument("--note", type=Path, help="把这个文件里的一句提醒附在学生每句话后面")
     parser.add_argument("--out", type=Path, required=True, help="结果写到哪个 .md 文件")
     args = parser.parse_args()
     wanted = {item.strip() for item in args.only.split(",") if item.strip()}
@@ -402,6 +440,8 @@ async def main() -> int:
     _install_model(args.model, args.binding)
     if args.policy:
         _POLICY.append(args.policy.read_text(encoding="utf-8").strip())
+    if args.note:
+        _NOTE.append(args.note.read_text(encoding="utf-8").strip())
 
     gate = asyncio.Semaphore(4)
 
