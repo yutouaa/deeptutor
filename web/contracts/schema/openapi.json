@@ -5785,6 +5785,105 @@
         "title": "EventTaskResponse",
         "type": "object"
       },
+      "ExperienceNumbers": {
+        "properties": {
+          "cache_hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Rate"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "slow": {
+            "title": "Slow",
+            "type": "integer"
+          },
+          "slowest_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slowest Wait Seconds"
+          },
+          "stopped": {
+            "title": "Stopped",
+            "type": "integer"
+          },
+          "switched": {
+            "title": "Switched",
+            "type": "integer"
+          },
+          "typical_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Wait Seconds"
+          }
+        },
+        "required": [
+          "questions",
+          "failed",
+          "stopped",
+          "slow",
+          "switched",
+          "typical_wait_seconds",
+          "slowest_wait_seconds",
+          "cache_hit_rate"
+        ],
+        "title": "ExperienceNumbers",
+        "type": "object"
+      },
+      "ExperienceReport": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "slow_seconds": {
+            "title": "Slow Seconds",
+            "type": "number"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/StudentExperience"
+            },
+            "title": "Students",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/ExperienceNumbers"
+          }
+        },
+        "required": [
+          "days",
+          "slow_seconds",
+          "total",
+          "students"
+        ],
+        "title": "ExperienceReport",
+        "type": "object"
+      },
       "ExportDocxRequest": {
         "properties": {
           "content": {
@@ -13924,6 +14023,115 @@
         "title": "StatusColors",
         "type": "object"
       },
+      "StudentExperience": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "cache_hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Rate"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "slow": {
+            "title": "Slow",
+            "type": "integer"
+          },
+          "slowest_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slowest Wait Seconds"
+          },
+          "stopped": {
+            "title": "Stopped",
+            "type": "integer"
+          },
+          "switched": {
+            "title": "Switched",
+            "type": "integer"
+          },
+          "troubles": {
+            "items": {
+              "$ref": "#/components/schemas/TroubledQuestion"
+            },
+            "title": "Troubles",
+            "type": "array"
+          },
+          "typical_wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Wait Seconds"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "boolean"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "questions",
+          "failed",
+          "stopped",
+          "slow",
+          "switched",
+          "typical_wait_seconds",
+          "slowest_wait_seconds",
+          "cache_hit_rate",
+          "account_id",
+          "username",
+          "disabled",
+          "last_asked_at",
+          "unreadable",
+          "troubles"
+        ],
+        "title": "StudentExperience",
+        "type": "object"
+      },
       "StudentGradeRequest": {
         "description": "Payload for the grade endpoints; ``null`` clears it.",
         "properties": {
@@ -15149,6 +15357,65 @@
           }
         },
         "title": "TourCompletePayload",
+        "type": "object"
+      },
+      "TroubledQuestion": {
+        "description": "一次没答成或等得久的提问。",
+        "properties": {
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "completed",
+              "failed",
+              "cancelled",
+              "running"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "relays": {
+            "title": "Relays",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "total_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Seconds"
+          },
+          "wait_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Seconds"
+          }
+        },
+        "required": [
+          "started_at",
+          "mode",
+          "outcome",
+          "wait_seconds",
+          "total_seconds",
+          "relays"
+        ],
+        "title": "TroubledQuestion",
         "type": "object"
       },
       "TurnFailureCode": {
@@ -51793,6 +52060,83 @@
           }
         },
         "summary": "Administration",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/experience": {
+      "get": {
+        "operationId": "student_experience_api_plans_admin_experience_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Student Experience",
         "tags": [
           "plans"
         ]

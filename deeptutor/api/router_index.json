@@ -1,5 +1,5 @@
 {
-  "fingerprint": "2fed6067be3043000b53a300af3a3d329c5fec0dd696aefd43fb356b52d50933",
+  "fingerprint": "b159f575e9555d93266e647936268d7c3cf3677093e9413811971682136fb5a2",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -165,6 +165,14 @@
       {
         "path": "/admin/relays",
         "name": "relay_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/experience",
+        "name": "student_experience",
         "kind": "http",
         "methods": [
           "GET"

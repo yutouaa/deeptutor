@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the admin shell", () => {
-  it("has one navigation landmark with the six admin sections and the page body", async () => {
+  it("has one navigation landmark with the seven admin sections and the page body", async () => {
     await mount("/admin");
 
     const navs = screen.getAllByRole("navigation");
@@ -59,6 +59,7 @@ describe("the admin shell", () => {
       "/admin/signup",
       "/admin/access",
       "/admin/plans",
+      "/admin/experience",
       "/admin/wechat",
     ]);
     expect(screen.getByText("page body")).toBeTruthy();

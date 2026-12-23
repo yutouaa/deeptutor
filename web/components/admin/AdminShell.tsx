@@ -13,6 +13,7 @@ import {
   ListChecks,
   MessageCircle,
   UserPlus,
+  Gauge,
 } from "lucide-react";
 
 const nav = [
@@ -21,6 +22,7 @@ const nav = [
   { href: "/admin/signup", key: "Student sign-up", icon: UserPlus },
   { href: "/admin/access", key: "Authorization", icon: ShieldCheck },
   { href: "/admin/plans", key: "Plans and add-ons", icon: ListChecks },
+  { href: "/admin/experience", key: "Student experience", icon: Gauge },
   { href: "/admin/wechat", key: "WeChat bots", icon: MessageCircle },
 ] as const;
 
