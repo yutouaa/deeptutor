@@ -7354,6 +7354,7 @@
   "Average time": "Average time",
   "Failures in a row": "Failures in a row",
   "Relay paused: breaker": "Relay paused: breaker",
+  "Relay paused: stalled": "Призупинено: не відповідає",
   "Relay paused: rate_limited": "Relay paused: rate_limited",
   "Relay paused: quota": "Relay paused: quota",
   "Relay paused: auth": "Relay paused: auth",

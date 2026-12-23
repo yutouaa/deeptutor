@@ -7318,6 +7318,7 @@
   "Average time": "Durchschnittliche Dauer",
   "Failures in a row": "Fehler in Folge",
   "Relay paused: breaker": "Unterbrochen: Sicherung",
+  "Relay paused: stalled": "Pausiert: antwortet nicht",
   "Relay paused: rate_limited": "Pausiert: Ratenlimit",
   "Relay paused: quota": "Pausiert: Kontingent",
   "Relay paused: auth": "Pausiert: Authentifizierung",

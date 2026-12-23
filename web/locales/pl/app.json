@@ -7354,6 +7354,7 @@
   "Average time": "Średni czas",
   "Failures in a row": "Błędy z rzędu",
   "Relay paused: breaker": "Wstrzymano: bezpiecznik",
+  "Relay paused: stalled": "Wstrzymano: brak odpowiedzi",
   "Relay paused: rate_limited": "Wstrzymano: limit zapytań",
   "Relay paused: quota": "Wstrzymano: limit środków",
   "Relay paused: auth": "Wstrzymano: uwierzytelnianie",

@@ -7318,6 +7318,7 @@
   "Average time": "平均耗时",
   "Failures in a row": "连续失败",
   "Relay paused: breaker": "熔断中",
+  "Relay paused: stalled": "接了请求不出字，暂停中",
   "Relay paused: rate_limited": "限流冷却中",
   "Relay paused: quota": "额度用完",
   "Relay paused: auth": "密钥无效",

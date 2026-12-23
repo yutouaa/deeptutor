@@ -7,6 +7,7 @@ one collector; different turns/users get different ContextVar bindings.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import contextlib
 from contextvars import ContextVar
 from copy import deepcopy
@@ -851,6 +852,29 @@ class PlanAttempt:
         self.finished = True
 
 
+def _bound_config(config: Any) -> Any:
+    """补上目录绑定 id。智能体循环的客户端配置不带 id：和这一轮选定的模型逐项一致才认，否则拒绝。"""
+    from .config import get_llm_config
+
+    if getattr(config, "profile_id", "") and getattr(config, "model_id", ""):
+        return config
+    scoped = get_llm_config()
+    scoped_keys = scoped.api_key if isinstance(scoped.api_key, list) else [scoped.api_key]
+    configured_key = getattr(config, "api_key", None)
+    if (
+        config.model != scoped.model
+        or (getattr(config, "base_url", None) or "")
+        != (scoped.effective_url or scoped.base_url or "")
+        or getattr(config, "binding", "") != scoped.binding
+        or configured_key != scoped.api_key
+        and configured_key not in scoped_keys
+        or (getattr(config, "extra_headers", None) or {}) != (scoped.extra_headers or {})
+        or getattr(config, "api_version", None) != scoped.api_version
+    ):
+        raise _plan_error("unmetered_path", "An unbound model override is not allowed")
+    return scoped
+
+
 def begin_plan_attempt(config: Any, kind: str, body: dict, endpoint: str) -> PlanAttempt:
     from deeptutor.services.plans.access import (
         PlanAccessError,
@@ -880,22 +904,7 @@ def begin_plan_attempt(config: Any, kind: str, body: dict, endpoint: str) -> Pla
             "admin_unmetered",
             cost_context=_freeze_cost_quote(store, config, kind, endpoint, body),
         )
-    if not getattr(config, "profile_id", "") or not getattr(config, "model_id", ""):
-        scoped = get_llm_config()
-        scoped_keys = scoped.api_key if isinstance(scoped.api_key, list) else [scoped.api_key]
-        configured_key = getattr(config, "api_key", None)
-        if (
-            config.model != scoped.model
-            or (getattr(config, "base_url", None) or "")
-            != (scoped.effective_url or scoped.base_url or "")
-            or getattr(config, "binding", "") != scoped.binding
-            or configured_key != scoped.api_key
-            and configured_key not in scoped_keys
-            or (getattr(config, "extra_headers", None) or {}) != (scoped.extra_headers or {})
-            or getattr(config, "api_version", None) != scoped.api_version
-        ):
-            raise _plan_error("unmetered_path", "An unbound model override is not allowed")
-        config = scoped
+    config = _bound_config(config)
     # 重读目录可阻断旧连接池/历史任务保留的凭据或 endpoint；payer 不来自凭据 owner。
     current = _catalog_binding(config.profile_id, config.model_id)
     if current.model != config.model or (current.effective_url or "").rstrip("/") != (
@@ -1027,9 +1036,22 @@ _STREAM_DRAIN_SECONDS = 120.0
 _DRAIN_TASKS: set[asyncio.Task] = set()
 
 
+def _has_output(chunk: Any) -> bool:
+    """这一帧里有没有真正的输出；只报角色的开头帧、空帧、只带用量的帧都不算。"""
+    for choice in _raw(chunk, "choices") or []:
+        delta = _raw(choice, "delta")
+        if _raw(choice, "finish_reason") or any(
+            _raw(delta, key)
+            for key in ("content", "tool_calls", "reasoning_content", "reasoning", "refusal")
+        ):
+            return True
+    return False
+
+
 class PlanMeteredStream:
     def __init__(self, stream: Any, attempt: PlanAttempt):
         self.stream, self.attempt, self.iterator = stream, attempt, None
+        self._ahead: deque[Any] = deque()  # 等第一个字时先读过的帧，原样留给消费者
         self.error: BaseException | None = None
         self.cash_meter = active_measurement.get()
         self._ended = False
@@ -1062,8 +1084,34 @@ class PlanMeteredStream:
         ):
             self.attempt.complete(chunk)
 
+    async def wait_first_output(self, seconds: float | None) -> None:
+        """读到第一段真正的输出为止。到时限还没有就放弃这条流：后台接着读到最终用量再结算。"""
+        limit = asyncio.timeout(seconds)
+        try:
+            async with limit:
+                while not self._ahead or not _has_output(self._ahead[-1]):
+                    self._ahead.append(await self._next())
+        except StopAsyncIteration:
+            return  # 整条流都没有输出：照旧交给消费者处理
+        except BaseException as exc:
+            stalled = isinstance(exc, TimeoutError) and limit.expired()
+            if stalled:
+                self.cash_meter = None  # 这次逻辑调用接下来由别家回答，迟到的用量不能算到它头上
+            with contextlib.suppress(Exception):
+                await self.close()
+            if stalled:
+                from .routing import FirstOutputTimeout
+
+                raise FirstOutputTimeout("The relay accepted the request but sent nothing") from exc
+            raise
+
     async def __anext__(self) -> Any:
-        if self._draining:
+        if self._draining or not self._ahead:
+            return await self._next()
+        return self._ahead.popleft()
+
+    async def _next(self) -> Any:
+        if self._draining or self._ended:
             raise StopAsyncIteration
         try:
             if self.iterator is None:
@@ -1192,13 +1240,22 @@ async def plan_physical_call(
     create: Any, *, config: Any, kind: str, endpoint: str, body: dict
 ) -> Any:
     """一次逻辑调用：先发给选中的绑定，可换家的失败就换路由组里的下一家。"""
+    from deeptutor.services.plans.access import current_billing_identity
+
     from . import routing
 
+    identity = current_billing_identity()
+    if identity is not None and not identity.is_admin and config is not None:
+        # 路由要靠绑定 id 找同组的别家：聊天、解题、出题的客户端配置都不带 id，先补上再选。
+        config = _bound_config(config)
     first_error: BaseException | None = None
     for candidate in routing.candidates(
         create, config=config, kind=kind, endpoint=endpoint, body=body
     ):
         started = time.monotonic()
+        # 能换家的流式请求要等到第一个字才算这一家答上了：接了请求却不出字，和连不上一样换下一家。
+        watched = candidate.route is not None and bool(body.get("stream"))
+        limit = candidate.first_output_limit if watched else None
         try:
             result = await _plan_physical_attempt(
                 candidate.create,
@@ -1206,7 +1263,11 @@ async def plan_physical_call(
                 kind=kind,
                 endpoint=candidate.endpoint,
                 body=candidate.body,
+                open_limit=limit,
             )
+            if watched:
+                spent = time.monotonic() - started
+                await result.wait_first_output(None if limit is None else limit - spent)
         except BaseException as exc:
             failure = routing.classify_failure(exc)
             if failure is None:
@@ -1214,21 +1275,65 @@ async def plan_physical_call(
             routing.record_failure(candidate.key, failure, exc)
             first_error = first_error or exc
             continue
-        routing.record_success(candidate, time.monotonic() - started)
+        routing.record_success(candidate, time.monotonic() - started, first_output=watched)
         return result
     raise first_error
 
 
+async def _open_within(opening: asyncio.Task, attempt: PlanAttempt, seconds: float) -> Any:
+    """等响应头，最多等 ``seconds`` 秒；到时限不掐断请求，交给后台等它的结果再结算。"""
+    from .routing import FirstOutputTimeout
+
+    try:
+        done, _ = await asyncio.wait({opening}, timeout=seconds)
+    except asyncio.CancelledError:
+        opening.cancel()
+        await asyncio.wait({opening})
+        raise
+    if done:
+        return opening.result()
+    task = asyncio.ensure_future(_settle_late_opening(opening, attempt))
+    _DRAIN_TASKS.add(task)
+    task.add_done_callback(_DRAIN_TASKS.discard)
+    raise FirstOutputTimeout("The relay accepted the request but sent nothing")
+
+
+async def _settle_late_opening(opening: asyncio.Task, attempt: PlanAttempt) -> None:
+    """已经换家的那次请求：对方后来答上了就读到最终用量按实际结算，明确拒绝就释放，否则挂起。"""
+    try:
+        response = await asyncio.wait_for(opening, _STREAM_DRAIN_SECONDS)
+    except BaseException as exc:
+        _dispatch_failed(attempt, exc)
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        return
+    stream = PlanMeteredStream(response, attempt)
+    stream.cash_meter = None
+    stream._begin_drain(None)
+
+
 async def _plan_physical_attempt(
-    create: Any, *, config: Any, kind: str, endpoint: str, body: dict
+    create: Any,
+    *,
+    config: Any,
+    kind: str,
+    endpoint: str,
+    body: dict,
+    open_limit: float | None = None,
 ) -> Any:
+    from .routing import FirstOutputTimeout
+
     attempt = begin_plan_attempt(config, kind, body, endpoint)
     meter = active_measurement.get()
     if meter is not None:
         meter.bind_cash(attempt.cost_context, kind=kind, config=attempt.config)
     response = None
     try:
-        response = await create(**body)
+        if open_limit is None:
+            response = await create(**body)
+        else:
+            opening = asyncio.ensure_future(create(**body))
+            response = await _open_within(opening, attempt, open_limit)
         if body.get("stream"):
             return PlanMeteredStream(response, attempt)
         if meter is not None:
@@ -1240,10 +1345,10 @@ async def _plan_physical_attempt(
             text = _plan_partial_text(response, kind)
             if text:
                 exc.partial_text = text
-        if response is None:
-            _dispatch_failed(attempt, exc)
-        else:
+        if response is not None:
             attempt.pending_on_error(exc, "settlement_failed")
+        elif not isinstance(exc, FirstOutputTimeout):  # 那种还在后台等结果，由它结算
+            _dispatch_failed(attempt, exc)
         raise
 
 
