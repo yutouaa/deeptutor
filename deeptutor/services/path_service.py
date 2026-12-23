@@ -528,8 +528,13 @@ class PathService:
         self.get_research_reports_dir().mkdir(parents=True, exist_ok=True)
 
     def standard_directories(self) -> tuple[Path, ...]:
-        """``ensure_all_directories`` 建的叶子目录：它们都在，整棵树就都在。"""
+        """``ensure_all_directories`` 收紧权限的私有目录，加上它建的叶子目录。
+
+        叶子都在，整棵树就都在；中间那些只是路过、权限不由它管的目录不列。
+        """
         return (
+            self.get_user_root(),
+            self.get_workspace_dir(),
             self.get_settings_dir(),
             self.get_runtime_state_dir(),
             self.get_memory_dir(),

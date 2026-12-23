@@ -2366,7 +2366,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         return (
           <div
             key={`${msg.role}-${i}`}
-            ref={rowIndex < messageRows.length - 2 ? offscreenRow : undefined}
+            ref={hasAnswer && rowIndex < messageRows.length - 2 ? offscreenRow : undefined}
             className="w-full"
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}

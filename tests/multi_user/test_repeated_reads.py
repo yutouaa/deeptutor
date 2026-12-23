@@ -8,6 +8,8 @@ from pathlib import Path
 import shutil
 import time
 
+import pytest
+
 from deeptutor.multi_user import identity, paths
 from deeptutor.services.config.model_catalog import ModelCatalogService
 from deeptutor.services.path_service import PathService
@@ -58,6 +60,18 @@ def test_any_single_missing_directory_is_put_back(mu_isolated_root) -> None:
         shutil.rmtree(leaf)
         paths.ensure_user_workspace("u_partial")
         assert _tree(root) == complete, leaf
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows 没有这套权限位")
+def test_loosened_private_directories_are_tightened_again(mu_isolated_root) -> None:
+    """服务开着的时候有人给数据目录放开了权限：下一次用到就收回来，不用等重启。"""
+    root = paths.ensure_user_workspace("u_private")
+    private = {path for path in _tree(root) if Path(path).stat().st_mode & 0o777 == 0o700}
+    assert str(root / "user") in private
+    for path in private:
+        os.chmod(path, 0o755)
+        paths.ensure_user_workspace("u_private")
+        assert Path(path).stat().st_mode & 0o777 == 0o700, path
 
 
 def test_a_complete_workspace_is_not_rebuilt(mu_isolated_root, monkeypatch) -> None:

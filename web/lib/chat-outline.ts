@@ -12,6 +12,7 @@
  * agree on a stable ``data-turn-key`` per bubble.
  */
 
+import { ROWS_UNSETTLED } from "@/lib/chat-row-shift";
 import type { MessageItem } from "@/features/chat/ChatStateAdapter";
 import { buildVisiblePath, type BranchSelections, type MessageId } from "@/lib/message-branches";
 
@@ -175,7 +176,8 @@ export function scrollToChatTurn(
     target.getBoundingClientRect().top - container.getBoundingClientRect().top;
   container.scrollTo({
     top: container.scrollTop + offset - (options.topOffset ?? 0),
-    behavior: "smooth",
+    // 还有回答没量准高度时直接跳过去：量的时候要挪滚动位置，平滑滚动会被打断在半路。
+    behavior: container.hasAttribute(ROWS_UNSETTLED) ? "auto" : "smooth",
   });
 
   if (options.flash) {

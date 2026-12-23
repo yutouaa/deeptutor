@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+import { ROWS_SHIFTED, ROWS_UNSETTLED } from "@/lib/chat-row-shift";
+
 /**
  * 长对话里离屏幕远的回答，让浏览器先不去算它的样式、排版和绘制。
  *
@@ -156,6 +158,7 @@ class OffscreenRows {
     this.near?.disconnect();
     this.width?.disconnect();
     document.fonts?.removeEventListener?.("loadingdone", this.remeasureAll);
+    this.root?.removeAttribute(ROWS_UNSETTLED);
     this.near = null;
     this.width = null;
     this.root = null;
@@ -175,16 +178,24 @@ class OffscreenRows {
     }
   };
 
-  /** 改动屏幕上方某一行的高度，正在看的内容不动。这些滚动区都关掉了浏览器自己的滚动锚定。 */
+  /**
+   * 改动屏幕上方某一行的高度，正在看的内容不动。这些滚动区都关掉了浏览器自己的滚动锚定。
+   * 直接跳到旧问题时，上一条回答可能横在屏幕上沿：它还是空白的，人看的是它下面，所以也算上方。
+   */
   private keepPosition(element: HTMLElement, change: () => void) {
     const root = this.root;
     if (!root) return change();
     const before = element.getBoundingClientRect();
-    const above = before.bottom <= root.getBoundingClientRect().top;
+    const above = before.top < root.getBoundingClientRect().top;
+    const { scrollTop } = root;
     change();
     if (!above) return;
     const grown = element.getBoundingClientRect().height - before.height;
-    if (grown) root.scrollTop += grown;
+    // 不到一个像素的是取整误差。写一次滚动位置就会打断正在进行的平滑滚动，没必要时不写。
+    if (Math.abs(grown) < 1) return;
+    // 要写成绝对位置：行变矮时，浏览器在排版时已经把滚动位置往回收过一次，再减就减了两遍。
+    root.scrollTop = scrollTop + grown;
+    root.dispatchEvent(new CustomEvent<number>(ROWS_SHIFTED, { detail: grown }));
   }
 
   /** 字体到了或者宽度变了：远处的高度都要重新量。 */
@@ -194,7 +205,9 @@ class OffscreenRows {
   };
 
   private measureLater() {
-    if (this.cancelIdle || ![...this.rows.values()].some((row) => row.stale)) return;
+    const unsettled = [...this.rows.values()].some((row) => row.stale);
+    this.root?.toggleAttribute(ROWS_UNSETTLED, unsettled);
+    if (this.cancelIdle || !unsettled) return;
     // 公式字体还没到，现在量的不准；到了会再叫一次（remeasureAll）。
     if (document.fonts?.status === "loading") return;
     this.cancelIdle = whenIdle(() => {
@@ -218,7 +231,10 @@ class OffscreenRows {
   }
 }
 
-/** 给每一条「可能离屏」的行挂上返回的 ref。最后一问一答不要挂：正在变长的那条要一直正常排版。 */
+/**
+ * 给每一条「可能离屏」的行挂上返回的 ref。最后一问一答不要挂：正在变长的那条要一直正常排版。
+ * 行里最后一个元素不能带下外边距：平时它会和下一行的间距合并，加了限制就合并不了，行会变高一截。
+ */
 export function useOffscreenRows() {
   const rowsRef = useRef<OffscreenRows | null>(null);
 

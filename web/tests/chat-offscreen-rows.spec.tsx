@@ -2,9 +2,12 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useOffscreenRows } from "@/features/chat/messages/useOffscreenRows";
+import { scrollToChatTurn } from "@/lib/chat-outline";
+import { ROWS_SHIFTED, ROWS_UNSETTLED } from "@/lib/chat-row-shift";
 
 // jsdom 不排版：每一行的真实高度由测试给出，带着限制时高度就是样式里写的那个值。
-const REAL_HEIGHT = 900;
+const VIEWPORT = 800;
+let realHeight: number;
 let idle: Array<() => void>;
 let near: { callback: IntersectionObserverCallback; targets: Set<Element> } | null;
 let supported: boolean;
@@ -14,10 +17,11 @@ function heightOf(element: Element): number {
   const visibility = style.getPropertyValue("content-visibility");
   if (visibility === "auto" || visibility === "hidden")
     return Number.parseFloat(style.getPropertyValue("contain-intrinsic-block-size"));
-  return REAL_HEIGHT;
+  return realHeight;
 }
 
 beforeEach(() => {
+  realHeight = 900;
   idle = [];
   near = null;
   supported = true;
@@ -53,7 +57,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
-    if (this.dataset.testid === "root") return { top: 0, bottom: 800, height: 800 } as DOMRect;
+    if (this.dataset.testid === "root") {
+      return { top: 0, bottom: VIEWPORT, height: VIEWPORT } as DOMRect;
+    }
     const root = this.closest<HTMLElement>("[data-testid=root]")!;
     const rows = [...root.querySelectorAll("[data-chat-message-id]")];
     const top =
@@ -118,8 +124,66 @@ describe("useOffscreenRows", () => {
     const watched = rows[9].getBoundingClientRect().top;
     drainIdle();
     expect(rows.slice(0, 6).map(visibilityOf)).toEqual(Array(6).fill("auto"));
-    expect(rows.slice(0, 6).map(heightOf)).toEqual(Array(6).fill(REAL_HEIGHT));
+    expect(rows.slice(0, 6).map(heightOf)).toEqual(Array(6).fill(realHeight));
     expect(rows[9].getBoundingClientRect().top).toBe(watched);
+  });
+
+  it("回答比估计的矮：浏览器已经往回收过滚动位置，不再减第二遍", () => {
+    realHeight = 250;
+    const view = render(<Conversation ids={names(10)} />);
+    const root = view.getByTestId("root");
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-chat-message-id]")];
+    // 真浏览器里，内容变矮时滚动位置会被收到新的最大值；jsdom 不会，这里补上。
+    const bottom = () => rows.reduce((sum, row) => sum + heightOf(row), 0) - VIEWPORT;
+    let position = bottom();
+    Object.defineProperty(root, "scrollTop", {
+      get: () => (position = Math.min(position, bottom())),
+      set: (value: number) => (position = Math.min(value, bottom())),
+    });
+    const shifts: number[] = [];
+    root.addEventListener(ROWS_SHIFTED, (event) => shifts.push((event as CustomEvent).detail));
+    drainIdle();
+    expect(rows.slice(0, 6).map(heightOf)).toEqual(Array(6).fill(250));
+    expect(root.scrollTop).toBe(bottom());
+    expect(shifts).toEqual(Array(6).fill(-350));
+  });
+
+  it("只差不到一个像素时不写滚动位置，免得打断平滑滚动", () => {
+    const view = render(<Conversation ids={names(4)} />);
+    const row = view.getByTestId("row-0");
+    report(row, false);
+    const root = view.getByTestId("root");
+    root.scrollTop = 2000;
+    const shifted = vi.fn();
+    root.addEventListener(ROWS_SHIFTED, shifted);
+    realHeight = 900.4;
+    report(row, true);
+    expect(visibilityOf(row)).toBe("normal");
+    expect(root.scrollTop).toBe(2000);
+    expect(shifted).not.toHaveBeenCalled();
+  });
+
+  it("还没量完时跳到旧问题：直接跳过去；量完之后才平滑滚动", () => {
+    const view = render(<Conversation ids={names(10)} />);
+    const root = view.getByTestId("root");
+    const scrollTo = vi.fn();
+    root.scrollTo = scrollTo as typeof root.scrollTo;
+    view.getByTestId("row-1").dataset.turnKey = "asked";
+    expect(root.hasAttribute(ROWS_UNSETTLED)).toBe(true);
+    scrollToChatTurn(root, "asked");
+    expect(scrollTo.mock.lastCall![0].behavior).toBe("auto");
+    drainIdle();
+    expect(root.hasAttribute(ROWS_UNSETTLED)).toBe(false);
+    scrollToChatTurn(root, "asked");
+    expect(scrollTo.mock.lastCall![0].behavior).toBe("smooth");
+  });
+
+  it("跳过去之后横在屏幕上沿、还空白的那条变高：下面正在看的不动", () => {
+    const view = render(<Conversation ids={names(10)} />);
+    const root = view.getByTestId("root");
+    root.scrollTop = 3 * 600 - 56; // row-3 的上沿停在 56 像素处，row-2 横在屏幕上沿
+    report(view.getByTestId("row-2"), true);
+    expect(view.getByTestId("row-3").getBoundingClientRect().top).toBe(56);
   });
 
   it("离开屏幕附近的行带着准确高度省掉，回来之前先恢复", () => {
@@ -164,7 +228,7 @@ describe("useOffscreenRows", () => {
     row.style.setProperty("contain-intrinsic-block-size", "123px");
     view.rerender(<Conversation ids={names(4, "other")} />);
     drainIdle();
-    expect(heightOf(row)).toBe(REAL_HEIGHT);
+    expect(heightOf(row)).toBe(realHeight);
     expect(visibilityOf(row)).toBe("auto");
   });
 
