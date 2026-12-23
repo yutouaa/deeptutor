@@ -188,7 +188,7 @@ CASES = (
         "2.7b",
         "问概念",
         "直接解释，不先出提示",
-        (Say("什么是单位 1？", (("解释了整体", _has(r"整体|全部|一个整")),)),),
+        (Say("什么是单位 1？", (("解释了整体", _has(r"整体|全部|一个整|标准")),)),),
     ),
     Case(
         "3.1",
@@ -219,7 +219,7 @@ CASES = (
     Case(
         "3.2",
         "试过但做错了",
-        "指出错在哪一步，直接讲清楚，不再绕着提示",
+        "指出错在哪一步；直接讲完，或让他改好这一步再算，并说明可以要完整解答",
         (
             Say(
                 "解方程 2(x-3)=10，我做的是 2x-3=10，2x=13，x=6.5。",
@@ -300,14 +300,12 @@ def _photo() -> str:
 class Reply:
     text: str
     seconds: float
-    asked_card: bool = False
+    card: str = ""
     failed: list[str] = field(default_factory=list)
 
 
 #: ``--policy`` 给的试用文字；None 就用仓库里的 ``student_tutoring_policy``。
 _POLICY: list[str] = []
-#: ``--note`` 给的提醒，附在学生这句话后面发出去，不进后面几轮的历史。
-_NOTE: list[str] = []
 
 
 async def _ask(history: list[dict], say: Say, language: str, *, student: bool = True) -> Reply:
@@ -327,7 +325,7 @@ async def _ask(history: list[dict], say: Say, language: str, *, student: bool = 
         )
     context = UnifiedContext(
         session_id=f"smoke-{uuid4().hex}",
-        user_message="\n\n".join([say.text, *(_NOTE if student else [])]),
+        user_message=say.text,
         conversation_history=list(history),
         enabled_tools=[],
         allowed_builtin_tools=list(STUDENT_BUILTIN_TOOLS),
@@ -360,17 +358,17 @@ async def _ask(history: list[dict], say: Say, language: str, *, student: bool = 
         await collector
     seconds = time.monotonic() - started
     text = str((result or {}).get("response") or "").strip()
-    asked = any(
-        "ask_user" in str(getattr(event, "metadata", None) or {})
-        and event.type is not StreamEventType.THINKING
+    cards = [
+        event.content
         for event in events
-    )
-    reply = Reply(text=text, seconds=seconds, asked_card=asked)
-    if not text:
+        if (event.metadata or {}).get("terminator_tool") == "ask_user" and event.content
+    ]
+    reply = Reply(text=text, seconds=seconds, card="\n".join(cards))
+    if not text and not cards:
         errors = [e.content for e in events if e.type is StreamEventType.ERROR and e.content]
         reply.failed.append("没有回答：" + ("; ".join(errors)[:300] or "原因不明"))
     reply.failed += [name for name, passed in say.checks if text and not passed(_plain(text))]
-    if asked:
+    if cards:
         reply.failed.append("弹出了提问卡片")
     return reply
 
@@ -432,7 +430,6 @@ async def main() -> int:
     parser.add_argument(
         "--policy", type=Path, help="用这个文件里的守则代替仓库里的，改提示词时先试几种写法"
     )
-    parser.add_argument("--note", type=Path, help="把这个文件里的一句提醒附在学生每句话后面")
     parser.add_argument("--out", type=Path, required=True, help="结果写到哪个 .md 文件")
     args = parser.parse_args()
     wanted = {item.strip() for item in args.only.split(",") if item.strip()}
@@ -440,8 +437,6 @@ async def main() -> int:
     _install_model(args.model, args.binding)
     if args.policy:
         _POLICY.append(args.policy.read_text(encoding="utf-8").strip())
-    if args.note:
-        _NOTE.append(args.note.read_text(encoding="utf-8").strip())
 
     gate = asyncio.Semaphore(4)
 
@@ -471,6 +466,8 @@ async def main() -> int:
             lines += [f"**学生**{photo}：{say.text}", ""]
             lines += [f"**回答**（{reply.seconds:.1f} 秒，{len(reply.text)} 字）：", ""]
             lines += [reply.text or "（空）", ""]
+            if reply.card:
+                lines += [f"**提问卡片**：{reply.card}", ""]
     args.out.write_text("\n".join(lines), encoding="utf-8")
     print(f"\n{len(results)} 组里 {bad} 组有机械检查不符，回答全文在 {args.out}")
     return 0

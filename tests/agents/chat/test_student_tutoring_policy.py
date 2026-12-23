@@ -26,9 +26,15 @@ HEADING = "## student_tutoring_policy\n"
 RULES = {
     "zh": {
         "photo": "看不清的题号和内容要明说",
-        "hint_then_wait": "先给最小的提示",
+        "hint_then_wait": "只给最小的提示",
+        "every_new_problem": "每道新题都从提示开始，上一题讲过答案也一样",
+        "even_when_asked_outright": "他要求「直接给答案」也不例外",
+        "worked_example": "例：他说「下一题",
+        "no_question_card": "不要用 ask_user",
         "no_answer_in_the_first_hint": "这一轮不给最终答案",
-        "answer_after_a_try_or_second_ask": "或再次说要答案，就直接给结论和必要的推理，不要再追问",
+        "answer_after_a_try_or_second_ask": (
+            "或看过这道题的提示后再次说要答案，就直接给结论和必要的推理，不要再追问"
+        ),
         "facts_are_not_held_back": "问概念或事实时，直接回答",
         "new_problem": "考点相同、换了条件或情境的新题",
         "grade": "小学题不要用方程组、函数这类初中内容",
@@ -36,10 +42,15 @@ RULES = {
     },
     "en": {
         "photo": "name the question numbers and parts of a photo you cannot read",
-        "hint_then_wait": "give the smallest hint",
-        "no_answer_in_the_first_hint": "do not give the final answer in that reply",
+        "hint_then_wait": "give only the smallest hint",
+        "every_new_problem": "Every new problem starts with a hint, even right after you gave",
+        "even_when_asked_outright": 'even if they say "just give me the answer"',
+        "worked_example": 'Example: they say "Next one',
+        "no_question_card": "do not use ask_user",
+        "no_answer_in_the_first_hint": "do not give the final answer or the working in that reply",
         "answer_after_a_try_or_second_ask": (
-            "or ask for the answer again, give the conclusion and the necessary reasoning directly"
+            "or ask for the answer again after a hint on this problem, "
+            "give the conclusion and the necessary reasoning directly"
         ),
         "facts_are_not_held_back": (
             "Answer directly when they check their own answer or ask about a concept or a fact"
