@@ -3,7 +3,7 @@
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskColor } from "@/lib/task-board-api";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
-import { ActivityOrb } from "@/components/activity/ActivityOrb";
+import { LiveOrb } from "@/components/activity/LiveOrb";
 
 /**
  * Slower than the 1.6 the comparison harness ran at, faster than the trace
@@ -183,7 +183,8 @@ interface SessionAvatarProps {
  * while the ring settles in from slightly larger — so a session finishing
  * reads as its orb condensing into the ring rather than as one mark being
  * swapped for another. Both are always mounted and cross-faded, because a
- * conditional cannot be animated and the transition is the point.
+ * conditional cannot be animated and the transition is the point. (The orb's
+ * canvas itself waits for the first run; see `LiveOrb`.)
  *
  * Note this drops the per-session icon-and-colour identity the previous
  * version carried (a hash of the session id picked one of seventeen lucide
@@ -212,19 +213,7 @@ export function SessionAvatar({
       style={{ width: size, height: size }}
       aria-hidden
     >
-      <span
-        className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-300 ease-out ${
-          running ? "scale-100 opacity-100" : "scale-[0.45] opacity-0"
-        }`}
-      >
-        <ActivityOrb
-          state="composing"
-          speed={LIVE_SPEED}
-          box={size}
-          tone="live"
-          paused={!running}
-        />
-      </span>
+      <LiveOrb running={running} size={size} speed={LIVE_SPEED} />
       <span
         className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-300 ease-out ${
           running ? "scale-[1.55] opacity-0" : "scale-100 opacity-100"

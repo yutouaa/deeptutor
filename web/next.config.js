@@ -110,6 +110,8 @@ const nextConfig = {
   // can compare it against GitHub's latest release.
   env: {
     NEXT_PUBLIC_APP_VERSION: APP_VERSION,
+    // 服务端要知道静态文件在哪个目录（见 lib/built-static.ts）。
+    DEEPTUTOR_BUILT_DIST_DIR: process.env.DEEPTUTOR_NEXT_DIST_DIR || ".next",
     NEXT_PUBLIC_API_BASE,
     NEXT_PUBLIC_AUTH_ENABLED,
   },

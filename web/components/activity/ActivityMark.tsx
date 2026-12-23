@@ -1,6 +1,6 @@
 "use client";
 
-import { ActivityOrb } from "./ActivityOrb";
+import { LiveOrb } from "./LiveOrb";
 import type { ActivityState } from "./types";
 
 /**
@@ -18,6 +18,7 @@ import type { ActivityState } from "./types";
  * cannot be animated and the contraction *is* the signal: a chapter
  * finishing reads as its orb condensing into the ring rather than as one
  * mark being swapped for another.
+ * (The orb's canvas itself waits for the first run; see `LiveOrb`.)
  *
  * `SessionAvatar` is the same idea with session-specific semantics on top
  * (unread and failed each get their own fill and hue, and the priority
@@ -115,19 +116,7 @@ export function ActivityMark({
       style={{ width: size, height: size }}
       aria-hidden
     >
-      <span
-        className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-300 ease-out ${
-          running ? "scale-100 opacity-100" : "scale-[0.45] opacity-0"
-        }`}
-      >
-        <ActivityOrb
-          state="composing"
-          speed={LIVE_SPEED}
-          box={size}
-          tone="live"
-          paused={!running}
-        />
-      </span>
+      <LiveOrb running={running} size={size} speed={LIVE_SPEED} />
       <span
         className={`absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-300 ease-out ${
           running ? "scale-[1.55] opacity-0" : "scale-100 opacity-100"

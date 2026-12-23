@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "@/features/ui-layout/classic/classic.css";
 import "@/features/ui-layout/modern/modern.css";
+import CatalogPreloadScript from "@/components/CatalogPreloadScript";
 import ThemeScript from "@/components/ThemeScript";
 import ToastViewport from "@/components/common/ToastViewport";
 import MotionProvider from "@/components/common/MotionProvider";
@@ -79,6 +80,7 @@ export default function RootLayout({
     >
       <head>
         <ThemeScript />
+        <CatalogPreloadScript />
       </head>
       <body
         className="font-sans bg-[var(--background)] text-[var(--foreground)]"
