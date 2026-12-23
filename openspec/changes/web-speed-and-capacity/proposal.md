@@ -21,7 +21,7 @@
 | 看回答的连接 | 回合有人在跑时，隔 3 秒才核对一次库里的状态；没人跑了立刻核对 | `app/service.py` 的 `subscribe_turn` |
 | 事件落库 | 一批一条语句；写得慢时自己拉长间隔，最多 1 秒 | `services/session/sqlite_store.py`、`turns/lifecycle.py` |
 | 小配置文件 | 按文件签名（时间、大小、inode）缓存，刚写过的不记 | `utils/read_cache.py` |
-| 工作区目录 | 建过一次之后只看还在不在，少一个就整棵重建 | `multi_user/paths.py` |
+| 工作区目录 | 建过一次之后只看还在不在、权限变没变，有一个不对就整棵重建 | `multi_user/paths.py` |
 | 长对话 | 离屏幕一屏以外的回答不参与样式、排版和绘制，高度写死成量过的值 | `web/features/chat/messages/useOffscreenRows.ts` |
 | 历史列表 | 只在给它的东西变了时重画；没跑过的对话不挂画布 | `WorkspaceSidebar.tsx`、`components/activity/LiveOrb.tsx` |
 | 中文文案包 | 拿到 HTML 就开始下载 | `components/CatalogPreloadScript.tsx` |
@@ -37,5 +37,7 @@
 ## 代价
 
 - 服务器进程突然断电时，正在生成的那条回答最多丢最后 1 秒的字（原来是 0.25 秒）。
+- 刚打开一段长对话的头一两秒里跳到旧问题，是直接跳过去，没有平滑滚动的过程（前面的回答还在量高度）。
+- 只在 Chromium 里实测过；iPhone 的 Safari 支持同样的写法，但没有真机看过。不支持的浏览器照旧整段排版。
 - 直接在服务器上用别的程序改账号表、模型目录，仍然立刻生效；但如果改完把修改时间、大小、inode
   都还原成和原来一样，就认不出来。正常的编辑、恢复备份不会出现这种情况。

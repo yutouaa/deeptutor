@@ -15,8 +15,9 @@
 - [x] 2.1 `useOffscreenRows`：离屏幕远的回答不参与排版，靠近时放开并保持滚动位置
 - [x] 2.2 侧栏和运行状态不再跟着每段字重画；没跑过的对话不挂动画画布
 - [x] 2.3 中文文案包从 HTML 头部提前下载；静态文件用 brotli 发送
-- [x] 2.4 测试：`chat-offscreen-rows`、`chat-streaming-renders`、`catalog-preload`、`static-brotli`
+- [x] 2.4 离屏的行量高度时：滚动位置写绝对值，通知跟随逻辑，没量完时跳转不用平滑滚动（`lib/chat-row-shift.ts`）
+- [x] 2.5 测试：`chat-offscreen-rows`、`chat-streaming-renders`、`catalog-preload`、`static-brotli`
 
 ## 3. 验收
 
-- [ ] 3.1 完整检查和浏览器端到端
+- [x] 3.1 完整检查、浏览器端到端；改动前后轮流各跑 3 次对比速度

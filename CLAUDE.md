@@ -103,7 +103,7 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (workspace)`。`web/proxy.ts` 在请求时把 `/api/*` 和 `/ws/*` 重写到后端，浏览器只和前端同源通信。业务代码按 `web/features/<name>/{model,store,transport}` 组织；API、WebSocket 与流式客户端的公共封装在 `web/lib/`（`api.ts`、`reconnecting-websocket.ts`、`stream.ts`）。
 
-和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
+和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；刚打开时前面的回答先按估计的高度占位再逐条量准，量的时候会挪滚动位置，新写的跳转要像 `scrollToChatTurn` 那样看 `lib/chat-row-shift.ts` 里的标记，没量完时直接跳、不用平滑滚动；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
 
 ## 约定
 
