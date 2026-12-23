@@ -125,6 +125,52 @@ def test_restore_disabled_meter_makes_model_available_again(plan_store, opened):
     assert audit["kind"] == "meter_restored" and audit["disabled_reason"] == "upper_bound_exceeded"
 
 
+def test_switched_away_calls_cost_the_operator_but_not_the_student(plan_store, opened):
+    """换家时放弃的那次：学生一分不扣，后台按真实用量算成本；没读到用量的单独数出来，不当成 0。"""
+    evidence = {"reliable": True, "x": 1}
+    calls = {}
+    for name in ("answered", "late", "refused", "silent"):
+        calls[name] = plan_store.reserve_attempt(payer(name), "p", "m", 2, "openai_text_v1")
+        plan_store.mark_sent(calls[name]["attempt_id"], calls[name]["fence"])
+        if name != "answered":
+            plan_store.waive_attempt(calls[name]["attempt_id"], calls[name]["fence"])
+    held = plan_store.snapshot("student")["base"]
+    assert (held["reserved_units"], held["consumed_units"]) == ("2", "0")  # 只剩还没结算的那次
+
+    def key(name):
+        return calls[name]["attempt_id"], calls[name]["fence"]
+
+    plan_store.settle(*key("answered"), meter_usage(input=2), evidence)
+    plan_store.settle(*key("late"), meter_usage(input=1), evidence)
+    plan_store.settle(*key("late"), meter_usage(input=1), evidence)  # 重复上报同一份用量没有影响
+    with pytest.raises(PlanAccessError) as changed:
+        plan_store.settle(*key("late"), meter_usage(input=2), evidence)
+    assert changed.value.code == "settlement_conflict"
+    plan_store.release_rejected(*key("refused"), 503)
+    assert plan_store.waive_attempt(*key("answered"))["status"] == "settled"  # 答上的那次不受影响
+
+    base = plan_store.snapshot("student")["base"]
+    assert (base["reserved_units"], base["consumed_units"]) == ("0", "2")
+    total = plan_store.usage_summary(None, None, "account")["total"]
+    assert (total["settled"], total["released"], total["waived"], total["waived_unknown"]) == (
+        1,
+        3,
+        3,
+        1,
+    )
+    assert total["consumed_units"] == "2" and total["cost_cny"] == "0.000003"
+    rows = {
+        row["operation_id"]: (row["waived"], row["consumed_units"], row["cost_cny"])
+        for row in plan_store.usage_attempts(None, None)["items"]
+    }
+    assert rows == {
+        "answered": (False, "2", "0.000002"),
+        "late": (True, "0", "0.000001"),
+        "refused": (True, "0", "0.000000"),
+        "silent": (True, "0", None),
+    }
+
+
 def test_usage_summary_matches_ledger_and_unknown_cost_is_not_zero(plan_store, opened, clock):
     started = iso(clock[0])
     done = plan_store.reserve_attempt(payer("done"), "p", "m", 6, "openai_text_v1")

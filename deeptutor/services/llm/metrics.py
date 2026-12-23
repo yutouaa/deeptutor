@@ -790,6 +790,21 @@ class PlanAttempt:
         except BaseException:
             self.pending_on_error(error, "provider_dispatch_failed")
 
+    def waive(self) -> None:
+        """这次提问已经转给别家：这次不收学生的点数，占用当场还回去。
+
+        不改 ``finished``：还在后台读的那条流读到最终用量后照样会来 ``complete``，那时只记成本。
+        还不了就照旧按原来的规则结算或挂起，不能挡住下一家回答。
+        """
+        if self.identity.is_admin:
+            return
+        try:
+            self.store.waive_attempt(self.attempt_id, self.fence)
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Could not waive the abandoned attempt %s", self.attempt_id, exc_info=True
+            )
+
     def complete(self, response: Any) -> None:
         if self.finished:
             return
@@ -1085,7 +1100,7 @@ class PlanMeteredStream:
             self.attempt.complete(chunk)
 
     async def wait_first_output(self, seconds: float | None) -> None:
-        """读到第一段真正的输出为止。到时限还没有就放弃这条流：后台接着读到最终用量再结算。"""
+        """读到第一段真正的输出为止。到时限还没有就放弃这条流：后台接着读到最终用量，好知道花了多少。"""
         limit = asyncio.timeout(seconds)
         try:
             async with limit:
@@ -1249,9 +1264,14 @@ async def plan_physical_call(
         # 路由要靠绑定 id 找同组的别家：聊天、解题、出题的客户端配置都不带 id，先补上再选。
         config = _bound_config(config)
     first_error: BaseException | None = None
+    abandoned: list[PlanAttempt] = []
     for candidate in routing.candidates(
         create, config=config, kind=kind, endpoint=endpoint, body=body
     ):
+        # 轮到下一家了，上一家那次就不收学生的；没有下一家可问时不走到这里，照旧结算或挂起。
+        for attempt in abandoned:
+            attempt.waive()
+        abandoned = []
         started = time.monotonic()
         # 能换家的流式请求要等到第一个字才算这一家答上了：接了请求却不出字，和连不上一样换下一家。
         watched = candidate.route is not None and bool(body.get("stream"))
@@ -1264,6 +1284,7 @@ async def plan_physical_call(
                 endpoint=candidate.endpoint,
                 body=candidate.body,
                 open_limit=limit,
+                sent=abandoned,
             )
             if watched:
                 spent = time.monotonic() - started
@@ -1299,7 +1320,7 @@ async def _open_within(opening: asyncio.Task, attempt: PlanAttempt, seconds: flo
 
 
 async def _settle_late_opening(opening: asyncio.Task, attempt: PlanAttempt) -> None:
-    """已经换家的那次请求：对方后来答上了就读到最终用量按实际结算，明确拒绝就释放，否则挂起。"""
+    """已经换家的那次请求：对方后来答上了就读到最终用量，记下花了多少（不收学生的，见 ``waive``）。"""
     try:
         response = await asyncio.wait_for(opening, _STREAM_DRAIN_SECONDS)
     except BaseException as exc:
@@ -1320,10 +1341,13 @@ async def _plan_physical_attempt(
     endpoint: str,
     body: dict,
     open_limit: float | None = None,
+    sent: list[PlanAttempt],
 ) -> Any:
+    """发给一家。占好点数、准备发出的那次记进 ``sent``，换家时由调用方决定它收不收费。"""
     from .routing import FirstOutputTimeout
 
     attempt = begin_plan_attempt(config, kind, body, endpoint)
+    sent.append(attempt)
     meter = active_measurement.get()
     if meter is not None:
         meter.bind_cash(attempt.cost_context, kind=kind, config=attempt.config)

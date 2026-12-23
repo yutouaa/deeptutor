@@ -7829,5 +7829,8 @@
   "No answer, gave up after {{time}}": "没答成，{{time}}后报错",
   "Broke off partway, after {{time}}": "答到一半断了，前后 {{time}}",
   "Stopped by the student after {{time}} with no words yet": "等了 {{time}}一个字没出，学生停掉了",
-  "Waited {{time}} for the first word": "等了 {{time}}才出第一个字"
+  "Waited {{time}} for the first word": "等了 {{time}}才出第一个字",
+  "{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.": "换中转站时放弃了 {{count}} 次。这些没有扣学生的点数；中转站报了用量的，真实花费已算进上面的成本。",
+  "The usage of {{count}} of them never came back, so their cost is unknown and not included.": "有 {{count}} 次没报用量，花了多少不知道，没有算进去。",
+  "Switched to another relay; the student was not charged": "换到别家回答了，没扣学生的点数"
 }
