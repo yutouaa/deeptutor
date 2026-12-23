@@ -527,6 +527,26 @@ class PathService:
         self.get_co_writer_audio_dir().mkdir(parents=True, exist_ok=True)
         self.get_research_reports_dir().mkdir(parents=True, exist_ok=True)
 
+    def standard_directories(self) -> tuple[Path, ...]:
+        """``ensure_all_directories`` 建的叶子目录：它们都在，整棵树就都在。"""
+        return (
+            self.get_settings_dir(),
+            self.get_runtime_state_dir(),
+            self.get_memory_dir(),
+            self.get_notebook_dir(),
+            self.get_logs_dir(),
+            self.get_book_dir(),
+            self.get_chat_dir(),
+            self.get_solve_dir(),
+            self.get_question_dir(),
+            self.get_research_reports_dir(),
+            self.get_agent_dir("math_animator"),
+            self.get_agent_dir("video_lesson"),
+            self.get_exec_workspace_dir(),
+            self.get_co_writer_tool_calls_dir(),
+            self.get_co_writer_audio_dir(),
+        )
+
 
 def get_path_service() -> PathService:
     from deeptutor.multi_user.paths import get_current_path_service

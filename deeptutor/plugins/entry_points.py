@@ -17,11 +17,32 @@ from __future__ import annotations
 from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
 import logging
+import sys
 from typing import Any, TypeVar
+
+from deeptutor.utils.read_cache import file_signature
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+_discovered: dict[str, tuple[Any, list[EntryPoint]]] = {}
+
+
+def _entry_points(group: str) -> list[EntryPoint]:
+    """One group of entry points, re-read only when an installed package changed.
+
+    读一遍要打开一百多个包的元数据文件，而每一轮提问都会来问。装、卸包会改动它所在目录的修改
+    时间；和 ``importlib`` 自己判断目录有没有变用的是同一个依据。
+    """
+    fingerprint = (entry_points, [(path, file_signature(path or ".")) for path in sys.path])
+    known = _discovered.get(group)
+    if known is not None and known[0] == fingerprint:
+        return list(known[1])
+    found = list(entry_points(group=group))
+    _discovered[group] = (fingerprint, found)
+    return list(found)
 
 
 def _module_entry_points(group: str) -> dict[tuple[str, str], bool]:
@@ -50,7 +71,7 @@ def load_entry_point_group(
     out: list[T] = []
     emit = log or logger
     try:
-        discovered = list(entry_points(group=group))
+        discovered = _entry_points(group)
     except Exception:
         emit.warning("Failed to read %s entry points; no plugins loaded.", group, exc_info=True)
         return out

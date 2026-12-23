@@ -11,6 +11,7 @@ import threading
 import time
 from typing import Any, Callable
 
+from deeptutor.runtime.home import resolve_once
 from deeptutor.services.file_io import atomic_write_json as _atomic_write_json
 from deeptutor.services.path_service import get_path_service
 
@@ -690,7 +691,7 @@ class RuntimeSettingsService:
         *,
         process_env: dict[str, str] | None = None,
     ) -> "RuntimeSettingsService":
-        resolved = (settings_dir or _global_settings_dir()).resolve()
+        resolved = resolve_once(settings_dir or _global_settings_dir())
         key = str(resolved)
         if process_env is not None:
             return cls(resolved, process_env=process_env)

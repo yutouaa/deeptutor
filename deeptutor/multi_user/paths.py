@@ -26,7 +26,7 @@ import stat
 import threading
 from typing import Iterator
 
-from deeptutor.runtime.home import get_runtime_home
+from deeptutor.runtime.home import get_runtime_home, resolve_once
 from deeptutor.services.path_service import PathService
 
 from .models import LOCAL_ADMIN_ID, LOCAL_ADMIN_USERNAME, CurrentUser, UserScope
@@ -91,7 +91,7 @@ def migrate_legacy_multi_user_tree() -> None:
 
 
 def admin_scope() -> UserScope:
-    return UserScope(kind="admin", user_id=LOCAL_ADMIN_ID, root=ADMIN_WORKSPACE_ROOT.resolve())
+    return UserScope(kind="admin", user_id=LOCAL_ADMIN_ID, root=resolve_once(ADMIN_WORKSPACE_ROOT))
 
 
 def local_admin_user() -> CurrentUser:
@@ -107,11 +107,26 @@ def scope_for_user(user_id: str, *, is_admin: bool) -> UserScope:
     if is_admin:
         return admin_scope()
     migrate_legacy_multi_user_tree()
-    return UserScope(kind="user", user_id=user_id, root=(USERS_ROOT / user_id).resolve())
+    return UserScope(kind="user", user_id=user_id, root=resolve_once(USERS_ROOT / user_id))
 
 
 def ensure_user_workspace(user_id: str) -> Path:
     return ensure_scope_workspace(scope_for_user(user_id, is_admin=False))
+
+
+# 根目录 → 这个进程已经建好的目录清单。一轮提问要解析几百次路径，每次都把整棵目录树重新
+# 建一遍、改一遍权限，很多人同时提问时这一项就占掉后端不少时间。现在建过一次之后只逐个看
+# 它们还在不在（一次 stat 约 1 微秒），少了任何一个（比如学生数据刚被清掉）就照旧完整重建，
+# 所以不需要在删除数据的地方通知这里。
+_ensured_directories: dict[Path, tuple[str, ...]] = {}
+
+
+def _workspace_directories(root: Path, service: PathService) -> tuple[str, ...]:
+    """``ensure_scope_workspace`` 建出来的每一个目录；与实际建出来的是否一致由测试钉住。"""
+    return tuple(
+        str(path)
+        for path in (*service.standard_directories(), root / "knowledge_bases", root / "memory")
+    )
 
 
 def ensure_scope_workspace(scope: UserScope) -> Path:
@@ -122,10 +137,15 @@ def ensure_scope_workspace(scope: UserScope) -> Path:
     elsewhere — e.g. partner workspaces under ``data/partners/<id>/workspace``.
     For regular users both paths are identical.
     """
-    root = scope.root.resolve()
-    PathService(workspace_root=root).ensure_all_directories()
+    root = resolve_once(scope.root)
+    known = _ensured_directories.get(root)
+    if known is not None and all(map(os.path.isdir, known)):
+        return root
+    service = PathService(workspace_root=root)
+    service.ensure_all_directories()
     (root / "knowledge_bases").mkdir(parents=True, exist_ok=True)
     (root / "memory").mkdir(parents=True, exist_ok=True)
+    _ensured_directories[root] = _workspace_directories(root, service)
     return root
 
 

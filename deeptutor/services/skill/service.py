@@ -53,7 +53,9 @@ must shape the voice from the first token.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -96,6 +98,12 @@ _IMPORT_MAX_FILES = skill_spec.MAX_FILES
 # Supporting-file suffixes an imported skill may carry (whitelist, lowercase).
 # Copies drop the exec bit.
 _IMPORT_ALLOWED_SUFFIXES = skill_spec.SUPPORT_FILE_SUFFIXES
+
+
+@lru_cache(maxsize=256)
+def _parsed_frontmatter(content: str) -> tuple[dict[str, Any], str]:
+    """每一轮都要把看得见的技能说明各解析两三遍，内容一样就只解析一次。"""
+    return skill_spec.parse_frontmatter(content)
 
 
 @dataclass(slots=True)
@@ -356,7 +364,8 @@ class SkillService:
 
     @staticmethod
     def _parse_frontmatter(content: str) -> tuple[dict[str, Any], str]:
-        return skill_spec.parse_frontmatter(content)
+        meta, body = _parsed_frontmatter(content)
+        return deepcopy(meta), body
 
     @staticmethod
     def _requires_from_meta(meta: dict[str, Any]) -> dict[str, Any]:

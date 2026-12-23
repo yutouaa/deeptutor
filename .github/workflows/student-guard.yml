@@ -83,6 +83,7 @@ jobs:
             deeptutor/services/llm/metrics.py \
             deeptutor/services/llm/routing.py \
             deeptutor/services/login_throttle.py \
+            deeptutor/utils/read_cache.py \
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
@@ -98,6 +99,10 @@ jobs:
             tests/services/plans \
             tests/services/wechat \
             tests/services/test_login_throttle.py \
+            tests/services/session/test_append_turn_events.py \
+            tests/app/test_subscribe_turn_reads.py \
+            tests/plugins/test_discovery_caches.py \
+            tests/utils/test_read_cache.py \
             tests/agents/chat/test_student_tutoring_policy.py \
             tests/scripts \
             tests/reading \
@@ -112,6 +117,7 @@ jobs:
             deeptutor/services/llm/metrics.py \
             deeptutor/services/llm/routing.py \
             deeptutor/services/login_throttle.py \
+            deeptutor/utils/read_cache.py \
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
@@ -127,6 +133,10 @@ jobs:
             tests/services/plans \
             tests/services/wechat \
             tests/services/test_login_throttle.py \
+            tests/services/session/test_append_turn_events.py \
+            tests/app/test_subscribe_turn_reads.py \
+            tests/plugins/test_discovery_caches.py \
+            tests/utils/test_read_cache.py \
             tests/agents/chat/test_student_tutoring_policy.py \
             tests/scripts \
             tests/reading \
@@ -188,6 +198,8 @@ jobs:
             tests/services/partners \
             tests/services/test_subagent_backends.py \
             tests/services/test_suggestions.py \
+            tests/plugins/test_discovery_caches.py \
+            tests/utils/test_read_cache.py \
             tests/scripts \
             tests/test_packaging_metadata.py
 

@@ -36,6 +36,7 @@ from deeptutor.plugins.manifest import (
 from deeptutor.plugins.transactions import serialized
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.path_service import get_path_service
+from deeptutor.utils.read_cache import Signature, file_signature
 
 logger = logging.getLogger(__name__)
 
@@ -594,16 +595,35 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+# 确认过不含插件清单的发行包：RECORD 的路径加签名。一百多个包的 RECORD 合起来有好几兆，每一轮
+# 提问都要从头读一遍；装、卸、升级包都会换掉 RECORD，签名随之改变。
+_plugin_free_records: set[tuple[str, Signature]] = set()
+
+
+def _record_key(dist: Distribution) -> tuple[str, Signature] | None:
+    metadata_dir = getattr(dist, "_path", None)
+    if not isinstance(metadata_dir, Path):
+        return None
+    record = metadata_dir / "RECORD"
+    signature = file_signature(record)
+    return None if signature is None else (str(record), signature)
+
+
 def _manifest_files(dist: Distribution) -> list[tuple[Path, Any, str]]:
     # Most distributions contain no DeepTutor plugin. Materializing dist.files
     # parses every RECORD row into a PackagePath/hash/size object (~176k files
     # in a typical dev environment). A negative text check is sufficient to
     # skip those packages without importing them or caching approval state.
     # Positive matches and legacy distributions retain the authoritative path.
+    key = _record_key(dist)
+    if key is not None and key in _plugin_free_records:
+        return []
     reader = getattr(dist, "read_text", None)
     if callable(reader):
         record = reader("RECORD")
         if record is not None and MANIFEST_FILENAME not in record.lower():
+            if key is not None:
+                _plugin_free_records.add(key)
             return []
     files = dist.files or []
     results: list[tuple[Path, Any, str]] = []
