@@ -4,6 +4,8 @@ import asyncio
 from types import SimpleNamespace as NS
 from uuid import uuid4
 
+import httpx
+import openai
 import pytest
 
 from deeptutor.services.llm import metrics, routing
@@ -115,6 +117,8 @@ def routed(tmp_path, monkeypatch):
         async def create(**body):
             calls.append((name, body))
             outcome = behaviour.get(name)
+            if callable(outcome):
+                outcome = await outcome()
             if isinstance(outcome, BaseException):
                 raise outcome
             return outcome or _answer(body["model"])
@@ -127,8 +131,8 @@ def routed(tmp_path, monkeypatch):
         lambda config: NS(chat=NS(completions=NS(create=create_for(config.profile_id)))),
     )
 
-    async def send(name="a", *, identity=None, **overrides):
-        config = configs[name]
+    async def send(name="a", *, identity=None, config=None, **overrides):
+        config = config or configs[name]
         body = {
             "model": config.model,
             "messages": [{"role": "user", "content": "你好"}],
@@ -179,6 +183,29 @@ async def test_the_first_providers_credentials_never_reach_the_next_one(routed):
     await routed.send(extra_headers={"Authorization": "Bearer key-a"})
     assert _order(routed) == ["a", "b"]
     assert "extra_headers" not in routed.calls[1][1]
+
+
+@pytest.mark.asyncio
+async def test_the_chat_loop_client_config_without_binding_ids_is_still_routed(routed, monkeypatch):
+    """聊天、解题、出题循环的客户端配置不带绑定 id：以前路由因此认不出组，学生的提问从不换家。"""
+    from deeptutor.runtime.agentic.client import LLMClientConfig
+
+    chosen = routed.configs["a"]
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: chosen)
+
+    def loop_config(**changes):
+        fields = ("binding", "model", "api_key", "base_url", "reasoning_effort")
+        return LLMClientConfig(**{f: getattr(chosen, f) for f in fields} | changes)
+
+    routed.behaviour["a"] = Rejected(503)
+    _, settlement = await routed.send(config=loop_config())
+    assert _order(routed) == ["a", "b"]
+    assert [a["status"] for a in settlement["attempts"]] == ["released", "settled"]
+
+    routed.calls.clear()
+    with pytest.raises(PlanAccessError) as caught:  # 和选定的模型对不上的配置照旧拒绝，也不换家
+        await routed.send(config=loop_config(base_url="https://elsewhere.example.com/v1"))
+    assert caught.value.code == "unmetered_path" and routed.calls == []
 
 
 @pytest.mark.asyncio
@@ -316,6 +343,211 @@ async def test_stream_that_fails_to_open_is_served_by_the_next_provider(routed):
     assert stream.attempt.finished and stream.attempt.config.profile_id == "b"
 
 
+def _role():
+    return NS(choices=[NS(delta=NS(role="assistant", content=""), finish_reason=None)], usage=None)
+
+
+def _text(text):
+    return NS(choices=[NS(delta=NS(content=text), finish_reason=None)], usage=None)
+
+
+def _trailer():
+    return NS(choices=[], usage=_answer().usage, model=FLASH)
+
+
+async def _says(*chunks, before=None):
+    """先给一帧只报角色的空帧，等 ``before`` 放行后再给其余的。"""
+    yield _role()
+    if before is not None:
+        await before.wait()
+    for chunk in chunks:
+        if isinstance(chunk, BaseException):
+            raise chunk
+        yield chunk
+
+
+async def _read(stream):
+    return "".join(
+        choice.delta.content or ""
+        for chunk in [c async for c in stream]
+        for choice in chunk.choices
+    )
+
+
+def _attempts(routed):
+    """按发出的顺序列出每次物理调用的账本状态。"""
+    with routed.store._transaction(write=False) as db:
+        rows = [routed.store._body(row) for row in db.execute("SELECT body FROM attempts")]
+    return [(row["rate"]["profile_id"], row["status"]) for row in rows]
+
+
+@pytest.fixture
+def impatient(monkeypatch):
+    monkeypatch.setattr(routing, "FIRST_OUTPUT_SECONDS", 0.05)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers_sent", [True, False])
+async def test_a_silent_provider_is_replaced_and_its_late_answer_is_still_settled(
+    routed, impatient, headers_sent
+):
+    """接了请求不出字：换下一家回答；被放弃的那次在后台读到最终用量，按实际用量结算。"""
+    late = asyncio.Event()
+
+    async def silent():
+        if not headers_sent:
+            await late.wait()
+        return _says(_text("迟到"), _trailer(), before=late)
+
+    routed.behaviour["a"] = silent
+    routed.behaviour["b"] = _says(_text("好"), _text("的"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好的" and _order(routed) == ["a", "b"]
+    assert [status for _, status in _attempts(routed)] == ["dispatching", "settled"]
+
+    late.set()
+    while metrics._DRAIN_TASKS:
+        await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert _attempts(routed) == [("a", "settled"), ("b", "settled")]
+    # 卡过一次就先停用它：同一时间别的学生不用再各等一遍。
+    assert not routing.is_available(("a", "m"))
+    [row] = [r for r in routing.status_snapshot() if r["profile_id"] == "a"]
+    assert row["unavailable_reason"] == "stalled"
+
+
+@pytest.mark.asyncio
+async def test_a_silent_provider_that_then_refuses_gets_its_hold_released(routed, impatient):
+    late = asyncio.Event()
+
+    async def refuses_later():
+        await late.wait()
+        return Rejected(503)
+
+    routed.behaviour["a"] = refuses_later
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好"
+    late.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers_sent", [True, False])
+async def test_a_silent_provider_that_never_answers_keeps_its_hold(
+    routed, impatient, monkeypatch, headers_sent
+):
+    monkeypatch.setattr(metrics, "_STREAM_DRAIN_SECONDS", 0.05)
+    never = asyncio.Event()
+
+    async def silent():
+        if not headers_sent:
+            await never.wait()
+        return _says(_text("x"), before=never)
+
+    routed.behaviour["a"] = silent
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好"
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert _attempts(routed) == [("a", "pending_reconciliation"), ("b", "settled")]
+
+
+@pytest.mark.asyncio
+async def test_the_last_usable_provider_is_waited_for_instead_of_being_cut_off(routed, impatient):
+    """b、c 都在冷却：a 再慢也等它，掐掉它学生就什么也拿不到。"""
+    for name in ("b", "c"):
+        routing.record_failure((name, "m"), "quota")
+    slow = asyncio.Event()
+    asyncio.get_running_loop().call_later(0.2, slow.set)
+    routed.behaviour["a"] = _says(_text("慢慢答"), _trailer(), before=slow)
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "慢慢答" and _order(routed) == ["a"]
+    assert routing.is_available(("a", "m"))
+
+
+@pytest.mark.asyncio
+async def test_a_connection_lost_before_the_first_word_fails_over(routed):
+    routed.behaviour["a"] = _says(httpx.RemoteProtocolError("peer closed connection"))
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好" and _order(routed) == ["a", "b"]
+    assert _attempts(routed) == [("a", "pending_reconciliation"), ("b", "settled")]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_that_has_started_is_never_replayed_elsewhere(routed, impatient):
+    """已经出了字再卡住或断线，不能换家重答：前半段学生已经看到了。"""
+    routed.behaviour["a"] = _says(_text("前半段"), ConnectionError("reset"))
+    stream, _ = await routed.send(stream=True)
+    with pytest.raises(ConnectionError):
+        await _read(stream)
+    assert _order(routed) == ["a"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("headers_sent", [True, False])
+async def test_stopping_while_waiting_for_the_first_word_does_not_try_the_next_provider(
+    routed, headers_sent
+):
+    late = asyncio.Event()
+
+    async def silent():
+        if not headers_sent:
+            await late.wait()
+        return _says(_text("x"), _trailer(), before=late)
+
+    routed.behaviour["a"] = silent
+    waiting = asyncio.create_task(routed.send(stream=True))
+    while not routed.calls:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.01)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    late.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    assert _order(routed) == ["a"] and routing.is_available(("a", "m"))
+    # 和换家之前的规则一致：流已经打开就读到最终用量再结算，没打开的挂起。
+    assert _attempts(routed) == [("a", "settled" if headers_sent else "pending_reconciliation")]
+
+
+def test_repeated_stalls_pause_a_provider_longer_but_one_batch_counts_once(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(routing, "_clock", lambda: now[0])
+    routing.reset_routing_state()
+    key = ("a", "m")
+
+    def paused():
+        return routing.status_snapshot()[0]["unavailable_seconds"]
+
+    for _ in range(5):  # 五个学生同时卡在这一家
+        routing.record_failure(key, "stalled")
+    assert paused() == 60
+    now[0] += 61
+    routing.record_failure(key, "stalled")
+    assert paused() == 120
+    routing.record_success(routing.Candidate(key, None, None, "", {}))
+    routing.record_failure(key, "stalled")
+    assert paused() == 60
+    routing.reset_routing_state()
+
+
+def test_a_steadily_slow_provider_gets_a_longer_limit():
+    routing.reset_routing_state()
+    key = ("a", "m")
+    candidate = routing.Candidate(key, None, None, "", {})
+    assert routing._first_output_limit(key) == 20
+    routing.record_success(candidate, 50.0)  # 非流式的整段耗时不算
+    assert routing._first_output_limit(key) == 20
+    routing.record_success(candidate, 15.0, first_output=True)
+    assert routing._first_output_limit(key) == 30
+    for _ in range(10):
+        routing.record_success(candidate, 50.0, first_output=True)
+    assert routing._first_output_limit(key) == 60
+    routing.reset_routing_state()
+
+
 def test_student_sees_one_entry_per_route_group(routed, monkeypatch):
     from deeptutor.multi_user import model_access
 
@@ -382,6 +614,12 @@ def test_student_options_say_whether_the_model_takes_photos(routed, monkeypatch)
         (Rejected(404), "failover"),
         (Rejected(422), None),
         (TimeoutError(), "server"),
+        (routing.FirstOutputTimeout(), "stalled"),
+        (httpx.ReadError("reset"), "server"),
+        (
+            openai.APIError("upstream error", httpx.Request("POST", "https://a"), body=None),
+            "server",
+        ),
         (ValueError("bug"), None),
         (PlanAccessError("meter_disabled", "x"), "skipped"),
         (PlanAccessError("plan_expired", "x"), None),

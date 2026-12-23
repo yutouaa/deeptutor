@@ -33,6 +33,10 @@ RATE_LIMIT_BASE_SECONDS = 5.0
 RATE_LIMIT_MAX_SECONDS = 600.0
 QUOTA_SECONDS = 3600.0
 AUTH_SECONDS = 600.0
+# 接了请求却迟迟不出第一个字：后面还有能用的下一家时，最多等这么久就换。
+# 平时就慢的那家放宽到它平均首字耗时的两倍，免得每次都被掐掉；上限要小于外层的空闲时限（默认 90 秒）。
+FIRST_OUTPUT_SECONDS = 20.0
+FIRST_OUTPUT_MAX_SECONDS = 60.0
 MODES = ("in_order", "rotate", "weighted", "usage", "fast", "manual")
 # 会话固定：缓存有效期内（10 分钟）或整个会话（24 小时）先试上次回答的成员；"off" 不固定。
 STICKY_SECONDS = {"cache": 600.0, "session": 86400.0}
@@ -77,12 +81,17 @@ _SKIPPABLE_PLAN_CODES = {"meter_disabled", "binding_changed", "unmetered_path"}
 Key = tuple[str, str]
 
 
+class FirstOutputTimeout(TimeoutError):
+    """这一家接了请求，但在时限内没有出第一个字。"""
+
+
 @dataclass
 class _Health:
     unavailable_until: float = 0.0
     reason: str = ""  # 最近一次让它暂停的失败类别，只给运营后台看
     server_errors: int = 0
     rate_limits: int = 0
+    stalls: int = 0  # 连续几轮卡住不出字；同一时刻卡住的一批只算一轮
 
 
 @dataclass
@@ -90,6 +99,7 @@ class _Speed:
     seconds: float = 0.0  # 成功请求耗时的指数平均，samples 为 0 时无意义
     samples: int = 0
     failures: int = 0  # 上次成功以来连续失败了几次
+    first_output: float = 0.0  # 流式请求等第一个字的指数平均，0 表示还没测过
 
 
 @dataclass
@@ -110,6 +120,7 @@ class Candidate:
     endpoint: str
     body: dict
     route: _Route | None = None
+    first_output_limit: float | None = None  # 等第一个字最多等几秒；None 不设限
 
 
 @dataclass
@@ -182,17 +193,21 @@ def is_available(key: Key) -> bool:
 
 def classify_failure(exc: BaseException) -> str | None:
     """失败类别；None 表示不该换下一家（取消、请求本身的问题、额度不足等）。"""
+    import httpx
     import openai
 
     from deeptutor.services.plans.access import PlanAccessError
 
     if isinstance(exc, PlanAccessError):
         return "skipped" if exc.code in _SKIPPABLE_PLAN_CODES else None
+    if isinstance(exc, FirstOutputTimeout):
+        return "stalled"
     status = getattr(exc, "status_code", None)
     if not isinstance(status, int):
-        if isinstance(exc, (openai.APIConnectionError, TimeoutError, ConnectionError)):
-            return "server"
-        return None
+        # 没有状态码的 openai.APIError 是流里夹带的错误帧，httpx 的是读流时断线：
+        # 能走到这里就说明第一个字还没出来，换一家重发不会重复输出。
+        unanswered = (openai.APIError, httpx.TransportError, TimeoutError, ConnectionError)
+        return "server" if isinstance(exc, unanswered) else None
     text = str(exc).lower()
     if status == 402 or (status in {403, 429} and any(hint in text for hint in _QUOTA_HINTS)):
         return "quota"
@@ -244,21 +259,37 @@ def record_failure(key: Key, kind: str, exc: BaseException | None = None) -> Non
                 entry.server_errors = 0
                 entry.unavailable_until = now + BREAKER_SECONDS
                 entry.reason = "breaker"
+        elif kind == "stalled":
+            # 卡一次就让一个学生白等了一个时限，不攒够三次才停；一直卡就越停越久。
+            if entry.unavailable_until <= now or not entry.stalls:
+                entry.stalls += 1
+            wait = min(BREAKER_SECONDS * 2 ** min(entry.stalls - 1, 10), RATE_LIMIT_MAX_SECONDS)
+            if now + wait > entry.unavailable_until:
+                entry.unavailable_until = now + wait
+                entry.reason = kind
 
 
-def record_success(candidate: Candidate, elapsed: float | None = None) -> None:
-    """这一家答上了：清掉失败记录，记下耗时，并让这个会话下次先试它。"""
+def _average(old: float, new: float) -> float:
+    return old * (1 - SPEED_ALPHA) + new * SPEED_ALPHA
+
+
+def record_success(
+    candidate: Candidate, elapsed: float | None = None, *, first_output: bool = False
+) -> None:
+    """这一家答上了：清掉失败记录，记下耗时，并让这个会话下次先试它。
+
+    ``first_output``：``elapsed`` 是流式请求等到第一个字的时间，另记一份用来定它的首字时限。
+    """
     now = _clock()
     with _STATE.lock:
         _STATE.health.pop(candidate.key, None)
         speed = _STATE.speed.setdefault(candidate.key, _Speed())
         if elapsed is not None:
-            speed.seconds = (
-                elapsed
-                if speed.samples == 0
-                else speed.seconds * (1 - SPEED_ALPHA) + elapsed * SPEED_ALPHA
-            )
+            speed.seconds = _average(speed.seconds, elapsed) if speed.samples else elapsed
             speed.samples += 1
+            if first_output:
+                measured = speed.first_output
+                speed.first_output = _average(measured, elapsed) if measured else elapsed
         speed.failures = 0
         route = candidate.route
         if route is None or route.sticky_ttl is None:
@@ -357,6 +388,13 @@ def _speed_rank(key: Key) -> tuple[int, float]:
             return (0, 0.0)
         measured = speed.seconds if speed.samples else 0.0
         return (1, measured + SPEED_FAILURE_PENALTY * speed.failures)
+
+
+def _first_output_limit(key: Key) -> float:
+    with _STATE.lock:
+        speed = _STATE.speed.get(key) or _Speed()
+        usual = speed.first_output
+    return min(max(FIRST_OUTPUT_SECONDS, usual * 2), FIRST_OUTPUT_MAX_SECONDS)
 
 
 def _ratio(left: Any, limit: Any) -> float | None:
@@ -591,10 +629,13 @@ def candidates(
         order.insert(0, remembered)
     # 冷却或熔断中的排到最后：别家都不行时仍然试它，而不是直接报错。
     order.sort(key=lambda member: not is_available(member))
-    for member in order:
+    for index, member in enumerate(order):
         found = build(member)
         if found is None:
             continue
         route.first = route.first or member
         found.route = route
+        # 后面没有能用的了就照旧等到外层的空闲时限：掐掉它只会让学生连慢的回答也拿不到。
+        if any(is_available(later) for later in order[index + 1 :]):
+            found.first_output_limit = _first_output_limit(member)
         yield found
