@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/app/(auth)/login/page";
 import RegisterPage from "@/app/(auth)/register/page";
 import { StudentSignupForm } from "@/features/student-shell/SignupForm";
+import { hasAcknowledgedAiNotice } from "@/features/student-shell/first-login";
 import { signupErrorText, signupInputProblem } from "@/features/student-shell/signup-copy";
 import { fetchSignupMode, signup } from "@/lib/auth";
 
@@ -84,11 +85,14 @@ function fillForm({
   username = "xiaoming",
   password = "student-password-1",
   confirm = password,
+  agree = true,
 }: {
   code?: string;
   username?: string;
   password?: string;
   confirm?: string;
+  /** 勾上「我已阅读并理解以上提示」。 */
+  agree?: boolean;
 }) {
   if (code !== undefined) {
     fireEvent.change(screen.getByLabelText(/invite code/i), { target: { value: code } });
@@ -96,6 +100,7 @@ function fillForm({
   fireEvent.change(screen.getByLabelText("Username"), { target: { value: username } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
   fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: confirm } });
+  if (agree) fireEvent.click(screen.getByRole("checkbox"));
 }
 
 describe("what the sign-up form checks before it sends anything", () => {
@@ -247,6 +252,41 @@ describe("the sign-up form", () => {
   it("starts with the code from an invite link", async () => {
     await mount({ mode: "invite", initialInviteCode: "ABCD-EFGH-JKMN" });
     expect(screen.getByLabelText("Invite code")).toHaveValue("ABCD-EFGH-JKMN");
+  });
+
+  it("shows the AI notice and creates nothing until the student ticks it", async () => {
+    await mount({ mode: "open" });
+    expect(screen.getByRole("region", { name: "Before you start" })).toHaveTextContent(
+      "Answers are written by AI and can be wrong",
+    );
+    fillForm({ agree: false });
+    const create = screen.getByRole("button", { name: "Create account" });
+    const tick = screen.getByRole("checkbox", { name: "I have read and understood the notice above" });
+    expect(tick).not.toBeChecked();
+    expect(create).toBeDisabled();
+    // 在输入框里按回车也一样：不打勾就不发请求。
+    fireEvent.submit(create.closest("form")!);
+    expect(signupCalls()).toHaveLength(0);
+
+    fireEvent.click(tick);
+    expect(create).toBeEnabled();
+    fireEvent.click(tick);
+    expect(create).toBeDisabled();
+  });
+
+  it("remembers the tick for the new account, as first sign-in does", async () => {
+    await mount({ mode: "open" });
+    const server = mocks.fetch.getMockImplementation()!;
+    mocks.fetch.mockImplementation(async (url: string) =>
+      url === "/api/auth/status"
+        ? answer(200, { enabled: true, authenticated: true, user_id: "u_new", preset: "student" })
+        : server(url),
+    );
+    fillForm({});
+    expect(hasAcknowledgedAiNotice("u_new")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/"));
+    expect(hasAcknowledgedAiNotice("u_new")).toBe(true);
   });
 
   it("names a mistake without sending anything", async () => {

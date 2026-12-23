@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { fetchAuthStatus, signup, type SignupMode } from "@/lib/auth";
 import { cn } from "@/shared/ui";
+import { AiNoticeConfirm, AiNoticePanel } from "./AiNotice";
+import { acknowledgeAiNotice } from "./first-login";
 import { adoptStudentLanguage } from "./language";
 import { signupErrorText, signupInputProblem } from "./signup-copy";
 
@@ -25,6 +27,9 @@ const SUBMIT_CLASS = cn(
  * 学生自助注册表单。建好账号就已经登录，直接进学习区；套餐由邀请码带上，
  * 没有套餐时聊天页会提示「请联系管理员」，和管理员手建的账号一样。
  * 码本来带着套餐却没开出来时，先停下来说一声：不说的话，学生以为注册好就能用了。
+ *
+ * 管理员建的账号第一次登录要先看 AI 须知、打勾才进得去；自己注册的账号没有那一步，
+ * 所以同一份须知放在这里，不打勾就不能创建账号。和那边一样，只记在这台浏览器里。
  */
 export function StudentSignupForm({
   mode,
@@ -41,6 +46,7 @@ export function StudentSignupForm({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   // 账号建好了、套餐没开出来：这里放套餐的名字。
@@ -48,7 +54,7 @@ export function StudentSignupForm({
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (loading) return;
+    if (loading || !acknowledged) return;
     setError("");
     const problem = signupInputProblem({ username, password, confirmPassword, inviteCode, mode });
     if (problem) {
@@ -75,7 +81,8 @@ export function StudentSignupForm({
     // 先问一遍「我是谁」：新账号的外壳（学生版）要在画第一帧之前就定下来，
     // 界面语言也要换成账号自己的（建号时写的中文）。换语言会让注册页重新挂载，它一看
     // 已经登录就直接进学习区，所以上面那句「套餐还没有开通」要在换语言之前给学生看完。
-    await fetchAuthStatus();
+    const status = await fetchAuthStatus();
+    acknowledgeAiNotice(status?.user_id ?? null);
     await adoptStudentLanguage();
     router.replace("/");
   }
@@ -100,8 +107,8 @@ export function StudentSignupForm({
   }
 
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
-      <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
         <div>
           <label htmlFor="signup-code" className={LABEL_CLASS}>
             {mode === "invite" ? t("Invite code") : t("Invite code (optional)")}
@@ -180,6 +187,12 @@ export function StudentSignupForm({
             placeholder="••••••••"
           />
         </div>
+      </div>
+
+      <AiNoticePanel />
+
+      <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+        <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
 
         {error && (
           <p
@@ -190,14 +203,10 @@ export function StudentSignupForm({
           </p>
         )}
 
-        <button
-          type="submit"
-          disabled={loading}
-          className={SUBMIT_CLASS}
-        >
+        <button type="submit" disabled={loading || !acknowledged} className={SUBMIT_CLASS}>
           {loading ? t("Creating account…") : t("Create account")}
         </button>
-      </form>
-    </div>
+      </section>
+    </form>
   );
 }

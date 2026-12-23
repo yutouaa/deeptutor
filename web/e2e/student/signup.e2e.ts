@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, test } from "./fixtures";
 import {
   adminApi,
@@ -24,6 +26,15 @@ function planTemplate(): PlanTemplate {
   const template = JSON.parse(process.env.E2E_PLAN_TEMPLATE ?? "{}") as Partial<PlanTemplate>;
   expect(template.template_id, "全局准备阶段应该已经建好套餐模板").toBeTruthy();
   return template as PlanTemplate;
+}
+
+/** 填好用户名和密码，勾上 AI 须知，提交。邀请码由各用例自己带进来。 */
+async function submitSignup(page: Page, username: string, confirm = STUDENT_PASSWORD): Promise<void> {
+  await page.locator("#signup-username").fill(username);
+  await page.locator("#signup-password").fill(STUDENT_PASSWORD);
+  await page.locator("#signup-confirm").fill(confirm);
+  await page.getByRole("checkbox").check();
+  await page.locator('button[type="submit"]').click();
 }
 
 /** 直接调后端做一个码（不走后台界面），给只测注册页的用例用。 */
@@ -84,10 +95,7 @@ test.describe("学生自助注册（邀请码）", () => {
     const username = uniqueId("self");
     await student.goto(link);
     await expect(student.locator("#signup-code")).toHaveValue(code);
-    await student.locator("#signup-username").fill(username);
-    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await student.locator("#signup-confirm").fill(STUDENT_PASSWORD);
-    await student.locator('button[type="submit"]').click();
+    await submitSignup(student, username);
 
     // 注册完就是登录状态，直接进学生的聊天页，不用再登录，也不用先改密码。
     await expect(student).toHaveURL(/\/chat/);
@@ -119,16 +127,41 @@ test.describe("学生自助注册（邀请码）", () => {
     expect(pageErrors, "学生页面里不该有未捕获的脚本错误").toEqual([]);
   });
 
+  test("不勾选 AI 须知就不能注册；手机上能滑到最下面的按钮", async ({ browser }) => {
+    const context = await browser.newContext();
+    const student = await context.newPage();
+    let signupCalls = 0;
+    student.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/auth/signup") signupCalls += 1;
+    });
+    await student.goto("/register");
+    await student.locator("#signup-code").fill("ABCD-EFGH-JKMN");
+    await student.locator("#signup-username").fill(uniqueId("notick"));
+    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
+    await student.locator("#signup-confirm").fill(STUDENT_PASSWORD);
+
+    await expect(student.getByRole("region", { name: /^(开始之前|Before you start)$/ })).toBeVisible();
+    const create = student.locator('button[type="submit"]');
+    await expect(create).toBeDisabled();
+    await student.locator("#signup-confirm").press("Enter");
+    expect(signupCalls).toBe(0);
+
+    // 用滚轮滑，不让 Playwright 替学生把按钮滚进来：html 和 body 都不滚动，要靠页面自己那一层。
+    await student.mouse.move(180, 300);
+    await student.mouse.wheel(0, 3000);
+    await expect(create).toBeInViewport({ ratio: 1 });
+    await student.getByRole("checkbox").check();
+    await expect(create).toBeEnabled();
+    await context.close();
+  });
+
   test("码填错：注册页给出提示，账号没有建出来", async ({ browser }) => {
     const context = await browser.newContext();
     const student = await context.newPage();
     const username = uniqueId("nocode");
     await student.goto("/register");
     await student.locator("#signup-code").fill("ABCD-EFGH-JKMN");
-    await student.locator("#signup-username").fill(username);
-    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await student.locator("#signup-confirm").fill(STUDENT_PASSWORD);
-    await student.locator('button[type="submit"]').click();
+    await submitSignup(student, username);
 
     await expect(student.locator('p[role="alert"]')).toContainText(/邀请码|invite code/i);
     await expect(student).toHaveURL(/\/register/);
@@ -147,20 +180,14 @@ test.describe("学生自助注册（邀请码）", () => {
     const first = await browser.newContext();
     const firstPage = await first.newPage();
     await firstPage.goto(`/register?code=${code}`);
-    await firstPage.locator("#signup-username").fill(uniqueId("first"));
-    await firstPage.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await firstPage.locator("#signup-confirm").fill(STUDENT_PASSWORD);
-    await firstPage.locator('button[type="submit"]').click();
+    await submitSignup(firstPage, uniqueId("first"));
     await expect(firstPage).toHaveURL(/\/chat/);
 
     const second = await browser.newContext();
     const secondPage = await second.newPage();
     const latecomer = uniqueId("late");
     await secondPage.goto(`/register?code=${code}`);
-    await secondPage.locator("#signup-username").fill(latecomer);
-    await secondPage.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await secondPage.locator("#signup-confirm").fill(STUDENT_PASSWORD);
-    await secondPage.locator('button[type="submit"]').click();
+    await submitSignup(secondPage, latecomer);
     await expect(secondPage.locator('p[role="alert"]')).toContainText(/用完|used up/i);
     await expect(secondPage).toHaveURL(/\/register/);
 
@@ -189,10 +216,7 @@ test.describe("学生自助注册（邀请码）", () => {
       });
     });
     await student.goto(`/register?code=${code}`);
-    await student.locator("#signup-username").fill(uniqueId("noplan"));
-    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await student.locator("#signup-confirm").fill(STUDENT_PASSWORD);
-    await student.locator('button[type="submit"]').click();
+    await submitSignup(student, uniqueId("noplan"));
 
     const enter = student.getByRole("button", { name: /^(知道了，先进去|OK, go in)$/ });
     await expect(enter).toBeVisible();
@@ -213,10 +237,7 @@ test.describe("学生自助注册（邀请码）", () => {
       if (new URL(request.url()).pathname === "/api/auth/signup") signupCalls += 1;
     });
     await student.goto(`/register?code=${code}`);
-    await student.locator("#signup-username").fill(uniqueId("typo"));
-    await student.locator("#signup-password").fill(STUDENT_PASSWORD);
-    await student.locator("#signup-confirm").fill("not-the-same-9");
-    await student.locator('button[type="submit"]').click();
+    await submitSignup(student, uniqueId("typo"), "not-the-same-9");
     await expect(student.locator('p[role="alert"]')).toContainText(/不一致|do not match/i);
     expect(signupCalls).toBe(0);
     await context.close();
