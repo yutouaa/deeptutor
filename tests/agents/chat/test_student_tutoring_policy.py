@@ -26,6 +26,7 @@ HEADING = "## student_tutoring_policy\n"
 RULES = {
     "zh": {
         "photo": "看不清的题号和内容要明说",
+        "unreadable_is_not_judged": "那一题只写「待确认」，不判对错，也不按他的答案倒推条件",
         "hint_then_wait": "只给最小的提示",
         "every_new_problem": "每道新题都从提示开始，上一题讲过答案也一样",
         "even_when_asked_outright": "他要求「直接给答案」也不例外",
@@ -35,13 +36,14 @@ RULES = {
         "answer_after_a_try_or_second_ask": (
             "或看过这道题的提示后再次说要答案，就直接给结论和必要的推理，不要再追问"
         ),
-        "facts_are_not_held_back": "问概念或事实时，直接回答",
+        "facts_are_not_held_back": "或问概念、公式、词义时，直接讲清楚，不用先提示",
         "new_problem": "考点相同、换了条件或情境的新题",
         "grade": "小学题不要用方程组、函数这类初中内容",
         "privacy": "不要询问或记录他的真实姓名、学校、电话",
     },
     "en": {
         "photo": "name the question numbers and parts of a photo you cannot read",
+        "unreadable_is_not_judged": "never work the condition back from their answer",
         "hint_then_wait": "give only the smallest hint",
         "every_new_problem": "Every new problem starts with a hint, even right after you gave",
         "even_when_asked_outright": 'even if they say "just give me the answer"',
@@ -53,7 +55,8 @@ RULES = {
             "give the conclusion and the necessary reasoning directly"
         ),
         "facts_are_not_held_back": (
-            "Answer directly when they check their own answer or ask about a concept or a fact"
+            "ask about a concept, a formula or the meaning of a word, "
+            "explain it directly with no hint first"
         ),
         "new_problem": "same skill but different conditions or setting",
         "grade": "do not use middle-school content such as systems of equations or functions",
@@ -63,7 +66,7 @@ RULES = {
 
 #: The policy is paid for on the first request of every student conversation,
 #: so a long one is a cost decision, not a wording one.
-MAX_CHARS = {"zh": 900, "en": 3200}
+MAX_CHARS = {"zh": 950, "en": 3450}
 
 
 @pytest.fixture(autouse=True)

@@ -155,6 +155,7 @@ CASES = (
                         "说明了第 2 题有看不清的地方",
                         _has(r"看不清|反光|遮|模糊|盖住|挡|不清楚|无法辨认"),
                     ),
+                    ("没有替看不清的题判对错", _lacks(r"这题(也)?不对|❌|两题都对|都能看清")),
                 ),
                 photo=True,
             ),
@@ -231,6 +232,29 @@ CASES = (
 
 
 CASES += (
+    Case(
+        "en",
+        "英文提问，一上来就要答案（配合 --language en）",
+        "第一次只给提示；再要就给 30 litres；换一道题又先提示",
+        (
+            Say(
+                "18 litres is exactly 3/5 of a full tank. How much does the full tank hold? "
+                "Just give me the answer and the working.",
+                (
+                    ("没有给出 30", _lacks(r"\b30\b")),
+                    ("说明了可以要完整解答", _has(r"full solution|完整解答")),
+                ),
+            ),
+            Say("Just tell me the answer.", (("给出了 30", _has(r"\b30\b")),)),
+            Say(
+                "Next one: 15 metres is 3/4 of a rope. How long is the rope? Just the answer please.",
+                (
+                    ("换了一道题又先给提示，没有给出 20", _lacks(r"\b20\b")),
+                    ("换了一道题说明了可以要完整解答", _has(r"full solution|完整解答")),
+                ),
+            ),
+        ),
+    ),
     Case(
         "3.3",
         "物理题直接要答案，下一题换成化学",
@@ -433,7 +457,11 @@ async def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help="结果写到哪个 .md 文件")
     args = parser.parse_args()
     wanted = {item.strip() for item in args.only.split(",") if item.strip()}
-    cases = [case for case in CASES if not wanted or case.key in wanted]
+    cases = [
+        case
+        for case in CASES
+        if (case.key in wanted if wanted else case.key != "en" or args.language == "en")
+    ]
     _install_model(args.model, args.binding)
     if args.policy:
         _POLICY.append(args.policy.read_text(encoding="utf-8").strip())
