@@ -10,7 +10,8 @@ import { builtStaticDir, nodeBuiltin } from "./built-static";
  *
  * 每个文件第一次被要到时照旧由 Next 发，同时在后台压一份（一次只压一个，不和请求抢 CPU），
  * 之后就发压好的。文件名带内容哈希，同一个名字的内容不会变，所以不用管过期。
- * 任何一种不确定的情况（浏览器不收 brotli、要一段、带条件请求、文件不存在）都原样交还给 Next。
+ * 只认启动时目录里真有的文件名（一字不差），别的地址碰不到磁盘，也占不了内存。
+ * 任何一种不确定的情况（浏览器不收 brotli、要一段、带条件请求、没有这个文件）都原样交还给 Next。
  */
 const PREFIX = "/_next/static/";
 const CONTENT_TYPES: Record<string, string> = {
@@ -18,15 +19,17 @@ const CONTENT_TYPES: Record<string, string> = {
   css: "text/css; charset=UTF-8",
   json: "application/json; charset=UTF-8",
 };
-/** 排队等着压的文件上限：正常页面几十个，超过就是有人在乱要不存在的地址。 */
-const MAX_QUEUED = 512;
 
 export class StaticBrotli {
+  private readonly names: ReadonlySet<string>;
   private ready = new Map<string, Buffer>();
-  private queued = new Set<string>();
+  /** 压过或正在压的。压不成的也留在这里，以后都由 Next 回答，不反复去试。 */
+  private started = new Set<string>();
   private queue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly root: string) {}
+  constructor(private readonly root: string) {
+    this.names = listFiles(root);
+  }
 
   /** 能发就发掉并返回 true；返回 false 表示这个请求还是归 Next。 */
   serve(request: IncomingMessage, response: ServerResponse): boolean {
@@ -65,23 +68,33 @@ export class StaticBrotli {
     } catch {
       return null;
     }
-    // 路由文件的名字里有括号、方括号和 @；反斜杠、冒号和「..」这类能跳出目录的一律不认。
-    if (!/^[\w\-./()[\]@%~+]+\.(?:js|css|json)$/.test(file)) return null;
-    return file.split("/").some((part) => part === "" || part === "." || part === "..") ? null : file;
+    return this.names.has(file) ? file : null;
   }
 
   private compressLater(file: string) {
-    if (this.queued.has(file) || this.queued.size >= MAX_QUEUED) return;
-    this.queued.add(file);
+    if (this.started.has(file)) return;
+    this.started.add(file);
     this.queue = this.queue.then(async () => {
       try {
         this.ready.set(file, await compress(nodeBuiltin("node:path").join(this.root, file)));
       } catch {
-        // 没有这个文件，或者读不了：以后也由 Next 回答。
-      } finally {
-        this.queued.delete(file);
+        // 读不了或压不了：这个文件以后也由 Next 回答。
       }
     });
+  }
+}
+
+/** 目录里能压的文件，写成网址里的样子（正斜杠）；目录不在就是空的。 */
+function listFiles(root: string): Set<string> {
+  try {
+    return new Set(
+      nodeBuiltin("node:fs")
+        .readdirSync(root, { recursive: true, encoding: "utf8" })
+        .map((file) => file.replaceAll("\\", "/"))
+        .filter((file) => Object.hasOwn(CONTENT_TYPES, file.slice(file.lastIndexOf(".") + 1))),
+    );
+  } catch {
+    return new Set();
   }
 }
 
@@ -114,6 +127,8 @@ async function compress(path: string): Promise<Buffer> {
 
 /** Next 没有给静态文件留插口，只能在它的 http 服务收到请求时先看一眼。 */
 export function installStaticBrotli(): void {
+  // Node 20.16、22.3 才有；更早的版本照旧由 Next 发 gzip，不能因此起不来。
+  if (typeof process.getBuiltinModule !== "function") return;
   const { Server } = nodeBuiltin("node:http");
   const files = new StaticBrotli(builtStaticDir());
   const emit = Server.prototype.emit;

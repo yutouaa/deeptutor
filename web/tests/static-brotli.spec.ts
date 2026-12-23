@@ -86,6 +86,7 @@ describe("StaticBrotli", () => {
     ["只要一段", "/_next/static/chunks/main-abc.js", { "accept-encoding": "br", range: "bytes=0-9" }],
     ["条件请求", "/_next/static/chunks/main-abc.js", { "accept-encoding": "br", "if-none-match": '"x"' }],
     ["不存在", "/_next/static/chunks/none.js", { "accept-encoding": "br" }],
+    ["大小写不同", "/_next/static/chunks/MAIN-abc.js", { "accept-encoding": "br" }],
     ["跳出目录", "/_next/static/../secret.json", { "accept-encoding": "br" }],
     ["转义后跳出目录", "/_next/static/%2e%2e/secret.json", { "accept-encoding": "br" }],
     ["转义的斜杠", "/_next/static/..%2fsecret.json", { "accept-encoding": "br" }],
@@ -95,6 +96,29 @@ describe("StaticBrotli", () => {
     const { second } = await asked(path, headers as Record<string, string>);
     expect(second.body.toString()).toBe("next");
   });
+});
+
+it("启动后才冒出来的文件不认：名单只在启动时列一次", async () => {
+  const files = new StaticBrotli(join(home, ".next", "static"));
+  writeFileSync(join(home, ".next", "static", "chunks", "late.js"), SCRIPT);
+  const port = await start((req, res) => {
+    if (!files.serve(req, res)) res.end("next");
+  });
+  await request(port, "/_next/static/chunks/late.js");
+  await files.settled();
+  expect((await request(port, "/_next/static/chunks/late.js")).body.toString()).toBe("next");
+});
+
+it("老版本 Node 没有 getBuiltinModule：什么都不装，也不报错", () => {
+  const emit = Server.prototype.emit;
+  vi.stubGlobal("process", Object.assign(Object.create(process), { getBuiltinModule: undefined }));
+  try {
+    expect(() => installStaticBrotli()).not.toThrow();
+    expect(Server.prototype.emit).toBe(emit);
+  } finally {
+    vi.unstubAllGlobals();
+    Server.prototype.emit = emit;
+  }
 });
 
 it("只在明确接受时用 brotli", () => {
