@@ -94,6 +94,7 @@ jobs:
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \
             scripts/relay_latency_probe.py \
+            scripts/tutoring_smoke.py \
             web/e2e/student/stack \
             tests/multi_user \
             tests/services/plans \
@@ -128,6 +129,7 @@ jobs:
             scripts/reset_admin_password.py \
             scripts/relay_smoke.py \
             scripts/relay_latency_probe.py \
+            scripts/tutoring_smoke.py \
             web/e2e/student/stack \
             tests/multi_user \
             tests/services/plans \
