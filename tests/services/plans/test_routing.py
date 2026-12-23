@@ -209,11 +209,12 @@ async def test_the_chat_loop_client_config_without_binding_ids_is_still_routed(r
 
 
 @pytest.mark.asyncio
-async def test_unknown_outcome_keeps_its_hold_but_still_fails_over(routed):
+async def test_unknown_outcome_fails_over_and_is_not_charged(routed):
     routed.behaviour["a"] = ConnectionError("connection reset")
     _, settlement = await routed.send()
     assert _order(routed) == ["a", "b"]
-    assert [a["status"] for a in settlement["attempts"]] == ["pending_reconciliation", "settled"]
+    assert [a["status"] for a in settlement["attempts"]] == ["released", "settled"]
+    assert _paid_and_held(routed) == (30, 0)
 
 
 @pytest.mark.asyncio
@@ -374,11 +375,20 @@ async def _read(stream):
     )
 
 
+def _ledger(routed):
+    with routed.store._transaction(write=False) as db:
+        return [routed.store._body(row) for row in db.execute("SELECT body FROM attempts")]
+
+
 def _attempts(routed):
     """按发出的顺序列出每次物理调用的账本状态。"""
-    with routed.store._transaction(write=False) as db:
-        rows = [routed.store._body(row) for row in db.execute("SELECT body FROM attempts")]
-    return [(row["rate"]["profile_id"], row["status"]) for row in rows]
+    return [(row["rate"]["profile_id"], row["status"]) for row in _ledger(routed)]
+
+
+def _paid_and_held(routed):
+    """学生的总点数池里：扣了多少、还占着多少。"""
+    base = routed.store.snapshot("student")["base"]
+    return int(base["consumed_units"]), int(base["reserved_units"])
 
 
 @pytest.fixture
@@ -388,10 +398,10 @@ def impatient(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("headers_sent", [True, False])
-async def test_a_silent_provider_is_replaced_and_its_late_answer_is_still_settled(
+async def test_a_silent_provider_is_replaced_and_its_late_answer_is_not_charged(
     routed, impatient, headers_sent
 ):
-    """接了请求不出字：换下一家回答；被放弃的那次在后台读到最终用量，按实际用量结算。"""
+    """接了请求不出字：换下一家回答，学生只付答上的那次；迟到的那次在后台读到用量，只记成本。"""
     late = asyncio.Event()
 
     async def silent():
@@ -403,12 +413,17 @@ async def test_a_silent_provider_is_replaced_and_its_late_answer_is_still_settle
     routed.behaviour["b"] = _says(_text("好"), _text("的"), _trailer())
     stream, _ = await routed.send(stream=True)
     assert await _read(stream) == "好的" and _order(routed) == ["a", "b"]
-    assert [status for _, status in _attempts(routed)] == ["dispatching", "settled"]
+    # 一换家就把占的点数还了，不用等那一家的结果。
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+    assert _ledger(routed)[0]["waived"]["cost_units"] is None
+    assert _paid_and_held(routed) == (30, 0)  # b：10 + 5*4
 
     late.set()
     while metrics._DRAIN_TASKS:
         await asyncio.gather(*metrics._DRAIN_TASKS)
-    assert _attempts(routed) == [("a", "settled"), ("b", "settled")]
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+    assert _ledger(routed)[0]["waived"]["cost_units"] == 20  # a 自己的价：10 + 5*2
+    assert _paid_and_held(routed) == (30, 0)
     # 卡过一次就先停用它：同一时间别的学生不用再各等一遍。
     assert not routing.is_available(("a", "m"))
     [row] = [r for r in routing.status_snapshot() if r["profile_id"] == "a"]
@@ -416,7 +431,7 @@ async def test_a_silent_provider_is_replaced_and_its_late_answer_is_still_settle
 
 
 @pytest.mark.asyncio
-async def test_a_silent_provider_that_then_refuses_gets_its_hold_released(routed, impatient):
+async def test_a_silent_provider_that_then_refuses_cost_nothing(routed, impatient):
     late = asyncio.Event()
 
     async def refuses_later():
@@ -430,11 +445,12 @@ async def test_a_silent_provider_that_then_refuses_gets_its_hold_released(routed
     late.set()
     await asyncio.gather(*metrics._DRAIN_TASKS)
     assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+    assert _ledger(routed)[0]["waived"]["cost_units"] == 0  # 明确拒绝：没有生成，成本就是 0
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("headers_sent", [True, False])
-async def test_a_silent_provider_that_never_answers_keeps_its_hold(
+async def test_a_silent_provider_that_never_answers_holds_nothing_and_its_cost_stays_unknown(
     routed, impatient, monkeypatch, headers_sent
 ):
     monkeypatch.setattr(metrics, "_STREAM_DRAIN_SECONDS", 0.05)
@@ -450,7 +466,67 @@ async def test_a_silent_provider_that_never_answers_keeps_its_hold(
     stream, _ = await routed.send(stream=True)
     assert await _read(stream) == "好"
     await asyncio.gather(*metrics._DRAIN_TASKS)
-    assert _attempts(routed) == [("a", "pending_reconciliation"), ("b", "settled")]
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+    assert _ledger(routed)[0]["waived"]["cost_units"] is None
+    assert _paid_and_held(routed) == (30, 0)
+    assert routed.store.pending_attempts() == []  # 不留给管理员逐条核对
+
+
+@pytest.mark.asyncio
+async def test_a_late_answer_that_ignores_disabled_thinking_still_disables_its_meter(
+    routed, impatient
+):
+    """不收学生的钱不等于不查：迟到的回答带着思维链，照样停用这个绑定。"""
+    late = asyncio.Event()
+    usage = {**_answer().usage, "completion_tokens_details": {"reasoning_tokens": 5}}
+    routed.behaviour["a"] = _says(_text("迟到"), NS(choices=[], usage=usage), before=late)
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好"
+    late.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
+    [meter] = routed.store.disabled_meter_list()
+    assert meter["reason"] == "thinking_not_disabled" and ":a:" in meter["meter_id"]
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+
+
+@pytest.mark.asyncio
+async def test_a_failure_with_nobody_left_to_ask_keeps_its_hold(routed):
+    """没有下一家可换，就不是「换家」：断线的那次照旧挂起，等管理员核对。"""
+    broken = httpx.RemoteProtocolError("peer closed connection")
+    routed.behaviour["a"] = _says(broken)
+    routed.behaviour["b"] = _says(broken)
+    routed.behaviour["c"] = _says(broken)
+    with pytest.raises(httpx.RemoteProtocolError):
+        await routed.send(stream=True)
+    assert _attempts(routed) == [
+        ("a", "released"),
+        ("b", "released"),
+        ("c", "pending_reconciliation"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_stalled_provider_does_not_use_up_the_points_the_next_one_needs(routed, impatient):
+    """占用一换家就还：剩下的点数只够占一次时，学生也能换到下一家。"""
+    never = asyncio.Event()
+    routed.behaviour["a"] = _says(_text("x"), before=never)
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好"
+    needed = _ledger(routed)[1]["upper_bound_units"]  # b 更贵，占得比 a 多
+
+    left = int(routed.store.snapshot("student")["base"]["available_units"])
+    rate = routed.store.model_rate("student", "d", "m")
+    other = BillingIdentity("student", uuid4().hex, uuid4().hex, "fixture")
+    routed.store.reserve_attempt(other, "d", "m", left - needed, rate["meter_id"])
+    routing.reset_routing_state()
+    routed.behaviour["a"] = _says(_text("x"), before=never)
+    routed.behaviour["b"] = _says(_text("好"), _trailer())
+    stream, _ = await routed.send(stream=True)
+    assert await _read(stream) == "好"
+    never.set()
+    await asyncio.gather(*metrics._DRAIN_TASKS)
 
 
 @pytest.mark.asyncio
@@ -472,7 +548,9 @@ async def test_a_connection_lost_before_the_first_word_fails_over(routed):
     routed.behaviour["b"] = _says(_text("好"), _trailer())
     stream, _ = await routed.send(stream=True)
     assert await _read(stream) == "好" and _order(routed) == ["a", "b"]
-    assert _attempts(routed) == [("a", "pending_reconciliation"), ("b", "settled")]
+    assert _attempts(routed) == [("a", "released"), ("b", "settled")]
+    assert _ledger(routed)[0]["waived"]["cost_units"] is None
+    assert _paid_and_held(routed) == (30, 0)
 
 
 @pytest.mark.asyncio
@@ -814,13 +892,15 @@ async def test_balance_lookup_sends_the_key_to_its_own_relay_only(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [408, 499, 504, 524])
-async def test_gateway_timeouts_keep_the_hold_because_the_upstream_may_have_answered(
+async def test_gateway_timeouts_leave_an_unknown_cost_because_the_upstream_may_have_answered(
     routed, status
 ):
     routed.behaviour["a"] = Rejected(status)
     _, settlement = await routed.send()
     assert _order(routed) == ["a", "b"]
-    assert [a["status"] for a in settlement["attempts"]] == ["pending_reconciliation", "settled"]
+    assert [a["status"] for a in settlement["attempts"]] == ["released", "settled"]
+    assert _ledger(routed)[0]["waived"]["cost_units"] is None
+    assert int(settlement["held_units"]) == 0
 
 
 def test_a_saved_choice_of_a_merged_group_member_is_still_allowed(routed, monkeypatch):

@@ -22,7 +22,7 @@ const row = {
   profile_id: "relay-a", model_id: "tutor", meter_id: "relay_chat_v1:relay-a:tutor", reason: "stream_interrupted",
   upper_bound_units: "12000000", created_at: "2026-11-20T00:00:00Z", sent_at: null,
 };
-const bucket = { calls: 2, settled: 1, released: 0, pending: 1, running: 0, consumed_units: "5000000", cost_cny: null };
+const bucket = { calls: 2, settled: 1, released: 0, pending: 1, running: 0, waived: 0, waived_unknown: 0, consumed_units: "5000000", cost_cny: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -127,4 +127,28 @@ it("shows the usage totals two to a row on a phone", async () => {
   render(<UsagePanel />);
   const calls = await screen.findByText("Calls", { selector: "p" });
   expect(calls.parentElement!.parentElement).toHaveClass("grid-cols-2");
+});
+
+it("says which calls were dropped when switching relays, and that the student did not pay", async () => {
+  const charged = "Switched to another relay; the student was not charged";
+  const item = (id: string, waived: boolean, cost: string | null) => ({
+    attempt_id: id, operation_id: id, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: id,
+    meter_id: "m", status: waived ? "released" : "settled", upper_bound_units: "1000000", consumed_units: waived ? "0" : "1000000",
+    cost_cny: cost, created_at: "2026-11-20T00:00:00Z", settled_at: null, pending_reason: null, manual_action: null, waived,
+  });
+  const { unmount } = render(<UsagePanel />);
+  await screen.findByText("Calls", { selector: "p" });
+  expect(screen.queryByText(/dropped when switching relays/)).toBeNull();
+  unmount();
+
+  const total = { ...bucket, released: 2, waived: 2, waived_unknown: 1 };
+  mocks.summary.mockResolvedValue({ group_by: "account", currency: "CNY", total, groups: [] });
+  mocks.attempts.mockResolvedValue({ total: 3, currency: "CNY", items: [item("kept", false, "0.01"), item("late", true, "0.02"), item("silent", true, null)] });
+  render(<UsagePanel />);
+  const note = await screen.findByText(/dropped when switching relays/);
+  expect(note).toHaveTextContent("never came back");
+  const cells = (name: string) => within(screen.getByText(name).closest("tr")!);
+  expect(cells("late").getByText(charged)).toBeInTheDocument();
+  expect(cells("silent").getByText("Unknown cost")).toBeInTheDocument();
+  expect(cells("kept").queryByText(charged)).toBeNull();
 });

@@ -145,7 +145,7 @@ def test_random_operations_keep_every_pool_reconcilable(plan_store, template, cl
             ["reserve"] * 5
             + ["send"] * 4
             + ["settle"] * 5
-            + ["pending", "reject", "release", "resolve", "resolve", "sweep"]
+            + ["pending", "reject", "release", "resolve", "resolve", "sweep", "waive", "late"]
             + ["addon", "upgrade", "clock", "clock", "clock", "restore", "renew"]
         )
         log.append(action)
@@ -170,6 +170,23 @@ def test_random_operations_keep_every_pool_reconcilable(plan_store, template, cl
             plan_store.pending(a["attempt_id"], a["fence"], "walk")
         elif action == "reject" and (a := pick("dispatching")):
             plan_store.release_rejected(a["attempt_id"], a["fence"], 500)
+        elif action == "waive" and (a := pick("dispatching", "pending_reconciliation")):
+            # 换家：占用当场还回去，学生不付。
+            waived = plan_store.waive_attempt(a["attempt_id"], a["fence"])
+            assert waived["status"] == "released" and waived["waived"]["cost_units"] is None
+        elif action == "late" and (a := pick("released")) and "waived" in a:
+            # 被放弃的那次后来有了结果：只记成本，学生的池子不能动。
+            before = snap()
+            if rng.random() < 0.3:
+                plan_store.release_rejected(a["attempt_id"], a["fence"], 503)
+            else:
+                plan_store.settle(
+                    a["attempt_id"],
+                    a["fence"],
+                    meter_usage(input=rng.randint(0, a["upper_bound_units"]), output=0),
+                    {"reliable": True, "provider_request_id": f"r{next(counter)}"},
+                )
+            assert snap() == before
         elif action == "release" and (a := pick("reserved")):
             plan_store.release_unsent(a["attempt_id"], a["fence"])
         elif action == "resolve" and (a := pick("pending_reconciliation")):

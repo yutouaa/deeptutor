@@ -217,6 +217,7 @@ export function UsagePanel() {
       <Stat label={t("Cost (CNY)")} value={formatCny(total.cost_cny, unknown)} />
     </div>}
     <p className="text-xs text-muted-foreground">{t("Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.")}</p>
+    {total && total.waived > 0 && <p className="text-xs text-muted-foreground">{t("{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.", { count: total.waived })}{total.waived_unknown > 0 && ` ${t("The usage of {{count}} of them never came back, so their cost is unknown and not included.", { count: total.waived_unknown })}`}</p>}
     {summary && <Table columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Points consumed"), t("Cost (CNY)")]}>
       {summary.groups.map(group => <tr key={group.key}>
         <td className={`${cell} break-all`}>{group.label ?? group.key}</td>
@@ -237,7 +238,7 @@ export function UsagePanel() {
           <td className={cell}>{time(item.created_at)}</td>
           <td className={cell}>{item.username ?? item.account_id}</td>
           <td className={`${cell} break-all`}>{item.model_id}<div className="text-xs text-muted-foreground">{item.profile_id}</div></td>
-          <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
+          <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.waived && <div className="mt-1 text-xs text-muted-foreground">{t("Switched to another relay; the student was not charged")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.upper_bound_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.consumed_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatCny(item.cost_cny, unknown)}</td>

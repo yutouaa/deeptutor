@@ -7829,5 +7829,8 @@
   "No answer, gave up after {{time}}": "No answer, gave up after {{time}}",
   "Broke off partway, after {{time}}": "Broke off partway, after {{time}}",
   "Stopped by the student after {{time}} with no words yet": "Stopped by the student after {{time}} with no words yet",
-  "Waited {{time}} for the first word": "Waited {{time}} for the first word"
+  "Waited {{time}} for the first word": "Waited {{time}} for the first word",
+  "{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.": "{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.",
+  "The usage of {{count}} of them never came back, so their cost is unknown and not included.": "The usage of {{count}} of them never came back, so their cost is unknown and not included.",
+  "Switched to another relay; the student was not charged": "Switched to another relay; the student was not charged"
 }

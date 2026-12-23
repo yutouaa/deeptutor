@@ -1561,7 +1561,10 @@ class PlanStore:
         conflict = False
         with self._transaction() as db:
             attempt = self._attempt(db, attempt_id, fence)
-            if attempt["status"] not in {"dispatching", "pending_reconciliation", "settled"}:
+            if (
+                attempt["status"] not in {"dispatching", "pending_reconciliation", "settled"}
+                and "waived" not in attempt
+            ):
                 raise PlanAccessError(
                     "receipt_invalid", "Only a dispatched attempt can have final provider usage"
                 )
@@ -1862,6 +1865,10 @@ class PlanStore:
         with self._transaction() as db:
             attempt = self._attempt(db, attempt_id, fence)
             if attempt["status"] == "released":
+                if "waived" in attempt and attempt["waived"]["cost_units"] is None:
+                    # 换家之后对方才拒绝：确实没有生成内容，这次的成本就是 0，不再是未知。
+                    attempt["waived"]["cost_units"] = 0
+                    self._write(db, "attempts", attempt_id, attempt)
                 return attempt
             if attempt["status"] != "dispatching":
                 raise PlanAccessError(
@@ -1870,6 +1877,26 @@ class PlanStore:
             self._allocate(db, attempt, 0)
             attempt.update(
                 status="released", release_evidence=f"provider rejected with HTTP {int(status)}"
+            )
+            self._write(db, "attempts", attempt_id, attempt)
+            return attempt
+
+    def waive_attempt(self, attempt_id: str, fence: str) -> dict:
+        """这次提问已经转给别家：这次不收学生的点数，占用当场还回去（yu 2026-12-23 定的规则）。
+
+        请求多半已经发到对方那里，钱可能照样要付给它：真实用量后来读到了，由 ``settle`` 记进
+        ``waived.cost_units``，只算进后台的成本；一直读不到就是未知，不当成 0。
+        已经结算或已经释放的不动。
+        """
+        with self._transaction() as db:
+            attempt = self._attempt(db, attempt_id, fence)
+            if attempt["status"] not in {"dispatching", "pending_reconciliation"}:
+                return attempt
+            self._allocate(db, attempt, 0)
+            attempt.update(
+                status="released",
+                release_evidence="the request moved on to another provider",
+                waived={"at": iso(self.clock()), "cost_units": None},
             )
             self._write(db, "attempts", attempt_id, attempt)
             return attempt
@@ -1885,13 +1912,14 @@ class PlanStore:
             except ValueError:
                 return self._pending(db, attempt, "usage_categories_invalid")
             proof = digest({"usage": usage, "evidence": evidence})
-            if attempt["status"] == "settled":
+            waived = attempt.get("waived")
+            if attempt["status"] == "settled" or (waived and "proof" in attempt):
                 if attempt["proof"] != proof:
                     raise PlanAccessError(
                         "settlement_conflict", "The settled usage evidence changed"
                     )
                 return attempt
-            if attempt["status"] not in {"dispatching", "pending_reconciliation"}:
+            if attempt["status"] not in {"dispatching", "pending_reconciliation"} and not waived:
                 raise PlanAccessError(
                     "settlement_invalid", "An unsent or released attempt cannot consume points"
                 )
@@ -1902,6 +1930,11 @@ class PlanStore:
                     "INSERT OR IGNORE INTO disabled_meters VALUES (?,?)",
                     (attempt["rate"]["meter_id"], "upper_bound_exceeded"),
                 )
+            elif waived:
+                # 占用在换家时已经还了，这里不碰学生的点数，只留下这次的真实花费。
+                waived["cost_units"] = consumed
+                attempt.update(proof=proof, usage=usage, evidence=evidence)
+                self._write(db, "attempts", attempt_id, attempt)
             else:
                 self._allocate(db, attempt, consumed)
                 attempt.update(
@@ -2190,12 +2223,15 @@ class PlanStore:
     @staticmethod
     def _usage_row(a: dict) -> dict:
         consumed = a.get("consumed_units") or 0
+        # 换家时放弃的那次不收学生点数，但对方可能照样收钱：成本按它自己的真实用量算，没读到就是未知。
+        spent = a["waived"]["cost_units"] if "waived" in a else consumed
         ppc = a["rate"].get("provenance", {}).get("points_per_cny")
         cost = None
-        if a["status"] != "settled" or consumed == 0:
-            cost = Decimal(0) if a["status"] in {"settled", "released"} else None
-        elif ppc and str(ppc).isdigit() and int(ppc) > 0:
-            cost = Decimal(consumed) / (Decimal(int(ppc)) * POINT_SCALE)
+        if a["status"] in {"settled", "released"} and spent is not None:
+            if spent == 0:
+                cost = Decimal(0)
+            elif ppc and str(ppc).isdigit() and int(ppc) > 0:
+                cost = Decimal(spent) / (Decimal(int(ppc)) * POINT_SCALE)
         return {
             "attempt_id": a["attempt_id"],
             "operation_id": a["operation_id"],
@@ -2211,10 +2247,15 @@ class PlanStore:
             "settled_at": a.get("settled_at"),
             "pending_reason": a.get("pending_reason"),
             "manual_action": (a.get("manual_resolution") or {}).get("action"),
+            "waived": "waived" in a,
         }
 
     def usage_summary(self, since: str | None, until: str | None, group_by: str) -> dict:
-        """按学生/模型/中转站汇总；成本只在每条已结算尝试都有换算时才给出，否则为 None（未知）。"""
+        """按学生/模型/中转站汇总；成本只在每条已结算尝试都有换算时才给出，否则为 None（未知）。
+
+        ``waived`` 是换家时放弃、没收学生点数的次数（也算在 ``released`` 里），读到用量的计入成本；
+        ``waived_unknown`` 是其中不知道花了多少的，没有计入。
+        """
         field = {"account": "account_id", "model": "model_id", "relay": "profile_id"}.get(group_by)
         if field is None:
             raise PlanAccessError("usage_query_invalid", "Group by account, model or relay")
@@ -2226,6 +2267,8 @@ class PlanStore:
                 "released": 0,
                 "pending": 0,
                 "running": 0,
+                "waived": 0,
+                "waived_unknown": 0,
                 "consumed_units": 0,
                 "cost": Decimal(0),
             }
@@ -2239,7 +2282,10 @@ class PlanStore:
                 key = {"pending_reconciliation": "pending", "settled": "settled"}.get(status)
                 bucket[key or ("released" if status == "released" else "running")] += 1
                 bucket["consumed_units"] += row["consumed_units"]
-                if status == "settled":
+                if row["waived"]:
+                    bucket["waived"] += 1
+                    bucket["waived_unknown"] += row["cost"] is None
+                if status == "settled" or (row["waived"] and row["cost"] is not None):
                     bucket["cost"] = (
                         None
                         if bucket["cost"] is None or row["cost"] is None

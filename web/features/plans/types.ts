@@ -119,6 +119,10 @@ export interface DisabledMeter { meter_id: string; reason: string }
 export type UsageGroupBy = "account" | "model" | "relay";
 export interface UsageBucket {
   calls: number; settled: number; released: number; pending: number; running: number;
+  /** Dropped when switching relays: free for the student, part of `released`. */
+  waived: number;
+  /** Those of `waived` whose real usage never came back; not in `cost_cny`. */
+  waived_unknown: number;
   consumed_units: Units; cost_cny: string | null;
 }
 export interface UsageSummary {
@@ -131,7 +135,7 @@ export interface UsageAttempt {
   profile_id: string; model_id: string; meter_id: string; status: AttemptStatus;
   upper_bound_units: Units; consumed_units: Units; cost_cny: string | null;
   created_at: string | null; settled_at: string | null; pending_reason: string | null;
-  manual_action: PendingAction | null;
+  manual_action: PendingAction | null; waived: boolean;
 }
 export interface UsageAttempts { total: number; currency: "CNY"; items: UsageAttempt[] }
 export interface RelayStatus {
