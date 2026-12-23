@@ -9,7 +9,7 @@ import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
 import { changeOwnPassword, getProfile, setOwnGrade, type ProfileInfo } from "@/lib/profile-api";
 import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
-import { AiNoticePanel } from "./AiNotice";
+import { AiNoticeConfirm, AiNoticePanel } from "./AiNotice";
 import { GradeSelect } from "./GradeSelect";
 import {
   acknowledgeAiNotice,
@@ -262,15 +262,7 @@ export function AccountPanel() {
 
       {firstLogin ? (
         <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
-          <label className="flex items-start gap-2 text-sm text-[var(--foreground)]">
-            <input
-              type="checkbox"
-              checked={acknowledged}
-              onChange={(event) => setAcknowledged(event.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0"
-            />
-            <span>{t("I have read and understood the notice above")}</span>
-          </label>
+          <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
           <button
             type="button"
             onClick={enter}

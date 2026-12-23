@@ -14,6 +14,7 @@
 - [x] 2.2 注册页、登录页入口；后台 `features/admin-signup` 和 `/admin/signup`，侧栏多一项
 - [x] 2.3 界面文案只补进 en（源串）和 zh（其余语言按 yu 的要求不放）
 - [x] 2.4 vitest：`student-signup.spec.tsx`、`admin-signup-page.spec.tsx`；浏览器端到端 `e2e/student/signup.e2e.ts`
+- [x] 2.5 注册前勾选确认 AI 须知（和首次登录页共用 `AiNoticePanel`、`AiNoticeConfirm`）；登录、注册页的外层自己滚动，手机上够得着按钮
 
 ## 3. 只有 yu 能定
 
