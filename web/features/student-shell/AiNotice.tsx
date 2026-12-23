@@ -41,3 +41,28 @@ export function AiNoticePanel() {
     </section>
   );
 }
+
+/**
+ * The tick under the notice. First sign-in and self sign-up both ask for it with
+ * these words, and keep their button off until it is ticked.
+ */
+export function AiNoticeConfirm({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--foreground)] sm:min-h-0">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 shrink-0"
+      />
+      <span>{t("I have read and understood the notice above")}</span>
+    </label>
+  );
+}
