@@ -39,3 +39,9 @@
 - [x] 6.1 文案补 zh、en、de、pl（hu、it 缺键是另一件事，不在本批）
 - [x] 6.2 回归：按 CLAUDE.md 的方式对比改动前后失败集合，前端 `npm run check:fast`
 - [x] 6.3 更新 `openspec/launch-plan.md` 的已知代价一节
+
+## 7. 学生体验页
+
+- [x] 7.1 `PlanStore.turn_log`、`services/student_experience.py`、`GET /api/plans/admin/experience?days=`（只有管理员）
+- [x] 7.2 后台页 `/admin/experience`（`web/features/admin-experience/`），侧栏多一项；文案只补 en（源串）和 zh
+- [x] 7.3 测试：`tests/services/plans/test_student_experience.py`、`web/tests/admin-experience-page.spec.tsx`；用真后端的数据在电脑和手机尺寸上看过

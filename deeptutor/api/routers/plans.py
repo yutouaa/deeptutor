@@ -25,6 +25,7 @@ from deeptutor.services.plans.contracts import (
     TemplateSave,
 )
 from deeptutor.services.plans.store import get_plan_store
+from deeptutor.services.student_experience import ExperienceReport, build_experience_report
 
 router = APIRouter()
 
@@ -311,3 +312,11 @@ def relay_status():
     from deeptutor.services.llm.routing import status_snapshot
 
     return status_snapshot()
+
+
+@router.get(
+    "/admin/experience", response_model=ExperienceReport, dependencies=[Depends(require_admin)]
+)
+def student_experience(days: int = Query(7, ge=1, le=90)):
+    # 每个学生等了多久、有没有没答成的；只有次数和时间，没有提问内容。
+    return _call(build_experience_report, days)

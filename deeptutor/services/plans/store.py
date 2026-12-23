@@ -1217,6 +1217,52 @@ class PlanStore:
         history.sort(key=lambda item: item["started_at"])
         return history
 
+    def turn_log(self, since: float) -> list[dict]:
+        """``since``（时间戳）以来所有账号的提问，给后台的「学生体验」页用，同样没有内容。
+
+        「问题」和 ``turn_history`` 是同一个口径，另外带上回合号、结束时间和问过哪几家中转站
+        （``relays``，去重后按先后；空表示请求没发出去，比如点数不够）。
+        """
+        start = iso(since)
+        with self._transaction(write=False) as db:
+            executions = db.execute(
+                "SELECT operation_id, account_id, body FROM executions "
+                "WHERE json_extract(body, '$.started_at') >= ?",
+                (start,),
+            ).fetchall()
+            attempts = db.execute(
+                "SELECT a.operation_id, json_extract(a.body, '$.rate.profile_id') AS relay "
+                "FROM attempts a JOIN executions e ON e.operation_id = a.operation_id "
+                "WHERE json_extract(e.body, '$.started_at') >= ? ORDER BY a.rowid",
+                (start,),
+            ).fetchall()
+        relays: dict[str, list[str]] = {}
+        for row in attempts:
+            tried = relays.setdefault(row["operation_id"], [])
+            if row["relay"] and row["relay"] not in tried:
+                tried.append(row["relay"])
+        log: list[dict] = []
+        for row in executions:
+            body = self._body(row)
+            if body.get("source") != "turn" or body.get("parent_operation_id"):
+                continue
+            result = body.get("result")
+            log.append(
+                {
+                    "account_id": row["account_id"],
+                    "turn_id": body.get("turn_id") or "",
+                    "started_at": body["started_at"],
+                    "finished_at": body.get("finished_at"),
+                    "mode": body.get("mode") or "",
+                    "outcome": str(
+                        (result.get("status") or "") if isinstance(result, dict) else ""
+                    ),
+                    "relays": relays.get(row["operation_id"], []),
+                }
+            )
+        log.sort(key=lambda item: item["started_at"])
+        return log
+
     def finish_execution(self, identity: BillingIdentity, state="settled") -> None:
         with self._transaction() as db:
             row = db.execute(

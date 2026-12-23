@@ -914,6 +914,7 @@ def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(recei
         "/plans/admin/usage",
         "/plans/admin/usage/attempts",
         "/plans/admin/relays",
+        "/plans/admin/experience",
     ]
     case.actor[0] = "student"
     for path in reads:
@@ -950,6 +951,8 @@ def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(recei
     detail = case.client.get("/plans/admin/usage/attempts", params={"limit": 1}).json()
     assert detail["total"] == 1 and detail["items"][0]["username"] == "student"
     assert isinstance(case.client.get("/plans/admin/relays").json(), list)
+    assert case.client.get("/plans/admin/experience", params={"days": 30}).json()["days"] == 30
+    assert case.client.get("/plans/admin/experience", params={"days": 0}).status_code == 422
 
 
 def test_admin_says_why_a_catalog_model_cannot_be_sold(api, monkeypatch):

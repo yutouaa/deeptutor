@@ -480,6 +480,7 @@
     "/api/personas/{name}",
     "/api/plans/actions",
     "/api/plans/admin",
+    "/api/plans/admin/experience",
     "/api/plans/admin/meters",
     "/api/plans/admin/meters/restore",
     "/api/plans/admin/pending",

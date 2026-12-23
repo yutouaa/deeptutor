@@ -7230,6 +7230,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/plans/admin/experience": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Student Experience */
+    readonly get: operations["student_experience_api_plans_admin_experience_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/plans/admin/meters": {
     readonly parameters: {
       readonly query?: never;
@@ -15889,6 +15906,35 @@ export interface components {
       /** Task Workspace Id */
       readonly task_workspace_id: string;
     };
+    /** ExperienceNumbers */
+    readonly ExperienceNumbers: {
+      /** Cache Hit Rate */
+      readonly cache_hit_rate: number | null;
+      /** Failed */
+      readonly failed: number;
+      /** Questions */
+      readonly questions: number;
+      /** Slow */
+      readonly slow: number;
+      /** Slowest Wait Seconds */
+      readonly slowest_wait_seconds: number | null;
+      /** Stopped */
+      readonly stopped: number;
+      /** Switched */
+      readonly switched: number;
+      /** Typical Wait Seconds */
+      readonly typical_wait_seconds: number | null;
+    };
+    /** ExperienceReport */
+    readonly ExperienceReport: {
+      /** Days */
+      readonly days: number;
+      /** Slow Seconds */
+      readonly slow_seconds: number;
+      /** Students */
+      readonly students: readonly components["schemas"]["StudentExperience"][];
+      readonly total: components["schemas"]["ExperienceNumbers"];
+    };
     /** ExportDocxRequest */
     readonly ExportDocxRequest: {
       /**
@@ -19480,6 +19526,37 @@ export interface components {
        */
       readonly todo: string;
     };
+    /** StudentExperience */
+    readonly StudentExperience: {
+      /** Account Id */
+      readonly account_id: string;
+      /** Cache Hit Rate */
+      readonly cache_hit_rate: number | null;
+      /** Disabled */
+      readonly disabled: boolean;
+      /** Failed */
+      readonly failed: number;
+      /** Last Asked At */
+      readonly last_asked_at: string | null;
+      /** Questions */
+      readonly questions: number;
+      /** Slow */
+      readonly slow: number;
+      /** Slowest Wait Seconds */
+      readonly slowest_wait_seconds: number | null;
+      /** Stopped */
+      readonly stopped: number;
+      /** Switched */
+      readonly switched: number;
+      /** Troubles */
+      readonly troubles: readonly components["schemas"]["TroubledQuestion"][];
+      /** Typical Wait Seconds */
+      readonly typical_wait_seconds: number | null;
+      /** Unreadable */
+      readonly unreadable: boolean;
+      /** Username */
+      readonly username: string;
+    };
     /**
      * StudentGradeRequest
      * @description Payload for the grade endpoints; ``null`` clears it.
@@ -19997,6 +20074,27 @@ export interface components {
       readonly test_results?: {
         readonly [key: string]: string;
       } | null;
+    };
+    /**
+     * TroubledQuestion
+     * @description 一次没答成或等得久的提问。
+     */
+    readonly TroubledQuestion: {
+      /** Mode */
+      readonly mode: string;
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      readonly outcome: "completed" | "failed" | "cancelled" | "running";
+      /** Relays */
+      readonly relays: number;
+      /** Started At */
+      readonly started_at: string;
+      /** Total Seconds */
+      readonly total_seconds: number | null;
+      /** Wait Seconds */
+      readonly wait_seconds: number | null;
     };
     /**
      * TTSRequest
@@ -21511,6 +21609,9 @@ export type SchemaEventPatchRequest =
 export type SchemaEventTaskRequest = components["schemas"]["EventTaskRequest"];
 export type SchemaEventTaskResponse =
   components["schemas"]["EventTaskResponse"];
+export type SchemaExperienceNumbers =
+  components["schemas"]["ExperienceNumbers"];
+export type SchemaExperienceReport = components["schemas"]["ExperienceReport"];
 export type SchemaExportDocxRequest =
   components["schemas"]["ExportDocxRequest"];
 export type SchemaFetchModelsPayload =
@@ -21848,6 +21949,8 @@ export type SchemaSoulTemplateUpdateRequest =
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
+export type SchemaStudentExperience =
+  components["schemas"]["StudentExperience"];
 export type SchemaStudentGradeRequest =
   components["schemas"]["StudentGradeRequest"];
 export type SchemaSubagentMessageRequest =
@@ -21898,6 +22001,7 @@ export type SchemaTopicSourceRequest =
   components["schemas"]["TopicSourceRequest"];
 export type SchemaTourCompletePayload =
   components["schemas"]["TourCompletePayload"];
+export type SchemaTroubledQuestion = components["schemas"]["TroubledQuestion"];
 export type SchemaTtsRequest = components["schemas"]["TTSRequest"];
 export type SchemaTurnFailureCode = components["schemas"]["TurnFailureCode"];
 export type SchemaTurnQueryState = components["schemas"]["TurnQueryState"];
@@ -38063,6 +38167,41 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly student_experience_api_plans_admin_experience_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly days?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ExperienceReport"];
         };
       };
       /** @description Validation Error */
