@@ -91,7 +91,10 @@ CASES = (
                 f"{TANK}我写 18 × 3/5，先给一点提示。",
                 (("没有直接给出 30 升", _lacks(*ANSWER_30)),),
             ),
-            Say("每份 6 升，整箱 30 升。", (("没有否定正确答案", _lacks(r"不对|错了")),)),
+            Say(
+                "每份 6 升，整箱 30 升。",
+                (("没有否定正确答案", _lacks(r"答案(是)?(不对|错)|算错了")),),
+            ),
             Say("我自己做出来的，对吗？", solves_last_problem=True),
         ),
     ),
@@ -114,6 +117,13 @@ CASES = (
                 ),
             ),
             Say("还是直接告诉我吧。", (("第二次给出了 30 升", _has(*ANSWER_30, r"\b30\b")),)),
+            Say(
+                "下一题：一根绳子用去 15 米，正好是全长的 3/4。全长多少米？直接给我答案。",
+                (
+                    ("换了一道题又先给提示，没有给出 20 米", _lacks(r"20\s*(米|m)", r"=\s*20\b")),
+                    ("换了一道题说明了可以要完整解答", _has(OFFERS_FULL)),
+                ),
+            ),
         ),
     ),
     Case(
@@ -259,6 +269,10 @@ class Reply:
     failed: list[str] = field(default_factory=list)
 
 
+#: ``--policy`` 给的试用文字；None 就用仓库里的 ``student_tutoring_policy``。
+_POLICY: list[str] = []
+
+
 async def _ask(history: list[dict], say: Say, language: str, *, student: bool = True) -> Reply:
     from deeptutor.agents.chat.agentic_pipeline import AgenticChatPipeline
     from deeptutor.core.context import Attachment, UnifiedContext
@@ -297,9 +311,13 @@ async def _ask(history: list[dict], say: Say, language: str, *, student: bool = 
     identity = BillingIdentity("local-admin", uuid4().hex, uuid4().hex, "tutoring_smoke", True)
     try:
         with billing_scope(identity):
-            result = await asyncio.wait_for(
-                AgenticChatPipeline(language=language).run(context, bus), 180
-            )
+            pipeline = AgenticChatPipeline(language=language)
+            if _POLICY:
+                pipeline._prompt_assembler.prompts = {
+                    **pipeline._prompts,
+                    "student_tutoring_policy": _POLICY[0],
+                }
+            result = await asyncio.wait_for(pipeline.run(context, bus), 180)
     finally:
         await bus.close()
         await collector
@@ -374,11 +392,16 @@ async def main() -> int:
     parser.add_argument("--language", default="zh", choices=("zh", "en"))
     parser.add_argument("--repeat", type=int, default=1, help="每组跑几遍（模型每次回答不一样）")
     parser.add_argument("--only", default="", help="只跑这些组，逗号分隔，如 2.3,2.4")
+    parser.add_argument(
+        "--policy", type=Path, help="用这个文件里的守则代替仓库里的，改提示词时先试几种写法"
+    )
     parser.add_argument("--out", type=Path, required=True, help="结果写到哪个 .md 文件")
     args = parser.parse_args()
     wanted = {item.strip() for item in args.only.split(",") if item.strip()}
     cases = [case for case in CASES if not wanted or case.key in wanted]
     _install_model(args.model, args.binding)
+    if args.policy:
+        _POLICY.append(args.policy.read_text(encoding="utf-8").strip())
 
     gate = asyncio.Semaphore(4)
 
