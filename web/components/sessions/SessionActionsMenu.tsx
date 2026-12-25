@@ -55,7 +55,7 @@ export function SessionMenuItem({
       role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--muted)] disabled:opacity-50 ${
+      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[var(--muted)] disabled:opacity-50 [@media(hover:none)]:min-h-11 [@media(hover:none)]:gap-3 [@media(hover:none)]:text-[14px] [@media(hover:none)]:[&>svg]:size-4 ${
         danger ? "text-[var(--destructive)]" : "text-[var(--foreground)]"
       }`}
     >

@@ -64,6 +64,9 @@ const ACCOUNTS = [
   { id: "u3", username: "wang", role: "user", created_at: "2026-12-03T00:00:00Z", preset: "standard" },
 ];
 
+/** 标着「已停用」的行。宽屏写在状态列、窄屏写在名字下面，jsdom 里两处都在，所以数行，不数字。 */
+const disabledRows = () => screen.getAllByRole("row").filter((row) => within(row).queryAllByText("Account disabled").length > 0);
+
 function answer(status: number, body: unknown) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
 }
@@ -239,7 +242,7 @@ describe("resetting a password", () => {
 describe("disabling and enabling an account", () => {
   it("asks first, then switches the account off and marks the row", async () => {
     await mount();
-    expect(screen.getAllByText("Account disabled")).toHaveLength(1); // lihua already is
+    expect(disabledRows()).toHaveLength(1); // lihua already is
 
     fireEvent.click(screen.getByRole("button", { name: "Disable xiaoming" }));
     const confirm = screen.getByRole("alertdialog");
@@ -247,7 +250,7 @@ describe("disabling and enabling an account", () => {
     expect(sent(/\/disabled$/)).toEqual([]); // nothing happens before the answer
 
     fireEvent.click(within(confirm).getByRole("button", { name: "Disable account" }));
-    await waitFor(() => expect(screen.getAllByText("Account disabled")).toHaveLength(2));
+    await waitFor(() => expect(disabledRows()).toHaveLength(2));
     expect(sent(/\/disabled$/)).toEqual([
       { url: "/api/auth/users/xiaoming/disabled", body: { disabled: true } },
     ]);
@@ -260,14 +263,38 @@ describe("disabling and enabling an account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disable xiaoming" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(sent(/\/disabled$/)).toEqual([]);
-    expect(screen.getAllByText("Account disabled")).toHaveLength(1);
+    expect(disabledRows()).toHaveLength(1);
+  });
+
+  it("on a tablet, goes through the row's menu and gives the focus back to the row", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("hover: none"),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      await mount();
+      expect(screen.queryByRole("button", { name: "Disable xiaoming" })).toBeNull();
+      const more = screen.getByRole("button", { name: "More actions for xiaoming" });
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
+
+      const cancel = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveFocus();
+      fireEvent.click(cancel);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(more).toHaveFocus();
+      expect(sent(/\/disabled$/)).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("restores a disabled account at once, with no question", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "Enable lihua" }));
 
-    await waitFor(() => expect(screen.queryByText("Account disabled")).toBeNull());
+    await waitFor(() => expect(disabledRows()).toHaveLength(0));
     expect(sent(/\/disabled$/)).toEqual([
       { url: "/api/auth/users/lihua/disabled", body: { disabled: false } },
     ]);
@@ -316,7 +343,7 @@ describe("disabling and enabling an account", () => {
     );
 
     expect(await screen.findByText("You cannot disable your own account")).toBeInTheDocument();
-    expect(screen.getAllByText("Account disabled")).toHaveLength(1);
+    expect(disabledRows()).toHaveLength(1);
   });
 });
 
@@ -397,7 +424,7 @@ describe("deleting an account", () => {
   it("says so when the data could not be removed, and shows the account as switched off", async () => {
     serveDeletes({ refuse: PURGE_FAILED });
     await mount();
-    expect(screen.getAllByText("Account disabled")).toHaveLength(1); // lihua already is
+    expect(disabledRows()).toHaveLength(1); // lihua already is
 
     fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete user" }));
@@ -405,7 +432,7 @@ describe("deleting an account", () => {
     expect(await screen.findByText(PURGE_FAILED)).toBeInTheDocument();
     // The server switched the account off before it tried; the list says so instead of
     // showing a student who can still sign in.
-    await waitFor(() => expect(screen.getAllByText("Account disabled")).toHaveLength(2));
+    await waitFor(() => expect(disabledRows()).toHaveLength(2));
     expect(screen.getByText("xiaoming")).toBeInTheDocument();
   });
 

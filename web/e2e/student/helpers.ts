@@ -193,3 +193,16 @@ export function solidPng(size = 96, rgb: [number, number, number] = [200, 60, 60
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
 }
+
+/**
+ * 用户页上对一个账号做一件事。用鼠标的电脑上每行是一排图标，手机、平板和窄窗口上收在「⋯」里。
+ * `icon` 是图标按钮的名字（带用户名），`item` 是菜单里写的名字。
+ */
+export async function chooseRowAction(page: Page, username: string, icon: string, item: string): Promise<void> {
+  const button = page.getByRole("button", { name: icon, exact: true });
+  const more = page.getByRole("button", { name: `More actions for ${username}`, exact: true });
+  await expect(button.or(more)).toBeVisible();
+  if (await button.isVisible()) return button.click();
+  await more.click();
+  await page.getByRole("menu").getByRole("menuitem", { name: item, exact: true }).click();
+}

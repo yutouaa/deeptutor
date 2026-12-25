@@ -3534,6 +3534,7 @@
   "Reconnecting": "正在重连",
   "Edit modules": "编辑模块",
   "More actions": "更多操作",
+  "More actions for {{username}}": "{{username}} 的更多操作",
   "Reset progress": "重置进度",
   "Delete topic": "删除主题",
   "knowledge points": "知识点",

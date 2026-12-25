@@ -117,19 +117,35 @@ test.describe("平板：管理员", () => {
         });
         expect(hidden, "表格比屏幕宽，右边的按钮要拖才看得见").toBeLessThanOrEqual(1);
 
-        // 年级下拉框看得见选的是哪个年级，不是只露一个字。
+        // 年级看得见选的是哪个，不是只露一个字；和「⋯」都够手指点。
         const grade = row.getByLabel(`Grade of ${student.username}`);
-        expect((await grade.boundingBox())!.width).toBeGreaterThanOrEqual(100);
-
-        for (const label of [`Reset password for ${student.username}`, `Disable ${student.username}`]) {
-          const action = row.getByRole("button", { name: label });
-          const box = (await action.boundingBox())!;
+        expect((await grade.boundingBox())!.width).toBeGreaterThanOrEqual(60);
+        const more = row.getByRole("button", { name: `More actions for ${student.username}` });
+        for (const target of [grade, more]) {
+          const box = (await target.boundingBox())!;
           expect(box.height).toBeGreaterThanOrEqual(44);
           expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-          // 手指没有悬停提示，名字要直接写在按钮上。
-          await expect(action.locator("span").last()).toBeVisible();
         }
-        await row.getByRole("button", { name: `Disable ${student.username}` }).tap();
+
+        // 手指没有悬停提示：操作收在菜单里，名字写着，整张菜单都在屏幕里。
+        await more.tap();
+        const menu = page.getByRole("menu");
+        await expect(menu.getByRole("menuitem")).toHaveText([
+          "Set up a plan",
+          "Parent link",
+          "Reset password",
+          "Disable",
+          "Delete",
+        ]);
+        const panel = (await menu.boundingBox())!;
+        expect(panel.y).toBeGreaterThanOrEqual(0);
+        expect(panel.y + panel.height).toBeLessThanOrEqual(viewport.height);
+        // 整张都露着，不用在菜单里再滚。
+        expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+        for (const item of await menu.getByRole("menuitem").all()) {
+          expect(await item.evaluate((el: HTMLElement) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
+        }
+        await menu.getByRole("menuitem", { name: "Disable" }).tap();
         const confirm = page.getByRole("alertdialog").getByRole("button").last();
         await expect(confirm).toBeVisible();
         expect(await confirm.evaluate((el: HTMLElement) => el.offsetHeight)).toBeGreaterThanOrEqual(44);

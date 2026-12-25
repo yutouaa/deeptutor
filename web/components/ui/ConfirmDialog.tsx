@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +18,23 @@ interface ConfirmDialogProps {
   busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
+}
+
+/**
+ * Hands the focus back to what opened the dialog, unless something else took it.
+ * Reads it while rendering, before the cancel button's `autoFocus` moves it.
+ */
+function ReturnFocus() {
+  const [opener] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  useEffect(
+    () => () => {
+      if (document.activeElement === document.body && opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+    },
+    [opener],
+  );
+  return null;
 }
 
 /**
@@ -66,6 +83,7 @@ export function ConfirmDialog({
         if (!busy) onCancel();
       }}
     >
+      <ReturnFocus />
       <div
         onClick={(e) => e.stopPropagation()}
         className="animate-pop-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"

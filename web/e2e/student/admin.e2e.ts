@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { createStudent, signInAdminByApi, signInByForm, uniqueId } from "./helpers";
+import { chooseRowAction, createStudent, signInAdminByApi, signInByForm, uniqueId } from "./helpers";
 
 // 管理员在后台对学生账号做的事，从浏览器里点一遍。后台界面说的是管理员的语言（全新目录里是英文）。
 
@@ -15,7 +15,7 @@ test.describe("管理员后台：学生账号", () => {
     await openUsersPage(page);
     await expect(page.getByText(student.username, { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: `Reset password for ${student.username}` }).click();
+    await chooseRowAction(page, student.username, `Reset password for ${student.username}`, "Reset password");
     const dialog = page.getByRole("dialog");
     const newPassword = "admin-set-pass-7";
     await dialog.locator('input[type="text"]').fill(newPassword);
@@ -81,7 +81,7 @@ test.describe("管理员后台：学生账号", () => {
     const row = page.getByRole("row").filter({ hasText: student.username });
     await expect(row).not.toContainText("Account disabled");
 
-    await page.getByRole("button", { name: `Disable ${student.username}` }).click();
+    await chooseRowAction(page, student.username, `Disable ${student.username}`, "Disable");
     // 停用要确认。
     await page.getByRole("alertdialog").getByRole("button", { name: "Disable account" }).click();
     await expect(row).toContainText("Account disabled");
@@ -91,7 +91,7 @@ test.describe("管理员后台：学生账号", () => {
     await signInByForm(studentPage, student.username, student.password);
     await expect(studentPage.getByText(/已停用|has been disabled/)).toBeVisible();
 
-    await page.getByRole("button", { name: `Enable ${student.username}` }).click();
+    await chooseRowAction(page, student.username, `Enable ${student.username}`, "Enable");
     await expect(row).not.toContainText("Account disabled");
 
     await signInByForm(studentPage, student.username, student.password);
