@@ -30,10 +30,12 @@ MIN_NEW = 3
 RUN_GAP_S = 6 * 3600.0
 #: 花的是学生的点数：本周额度剩不到这么多就先不整理，留给他提问，等额度重置后再补上。
 KEEP_FOR_QUESTIONS = 0.2
-#: 连着这么多次没调通，多半是模型那边出了问题，这一遍不再试别的学生。
+#: 连着这么多次没调通，多半是模型那边出了问题，先不试别的学生：断线的每一次都占着那个学生的点数。
 _GIVE_UP_AFTER = 2
+#: 停这么久再看。
+_PAUSE_S = 3600.0
 
-Distill = Callable[..., Awaitable[store.NoteChanges]]
+Distill = Callable[..., Awaitable[store.NoteChanges | None]]
 
 
 def _students() -> list[CurrentUser]:
@@ -100,6 +102,7 @@ class StudentMemoryService:
         self._sleep = sleep
         self._distill = distiller
         self._not_before: dict[str, float] = {}
+        self._paused_until = 0.0
         self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -126,7 +129,7 @@ class StudentMemoryService:
         from deeptutor.modules.catalog import module_enabled
         from deeptutor.services.plans.access import PlanAccessError
 
-        if not module_enabled("memory"):
+        if not module_enabled("memory") or self._clock() < self._paused_until:
             return 0
         done = failures = 0
         for student in await asyncio.to_thread(_students):
@@ -147,15 +150,21 @@ class StudentMemoryService:
             self._not_before[student_id] = now + RUN_GAP_S
             try:
                 changes = await self._distill(notebook.notes, material, student=student)
-                failures = 0
-                notes = await asyncio.to_thread(_save, student_id, changes, material, now)
+                # ``None`` 是半路断了：没整理成，但动了点数，材料照样算看过。
+                failures = failures + 1 if changes is None else 0
+                notes = await asyncio.to_thread(
+                    _save, student_id, changes or store.NoteChanges(), material, now
+                )
             except PlanAccessError as exc:  # 他的套餐不让这次调用发出去，和模型、和别人无关
-                logger.info("No learning notes for %s: %s", student_id, exc.code)
+                logger.info("No learning notes for %s: %s", student_id, exc)
                 continue
             except Exception:
                 logger.warning("Could not update the notes of %s", student_id, exc_info=True)
                 failures += 1
+                changes = None
+            if changes is None:
                 if failures >= _GIVE_UP_AFTER:
+                    self._paused_until = now + _PAUSE_S
                     break
                 continue
             self._not_before.pop(student_id, None)

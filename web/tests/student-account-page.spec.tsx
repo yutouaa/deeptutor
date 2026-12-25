@@ -68,7 +68,7 @@ async function mount() {
 }
 
 const signOut = () => screen.getByRole("button", { name: "Sign out" });
-const signOutHeld = () => signOut().closest("section")!.classList.contains("invisible");
+const signOutHeld = () => screen.getByTestId("sign-out").classList.contains("invisible");
 const cards = () => screen.getByTestId("parent-link-notice").parentElement!;
 
 beforeEach(() => {

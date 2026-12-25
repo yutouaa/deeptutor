@@ -2521,7 +2521,7 @@ def delete_own_learning_note(note_id: int, current: TokenPayload = Depends(requi
     from deeptutor.services.student_memory import store
 
     _require_own_student_account(current)
-    store.delete_note(current.user_id, note_id)
+    store.forget(current.user_id, note_id, now=time.time())
     return {"ok": True}
 
 
@@ -2531,7 +2531,7 @@ def clear_own_learning_notes(current: TokenPayload = Depends(require_auth)) -> d
     from deeptutor.services.student_memory import store
 
     _require_own_student_account(current)
-    store.clear_notes(current.user_id)
+    store.forget(current.user_id, now=time.time())
     return {"ok": True}
 
 

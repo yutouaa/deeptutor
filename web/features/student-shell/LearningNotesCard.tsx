@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/ui/useConfirm";
-import { BUTTON_SIZE, META_TEXT } from "@/features/wechat/ui";
+import { BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE } from "@/features/wechat/ui";
 import {
   forgetLearningNotes,
   getOwnLearningNotes,
@@ -12,6 +12,7 @@ import {
   type LearningNotes,
 } from "@/lib/profile-api";
 import { Button, cn } from "@/shared/ui";
+import { AccountSection } from "./AccountSection";
 
 const DELETE = "hover:text-red-600 dark:hover:text-red-400";
 
@@ -73,88 +74,90 @@ export function LearningNotesCard({ onSettled }: { onSettled?: () => void } = {}
     }
   }
 
-  const groups = [
-    { kind: "weak_point", title: t("Where you get stuck") },
-    { kind: "question_type", title: t("Question types you often miss") },
+  const kindText: Record<string, string> = {
+    weak_point: t("Where you get stuck"),
+    question_type: t("Question types you often miss"),
+  };
+  // 薄弱点在前，常错题型在后；同一类里照服务器给的先后。
+  const rows = [
+    ...data.notes.filter((note) => note.kind === "weak_point"),
+    ...data.notes.filter((note) => note.kind !== "weak_point"),
   ];
 
   return (
-    <section
-      data-testid="learning-notes"
-      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
+    <AccountSection
+      testId="learning-notes"
+      className="dt-detail-in"
+      title={t("What the AI remembers about your learning")}
+      description={
+        data.enabled
+          ? t(
+              "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.",
+            )
+          : t(
+              "This is switched off: the AI no longer adds to these notes or uses them. You can delete what is left. Parents cannot see this.",
+            )
+      }
     >
-      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("What the AI remembers about your learning")}</h2>
-      <p className="mt-0.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
-        {t(
-          "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.",
-        )}
-      </p>
-      {data.enabled ? (
-        <p className={cn(META_TEXT, "mt-1")}>
-          {t("Each update uses a little of your quota. It waits when less than 20% of this week's is left.")}
-        </p>
-      ) : null}
-
       {data.notes.length === 0 ? (
-        <p className="mt-3 text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+        <p className={cn(ROW_TEXT, "py-4")}>
           {t("Nothing noted yet. It fills in by itself after you ask and practise for a while.")}
         </p>
       ) : (
-        groups.map(({ kind, title }) => {
-          const notes = data.notes.filter((note) => note.kind === kind);
-          if (notes.length === 0) return null;
-          return (
-            <div key={kind} className="mt-4">
-              <h3 className={META_TEXT}>{title}</h3>
-              <ul className="mt-1 divide-y divide-[color-mix(in_srgb,var(--border)_50%,transparent)]">
-                {notes.map((note) => (
-                  <li key={note.id} className="flex items-center gap-2 py-1">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] leading-relaxed text-[var(--foreground)] [overflow-wrap:anywhere]">
-                        {note.text}
-                      </p>
-                      <p className={META_TEXT}>
-                        {[note.subject, note.status === "improving" ? t("Getting better") : ""]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      onClick={() => void forget(note)}
-                      loading={busy === note.id}
-                      disabled={busy !== null}
-                      icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />}
-                      aria-label={t("Forget: {{what}}", { what: note.text })}
-                      className={cn(BUTTON_SIZE, DELETE, "-mr-3.5 shrink-0")}
-                    >
-                      {t("Forget")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })
+        <ul>
+          {rows.map((note) => (
+            <li key={note.id} className={cn(HAIRLINE, "flex items-center gap-3 py-3 first:border-t-0")}>
+              <div className="min-w-0 flex-1">
+                <p className={cn(ROW_TITLE, "[overflow-wrap:anywhere]")}>{note.text}</p>
+                <p className={cn(ROW_TEXT, "mt-0.5")}>
+                  {[note.subject, kindText[note.kind], note.status === "improving" ? t("Getting better") : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                onClick={() => void forget(note)}
+                loading={busy === note.id}
+                disabled={busy !== null}
+                icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />}
+                aria-label={t("Forget: {{what}}", { what: note.text })}
+                className={cn(BUTTON_SIZE, DELETE, "-mr-3.5 shrink-0")}
+              >
+                {t("Forget")}
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
 
       {failed ? (
-        <p role="alert" className="mt-3 text-[12.5px] leading-relaxed text-red-600 dark:text-red-400">
+        <p role="alert" className="pb-3 text-[12.5px] leading-relaxed text-red-600 dark:text-red-400">
           {t("Could not save. Please try again.")}
         </p>
       ) : null}
-      {data.notes.length > 1 ? (
-        <Button
-          variant="ghost"
-          onClick={() => void forget()}
-          loading={busy === "all"}
-          disabled={busy !== null}
-          className={cn(BUTTON_SIZE, DELETE, "-ml-3.5 mt-2")}
-        >
-          {t("Forget everything")}
-        </Button>
+      {data.enabled || data.notes.length > 1 ? (
+        <div className={cn(HAIRLINE, "flex flex-col items-start gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6")}>
+          {data.enabled ? (
+            <p className={META_TEXT}>
+              {t("Each update uses a little of your quota. It waits when less than 20% of this week's is left.")}
+            </p>
+          ) : null}
+          {data.notes.length > 1 ? (
+            <Button
+              variant="ghost"
+              onClick={() => void forget()}
+              loading={busy === "all"}
+              disabled={busy !== null}
+              icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />}
+              className={cn(BUTTON_SIZE, DELETE, "-ml-3.5 shrink-0 sm:-mr-3.5 sm:ml-0")}
+            >
+              {t("Forget everything")}
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {confirmDialog}
-    </section>
+    </AccountSection>
   );
 }

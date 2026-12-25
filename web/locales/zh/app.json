@@ -7840,6 +7840,7 @@
   "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.": "AI 会从你的提问和练习里记下容易卡住的地方，下次讲题、出题时多留意。家长看不到这些内容。",
   "Nothing noted yet. It fills in by itself after you ask and practise for a while.": "还没有记下什么。多问几道题、做几次练习，这里会自己多出来。",
   "Each update uses a little of your quota. It waits when less than 20% of this week's is left.": "每次整理会用掉一点你的额度，本周额度剩不到两成时先不整理。",
+  "This is switched off: the AI no longer adds to these notes or uses them. You can delete what is left. Parents cannot see this.": "这个功能现在关着：AI 不再记新的，讲题、出题时也不会用到下面这些，你可以把它们删掉。家长看不到这些内容。",
   "Where you get stuck": "容易卡住的地方",
   "Question types you often miss": "常做错的题型",
   "Getting better": "在进步",

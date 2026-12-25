@@ -150,6 +150,7 @@ def world(mu_isolated_root, monkeypatch, as_user):
                     for index, entry in enumerate(entries)
                 ],
             )
+            return session["id"]
 
         return in_chat(user_id, action)
 
@@ -247,6 +248,31 @@ def test_a_regenerated_answer_counts_once(world):
     world.in_chat(world.student, action)
     [entry] = material_of(world.student).entries
     assert "新回答" in entry and "旧回答" not in entry
+
+
+def test_touching_an_old_practice_question_is_not_new_work(world):
+    """重新打开做完的练习会把结果再交一遍，错题本里标「已掌握」也会改那一行：都不是又做了一遍。"""
+    done = [
+        {"question": f"第 {n} 题", "user_answer": "A", "correct_answer": "B", "is_correct": False}
+        for n in range(3)
+    ]
+    session_id = world.practise(world.student, *done)
+    first = material_of(world.student)
+    assert first.count == 3
+
+    async def reopen_and_master(chats):
+        entries = [
+            {"question_id": f"q{n}", "turn_id": "t1", **entry} for n, entry in enumerate(done)
+        ]
+        await chats.upsert_notebook_entries(session_id, entries)
+        listed = await chats.list_notebook_entries()
+        for entry in listed["items"]:
+            await chats.update_notebook_entry(entry["id"], {"resolved": True})
+        return len(listed["items"])
+
+    assert world.in_chat(world.student, reopen_and_master) == 3
+    since = store.Progress(first.message_cursor, first.quiz_cursor)
+    assert material_of(world.student, since) is None
 
 
 def test_a_long_history_keeps_the_newest_and_stays_within_the_budget(world):
@@ -435,11 +461,26 @@ def test_when_the_model_is_down_the_pass_stops_and_reaches_the_others_next_time(
     for student in students:
         world.ask(student, "一", "二", "三")
     model = Model(RuntimeError(), RuntimeError())
-    memory, _clock = service(model, after=IDLE_S + 1)
+    memory, clock = service(model, after=IDLE_S + 1)
+    assert asyncio.run(memory.run_once()) == 0
     assert asyncio.run(memory.run_once()) == 0
     assert len(model.calls) == 2
+    clock.now += 3601
     assert asyncio.run(memory.run_once()) == 2
     assert [bool(store.load(student).notes) for student in students] == [False, False, True, True]
+
+
+def test_a_connection_that_breaks_stops_the_pass_too_but_the_work_counts_as_read(world):
+    students = [world.student, *(world.create(name) for name in ("xiaohong", "xiaogang"))]
+    for student in students:
+        world.ask(student, "一", "二", "三")
+    model = Model(None, None)
+    memory, clock = service(model, after=IDLE_S + 1)
+    assert asyncio.run(memory.run_once()) == 0
+    assert len(model.calls) == 2
+    clock.now += RUN_GAP_S + 1
+    assert asyncio.run(memory.run_once()) == 1
+    assert [bool(store.load(student).notes) for student in students] == [False, False, True]
 
 
 def test_only_active_student_accounts_are_summed_up(world):
@@ -496,6 +537,7 @@ def relay(world, monkeypatch):
     from deeptutor.services.llm.config import get_llm_config
     from deeptutor.services.llm.metrics import current_usage
     from deeptutor.services.plans.access import (
+        PlanAccessError,
         current_billing_identity,
         require_billing_account_active,
     )
@@ -520,7 +562,7 @@ def relay(world, monkeypatch):
             }
         },
     }
-    box = SimpleNamespace(script=[ANSWER], calls=[], choose=None)
+    box = SimpleNamespace(script=[ANSWER], calls=[], choose=None, hold=20)
 
     def choose(profile_id: str, model_id: str) -> None:
         """管理员在「设置 → 任务模型」里给这件事单独选一个模型。"""
@@ -545,9 +587,12 @@ def relay(world, monkeypatch):
                 options=options,
             )
         )
-        hold = world.plans.reserve_attempt(
-            payer, config.profile_id, config.model_id, 20, "openai_text_v1"
-        )
+        try:
+            hold = world.plans.reserve_attempt(
+                payer, config.profile_id, config.model_id, box.hold, "openai_text_v1"
+            )
+        except PlanAccessError as exc:  # 真的接口把它包成普通的调用错误
+            raise RuntimeError(str(exc)) from exc
         attempt = (hold["attempt_id"], hold["fence"])
         world.plans.mark_sent(*attempt)
         step = box.script.pop(0) if len(box.script) > 1 else box.script[0]
@@ -585,10 +630,11 @@ def week_of(world) -> tuple[int, int]:
     return int(week["consumed_units"]), int(week["reserved_units"])
 
 
-def spend(world, units: int) -> None:
+def spend(world, units: int, student: str = "") -> None:
     from deeptutor.services.plans.access import BillingIdentity
 
-    identity = BillingIdentity(world.student, f"question-{units}", "run", "turn")
+    account = student or world.student
+    identity = BillingIdentity(account, f"question-{account}-{units}", "run", "turn")
     hold = world.plans.reserve_attempt(identity, "p", "m", units, "openai_text_v1")
     world.plans.mark_sent(hold["attempt_id"], hold["fence"])
     world.plans.settle(
@@ -604,7 +650,7 @@ def test_the_student_pays_for_what_was_really_used(world, relay):
     assert (call.payer.account_id, call.payer.is_admin) == (world.student, False)
     assert call.payer.source == call.source == "student_memory"
     assert call.owner.id == world.student
-    assert call.options["reasoning_effort"] == "none"
+    assert call.options["max_retries"] == 0
     assert "xiaoming" not in call.prompt and world.student not in call.prompt
     assert week_of(world) == (12, 0)
     # 家长和后台数的「提问」里没有它。
@@ -633,6 +679,20 @@ def test_a_student_without_a_running_plan_is_left_alone(world, relay):
     world.ahead[0] += 30 * DAY  # 套餐到期
     world.ask(world.student, "四", "五", "六")
     assert sum_up(world) == 0
+
+
+def test_students_short_of_points_do_not_hold_up_the_others(world, relay):
+    """占不下这次调用的点数是他们自己的事，不是模型坏了，后面的学生照样整理。"""
+    short = [world.student, world.create("xiaohong")]
+    for student in short:
+        spend(world, WEEKLY // 2, student)
+    healthy = world.create("xiaogang")
+    for student in (*short, healthy):
+        world.ask(student, "一", "二", "三")
+    relay.hold = WEEKLY * 6 // 10
+    assert sum_up(world) == 1
+    assert len(store.load(healthy).notes) == 1
+    assert week_of(world) == (WEEKLY // 2, 0)
 
 
 def test_a_refused_call_is_free_and_tried_again(world, relay):
@@ -727,15 +787,42 @@ def test_a_student_sees_and_forgets_their_own_notes_only(world):
     assert len(store.load(other).notes) == 1
 
 
-def test_forgotten_notes_do_not_come_back_from_old_chats(world):
+@pytest.mark.parametrize("one", [True, False])
+def test_forgotten_notes_do_not_come_back_from_old_chats(world, one):
+    """删的时候还有没来得及整理的聊天和练习：那些也不再看，之后新问的才看。"""
     world.ask(world.student, "一", "二", "三")
     model = Model()
     memory, clock = service(model, after=IDLE_S + 1)
     asyncio.run(memory.run_once())
-    world.client.delete(NOTES_URL, headers=world.as_("xiaoming"))
+    world.ask(world.student, "四", "五", "六")
+    world.practise(world.student, {"question": "旧题", "user_answer": "A", "is_correct": False})
+    [note] = store.load(world.student).notes
+    url = f"{NOTES_URL}/{note.id}" if one else NOTES_URL
+    assert world.client.delete(url, headers=world.as_("xiaoming")).status_code == 200
+
     clock.now += RUN_GAP_S + 1
     assert asyncio.run(memory.run_once()) == 0
     assert store.load(world.student).notes == ()
+
+    world.ask(world.student, "七", "八", "九")
+    assert asyncio.run(memory.run_once()) == 1
+    assert model.calls[-1].material.count == 3
+    # 又整理过一次之后，也还记得删到哪了。
+    assert store.load(world.student).progress.forgotten_at > 0
+
+
+def test_notes_forgotten_during_the_call_are_not_written_back(world):
+    world.ask(world.student, "一", "二", "三")
+    kept, gone = remember(world.student, WRONG_TYPE, WEAK_POINT)
+
+    class ForgetsMeanwhile(Model):
+        async def __call__(self, notes, material, *, student):
+            store.forget(world.student, gone.id, now=clock.now + 5)
+            return await super().__call__(notes, material, student=student)
+
+    memory, clock = service(ForgetsMeanwhile(), after=IDLE_S + 1)
+    assert asyncio.run(memory.run_once()) == 1
+    assert [note.id for note in store.load(world.student).notes] == [kept.id]
 
 
 def test_other_accounts_have_no_learning_notes(world):

@@ -39,13 +39,23 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("what the AI remembers, on a student's account page", () => {
-  it("lists the notes by kind and says which are getting better", async () => {
+  it("lists the notes, weak points first, and says what each one is", async () => {
+    mocks.read.mockResolvedValue({ enabled: true, notes: [MOTION, SIGN] });
     render(<LearningNotesCard />);
     const text = (await card()).textContent ?? "";
-    expect(text.indexOf("Where you get stuck")).toBeLessThan(text.indexOf(SIGN.text));
-    expect(text.indexOf(SIGN.text)).toBeLessThan(text.indexOf("Question types you often miss"));
-    expect(text).toContain("物理 · Getting better");
+    expect(text.indexOf(SIGN.text)).toBeLessThan(text.indexOf(MOTION.text));
+    expect(text).toContain("数学 · Where you get stuck");
+    expect(text).toContain("物理 · Question types you often miss · Getting better");
     expect(text).toContain("Parents cannot see this.");
+  });
+
+  it("says so when it is switched off and only old notes are left", async () => {
+    mocks.read.mockResolvedValue({ enabled: false, notes: [SIGN] });
+    render(<LearningNotesCard />);
+    const text = (await card()).textContent ?? "";
+    expect(text).toContain("This is switched off");
+    expect(text).not.toContain("pays extra attention there next time");
+    expect(text).toContain(SIGN.text);
   });
 
   it("forgets one note after asking, and keeps the rest", async () => {

@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS progress (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     message_cursor INTEGER NOT NULL,
     quiz_cursor REAL NOT NULL,
-    ran_at REAL NOT NULL
+    ran_at REAL NOT NULL,
+    forgotten_at REAL NOT NULL DEFAULT 0
 );
 """
 
@@ -86,11 +87,16 @@ class NoteChanges:
 
 @dataclass(frozen=True, slots=True)
 class Progress:
-    """整理到哪了：聊天看到第几条消息，练习看到什么时候，上次什么时候整理的。"""
+    """整理到哪了：聊天看到第几条消息，练习看到什么时候，上次什么时候整理的。
+
+    ``forgotten_at`` 是学生上次删笔记的时间，只由删除来写：比它早的聊天和练习不再看，
+    不然没来得及整理的那几条会把刚删掉的又写回来。
+    """
 
     message_cursor: int = 0
     quiz_cursor: float = 0.0
     ran_at: float = 0.0
+    forgotten_at: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +137,9 @@ def load(student_id: str) -> Notebook:
         notes = tuple(
             Note(**dict(row)) for row in db.execute("SELECT * FROM notes ORDER BY id").fetchall()
         )
-        row = db.execute("SELECT message_cursor, quiz_cursor, ran_at FROM progress").fetchone()
+        row = db.execute(
+            "SELECT message_cursor, quiz_cursor, ran_at, forgotten_at FROM progress"
+        ).fetchone()
     return Notebook(notes, Progress(**dict(row)) if row else Progress())
 
 
@@ -143,7 +151,10 @@ def current_notes(student_id: str, now: float) -> tuple[Note, ...]:
 def apply_changes(
     student_id: str, changes: NoteChanges, *, progress: Progress, now: float
 ) -> tuple[Note, ...]:
-    """把一次整理的结果并进笔记，同时记下整理到哪了，两件事一起成或一起不成。"""
+    """把一次整理的结果并进笔记，同时记下整理到哪了，两件事一起成或一起不成。
+
+    ``progress.ran_at`` 是这次整理开始的时间：开始之后学生删过笔记，就不再往里加新的。
+    """
     with _writing(notes_file(student_id)) as db:
         for note_id in changes.remove:
             db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
@@ -153,7 +164,10 @@ def apply_changes(
                 "times = times + 1, last_seen = ? WHERE id = ?",
                 (change.status, change.text, change.text, now, change.id),
             )
-        for note in changes.add:
+        forgotten = db.execute(
+            "SELECT 1 FROM progress WHERE forgotten_at > ?", (progress.ran_at,)
+        ).fetchone()
+        for note in () if forgotten else changes.add:
             seen = db.execute(
                 "UPDATE notes SET status = ?, times = times + 1, last_seen = ? "
                 "WHERE kind = ? AND text = ?",
@@ -175,28 +189,30 @@ def apply_changes(
             (WEAK, MAX_NOTES),
         )
         db.execute(
-            "INSERT OR REPLACE INTO progress VALUES (1, ?, ?, ?)",
+            "INSERT INTO progress (id, message_cursor, quiz_cursor, ran_at) VALUES (1, ?, ?, ?) "
+            "ON CONFLICT (id) DO UPDATE SET message_cursor = excluded.message_cursor, "
+            "quiz_cursor = excluded.quiz_cursor, ran_at = excluded.ran_at",
             (progress.message_cursor, progress.quiz_cursor, progress.ran_at),
         )
         rows = db.execute("SELECT * FROM notes ORDER BY id").fetchall()
     return tuple(Note(**dict(row)) for row in rows)
 
 
-def delete_note(student_id: str, note_id: int) -> bool:
+def forget(student_id: str, note_id: int | None = None, *, now: float) -> None:
+    """学生删掉一条，不给编号就是全部。
+
+    在这之前的聊天和练习以后都不再看，删掉的不会从里面又整理出来（没删的那几条照旧留着）。
+    """
     path = notes_file(student_id)
     if not path.exists():
-        return False
+        return
     with _writing(path) as db:
-        return bool(db.execute("DELETE FROM notes WHERE id = ?", (note_id,)).rowcount)
-
-
-def clear_notes(student_id: str) -> int:
-    """全部删掉。整理到哪了照旧记着：删掉的内容不会从旧聊天里又整理出来。"""
-    path = notes_file(student_id)
-    if not path.exists():
-        return 0
-    with _writing(path) as db:
-        return db.execute("DELETE FROM notes").rowcount
+        db.execute("DELETE FROM notes WHERE ? IS NULL OR id = ?", (note_id, note_id))
+        db.execute(
+            "INSERT INTO progress VALUES (1, 0, 0, 0, ?) "
+            "ON CONFLICT (id) DO UPDATE SET forgotten_at = excluded.forgotten_at",
+            (now,),
+        )
 
 
 __all__ = [
@@ -216,9 +232,8 @@ __all__ = [
     "Notebook",
     "Progress",
     "apply_changes",
-    "clear_notes",
     "current_notes",
-    "delete_note",
+    "forget",
     "load",
     "notes_file",
 ]

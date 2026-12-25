@@ -4,8 +4,9 @@
 账本里的来源是 ``student_memory``，不算提问次数。管理员在「设置 → 任务模型」里给这件事选的模型
 在学生的套餐里就用它，否则用套餐的默认模型。
 
-**同一份材料最多扣一次**：扣了点数就一定返回结果（哪怕回答读不懂、什么都没记下），调用方据此把
-材料标成看过；只有一点没扣时才抛错，留着下次再试。唯一的例外是进程恰好在这几十秒里被关掉。
+**同一份材料最多扣一次**：只发一次请求，不重试；动了点数就一定返回（哪怕回答读不懂、什么都没
+记下，或者半路断了），调用方据此把材料标成看过；只有一点没扣时才抛错，留着下次再试。唯一的例外是
+进程恰好在这几十秒里被关掉。
 
 模型写什么不能全信：种类、长度、条数由代码把关，像电话号码、证件号这样的长数字整条不要。
 """
@@ -160,7 +161,8 @@ async def _ask(prompt: str) -> str:
         system_prompt=SYSTEM_PROMPT,
         temperature=0.2,
         max_tokens=_MAX_OUTPUT_TOKENS,
-        reasoning_effort="none",
+        # 默认会重试很多次。断线、超时的每一次都占着学生的点数等人核对，重试就是多占几份。
+        max_retries=0,
     ):
         parts.append(chunk)
     return "".join(parts)
@@ -168,23 +170,22 @@ async def _ask(prompt: str) -> str:
 
 async def distill(
     notes: Sequence[Note], material: Material, *, student: CurrentUser
-) -> NoteChanges:
-    """调一次模型。返回就是这份材料的点数已经花了；抛错就是一点没扣，可以再试。"""
+) -> NoteChanges | None:
+    """调一次模型。返回就是动了学生的点数，``None`` 是半路断了没有结果；抛错就是一点没扣，可以再试。
+
+    ``PlanAccessError`` 是请求还没发出去就被套餐挡下了，和模型好不好用无关。
+    """
     from deeptutor.multi_user.paths import user_context
     from deeptutor.services.llm.metrics import TurnUsage, current_usage
-    from deeptutor.services.plans.access import BillingIdentity, billing_scope
+    from deeptutor.services.plans.access import BillingIdentity, PlanAccessError, billing_scope
     from deeptutor.services.plans.store import get_plan_store
 
     run_id = uuid.uuid4().hex
     identity = BillingIdentity(student.id, f"{SOURCE}:{run_id}", run_id, SOURCE)
     ledger = get_plan_store()
 
-    def charged() -> bool:
-        """占着没结清的也算：多半会扣，再试一次就可能扣两回。"""
-        bill = ledger.settlement(identity.operation_id, student.id)
-        return int(bill["consumed_units"]) + int(bill["held_units"]) > 0
-
     changes = None
+    cut_off = False
     with user_context(student), billing_scope(identity):
         await asyncio.to_thread(ledger.begin_execution, identity, {"action": SOURCE})
         usage = current_usage.set(TurnUsage(source=SOURCE))
@@ -194,16 +195,23 @@ async def distill(
             changes = parse_changes(raw)
             if changes is None:
                 logger.warning("The learning notes written for %s are unreadable", student.id)
-        except Exception:
-            if not await asyncio.to_thread(charged):
+        except PlanAccessError:
+            raise
+        except Exception as exc:
+            bill = await asyncio.to_thread(ledger.settlement, identity.operation_id, student.id)
+            if not bill["attempts"]:  # 点数不够占之类，模型接口把它包成了普通的调用错误
+                raise PlanAccessError("call_refused", str(exc)) from exc
+            # 占着没结清的也算动了点数：多半会扣，再试一次就可能扣两回。
+            if int(bill["consumed_units"]) + int(bill["held_units"]) == 0:
                 raise
+            cut_off = True
             logger.warning("The learning notes of %s were cut off", student.id, exc_info=True)
         finally:
             current_usage.reset(usage)
             await asyncio.to_thread(
                 ledger.finish_execution, identity, "failed" if changes is None else "settled"
             )
-    return changes or NoteChanges()
+    return None if cut_off else changes or NoteChanges()
 
 
 __all__ = ["SOURCE", "SYSTEM_PROMPT", "distill", "parse_changes"]

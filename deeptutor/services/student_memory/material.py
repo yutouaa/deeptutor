@@ -75,7 +75,7 @@ def _turn_entry(row: sqlite3.Row) -> str:
 
 
 def _practice_entry(row: sqlite3.Row) -> str | None:
-    head = f"[{_day(row['updated_at'])} "
+    head = f"[{_day(row['created_at'])} "
     question = _clip(row["question"], _QUESTION_CHARS)
     if row["question_type"] == CHAT_SAVED_TYPE:
         return f"{head}学生把这道题收进了错题本]\n题目：{question}"
@@ -109,7 +109,7 @@ def collect(db_path: Path, since: Progress, now: float) -> Material | None:
     """上次整理之后的新材料；一条都没有是 ``None``。聊天库读不了抛 ``sqlite3.Error``。"""
     if not db_path.exists():
         return None
-    oldest = now - HISTORY_S
+    oldest = max(now - HISTORY_S, since.forgotten_at)
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as db:
         db.row_factory = sqlite3.Row
@@ -118,14 +118,16 @@ def collect(db_path: Path, since: Progress, now: float) -> Material | None:
             "u.content AS question, u.attachments_json "
             "FROM messages a JOIN messages u ON u.id = a.parent_message_id "
             "JOIN sessions s ON s.id = a.session_id "
-            "WHERE a.role = 'assistant' AND u.role = 'user' AND a.id > ? AND a.created_at >= ? "
+            "WHERE a.role = 'assistant' AND u.role = 'user' AND a.id > ? AND u.created_at >= ? "
             "AND s.deleted_at IS NULL ORDER BY a.id DESC LIMIT ?",
             (since.message_cursor, oldest, _MAX_ROWS),
         ).fetchall()
+        # 按第一次交上来的时间算，不按最后改动：重新打开做完的练习、标「已掌握」都会改到
+        # ``updated_at``，按它算会把旧题当成今天又做错一遍，还再扣一次点数。
         practice = db.execute(
             "SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id = n.session_id "
-            "WHERE n.source = 'deep_question' AND n.updated_at > ? AND n.updated_at >= ? "
-            "AND s.deleted_at IS NULL ORDER BY n.updated_at DESC LIMIT ?",
+            "WHERE n.source = 'deep_question' AND n.created_at > ? AND n.created_at >= ? "
+            "AND s.deleted_at IS NULL ORDER BY n.created_at DESC LIMIT ?",
             (since.quiz_cursor, oldest, _MAX_ROWS),
         ).fetchall()
 
@@ -140,7 +142,7 @@ def collect(db_path: Path, since: Progress, now: float) -> Material | None:
     for row in practice:
         entry = _practice_entry(row)
         if entry:
-            entries.append((row["updated_at"], entry))
+            entries.append((row["created_at"], entry))
     if not entries:
         return None
     return Material(
@@ -148,7 +150,7 @@ def collect(db_path: Path, since: Progress, now: float) -> Material | None:
         count=len(entries),
         last_at=max(stamp for stamp, _ in entries),
         message_cursor=max([since.message_cursor, *(row["id"] for row in turns)]),
-        quiz_cursor=max([since.quiz_cursor, *(row["updated_at"] for row in practice)]),
+        quiz_cursor=max([since.quiz_cursor, *(row["created_at"] for row in practice)]),
     )
 
 
