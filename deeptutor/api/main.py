@@ -295,6 +295,7 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     from deeptutor.modules.services import module_service_callbacks
     from deeptutor.runtime.background_leader import BackgroundLeaderSupervisor
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
+    from deeptutor.services.student_memory.service import StudentMemoryService
     from deeptutor.services.wechat.gateway import WechatGateway
     from deeptutor.services.wechat.runtime import close_ilink_client
 
@@ -302,6 +303,8 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     # 微信机器人网关：和别的后台服务一样只在领导进程里跑；总开关默认关，关着时什么也不做。
     wechat_gateway = WechatGateway(ApplicationTurnRunner(application_container))
     cleanup.push_async_callback(_stop_resource, "wechat client", close_ilink_client)
+    # 自动整理学生的薄弱点和常错题型，也只在领导进程里跑；没有学生账号时什么也不做。
+    student_memory = StudentMemoryService()
     background_supervisor = BackgroundLeaderSupervisor(
         application_container.coordinator,
         application_container.worker_id,
@@ -309,11 +312,13 @@ async def _start_api_services(app, application_container, cleanup, progress_port
             *module_service_callbacks("start", application_container),
             catalog_scheduler.start,
             wechat_gateway.start,
+            student_memory.start,
         ],
         stop_callbacks=[
             *module_service_callbacks("stop", application_container),
             catalog_scheduler.stop,
             wechat_gateway.stop,
+            student_memory.stop,
         ],
         recovery_callback=application_container.recover_once,
         control_callback=_handle_background_command,

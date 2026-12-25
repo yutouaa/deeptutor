@@ -136,6 +136,8 @@
     "/api/auth/profile/avatar",
     "/api/auth/profile/grade",
     "/api/auth/profile/learner-profile",
+    "/api/auth/profile/learning-notes",
+    "/api/auth/profile/learning-notes/{note_id}",
     "/api/auth/profile/parent-link",
     "/api/auth/profile/password",
     "/api/auth/register",
