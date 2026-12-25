@@ -1,7 +1,7 @@
 "use client";
 
 /* Hallmark · component: 套餐页价格核对工作区 · 复用原主题、字体及交互组件。 */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { inputClass } from "@/components/settings/shared";
 import { randomUuid } from "@/lib/random-uuid";
@@ -15,6 +15,8 @@ import { entrySummary, findEntry, type JsonRecord } from "./pricing-summary";
 import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, PricingModelOption } from "./types";
 
 type Kind = "price" | "conversion";
+/** 这一栏正在跑的是哪一件事：按钮照旧都停用，转圈只出现在按下去的那个上。 */
+type Step = "review" | "save" | "resend" | "query";
 /** 价格文本能读成对象就返回对象，读不了（空、坏 JSON、数组）返回 null。 */
 function parseObject(text: string | undefined): JsonRecord | null {
   if (!text?.trim()) return null;
@@ -35,7 +37,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   const [savedPoints, setSavedPoints] = useState("");
   const [review, setReview] = useState<{ request: PricePreviewRequest; preview: PricePreview } | null>(null);
   const [pending, setPending] = useState<Partial<Record<Kind, Pending>>>({});
-  const [busy, setBusy] = useState<Partial<Record<Kind, boolean>>>({});
+  const [busy, setBusy] = useState<Partial<Record<Kind, Step | null>>>({});
   const [canResend, setCanResend] = useState<Partial<Record<Kind, boolean>>>({});
   const [notice, setNotice] = useState<Partial<Record<Kind, string>>>({});
   const [error, setError] = useState("");
@@ -49,6 +51,12 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   const [modelsFailed, setModelsFailed] = useState(false);
   const [form, setForm] = useState<{ seed: JsonRecord | null; edits: Record<string, RowFields> }>({ seed: null, edits: {} });
   const [showIssues, setShowIssues] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  // 打开时整页换成价格页：滚到它的开头，不然停在原来的滚动位置，一眼看到的是表单中间。
+  useLayoutEffect(() => { if (active) sectionRef.current?.scrollIntoView?.({ block: "start" }); }, [active]);
+  // 保存按钮在长页面下面，报错写在顶上：一出现就滚到能看见，不然像是存好了。
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" }); }, [error]);
   const loadModels = useCallback(() => fetchPricingModels().then(result => { setModels(result.models); setModelsFailed(false); }, () => setModelsFailed(true)), []);
   useEffect(() => { if (active) void loadModels(); }, [active, loadModels]);
   const showForm = mode === "form" && !!models;
@@ -101,7 +109,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
     const recovering = !!pending[item.kind];
     if (recovering && (!canResend[item.kind] || pending[item.kind]?.body.operation_id !== item.body.operation_id)) return;
     setCanResend(current => ({ ...current, [item.kind]: false }));
-    setBusy(current => ({ ...current, [item.kind]: true })); setError("");
+    setBusy(current => ({ ...current, [item.kind]: recovering ? "resend" : "save" })); setError("");
     let sent = false;
     try {
       if (!recovering) persist(item.kind, item);
@@ -117,10 +125,10 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
         if (recovering) setError(t(planErrorKey(cause, "Unable to confirm operation")));
       }
       setConfirm(null);
-    } finally { setBusy(current => ({ ...current, [item.kind]: false })); }
+    } finally { setBusy(current => ({ ...current, [item.kind]: null })); }
   };
   const query = async (item: Pending) => {
-    setBusy(current => ({ ...current, [item.kind]: true })); setError("");
+    setBusy(current => ({ ...current, [item.kind]: "query" })); setError("");
     try {
       const operation = await fetchPlanOperation(item.body.operation_id);
       if (operation.operation_id !== item.body.operation_id) return;
@@ -132,7 +140,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
         setNotice(current => ({ ...current, [item.kind]: t("The result is still being confirmed. Query the original operation.") }));
       }
     } catch (cause) { setError(t(planErrorKey(cause, "Unable to confirm operation"))); }
-    finally { setBusy(current => ({ ...current, [item.kind]: false })); }
+    finally { setBusy(current => ({ ...current, [item.kind]: null })); }
   };
   const preview = async () => {
     if (!catalog) return;
@@ -144,7 +152,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
       documentText = JSON.stringify(buildDocument(rows, new Date()));
       setText(documentText);
     }
-    setBusy(current => ({ ...current, price: true })); setError(""); setReview(null);
+    setBusy(current => ({ ...current, price: "review" })); setError(""); setReview(null);
     try {
       try {
         const parsed: unknown = JSON.parse(documentText);
@@ -154,7 +162,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
       const request = { base_price_version: catalog.latest_price_version, expected_revision: catalog.price_revision, document: documentText };
       setReview({ request, preview: await previewPricing(request) });
     } catch (cause) { setError(t(planErrorKey(cause))); }
-    finally { setBusy(current => ({ ...current, price: false })); }
+    finally { setBusy(current => ({ ...current, price: null })); }
   };
   const changeRow = (row: PriceRow, patch: Partial<RowFields>) => {
     setForm(current => ({ ...current, edits: { ...current.edits, [row.key]: { ...pickFields(row), ...patch } } }));
@@ -189,10 +197,12 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
   };
   const pendingRow = (kind: Kind) => {
     const item = pending[kind];
-    return item && <div className="space-y-2 rounded-lg border border-border p-3">
+    // 头一次发送还在路上时先不出这块面板，结果不明才显示（和套餐页同一条规矩）。
+    if (!item || busy[kind] === "save") return null;
+    return <div className="dt-detail-in space-y-2 rounded-lg border border-border p-3">
       <p role="status" aria-live="polite">{t("The result is still being confirmed. Query the original operation.")}</p>
       <p className="break-all text-xs">{item.body.operation_id}</p>
-      <div className="flex flex-wrap gap-2"><Button disabled={busy[kind]} onClick={() => void query(item)}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy[kind] || !canResend[kind]} onClick={() => void submit(item)}>{t("Resend the same operation")}</Button></div>
+      <div className="flex flex-wrap gap-2"><Button disabled={!!busy[kind]} loading={busy[kind] === "query"} onClick={() => void query(item)}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={!!busy[kind] || !canResend[kind]} loading={busy[kind] === "resend"} onClick={() => void submit(item)}>{t("Resend the same operation")}</Button></div>
     </div>;
   };
   if (!active) return null;
@@ -204,9 +214,9 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
     return <div key={index} className="break-words [overflow-wrap:anywhere]"><p>{identity.profile_id} / {identity.model_id}</p><p className="text-xs text-muted-foreground">{entrySummary(baseDocument, previous, t)} → {entrySummary(review.preview.document, current, t)}</p></div>;
   });
   const confirmBusy = confirm === "conversion" ? !!busy.conversion : !!busy.price;
-  return <section hidden={!active} className="min-w-0 space-y-6" aria-label={t("CNY cost prices")}>
+  return <section ref={sectionRef} hidden={!active} className="animate-overlay-in min-w-0 scroll-mt-4 space-y-6" aria-label={t("CNY cost prices")}>
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost prices")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</Button></div>
-    {error && <InlineAlert tone="danger">{error}</InlineAlert>}
+    {error && <div ref={errorRef} className="dt-detail-in scroll-mt-4"><InlineAlert tone="danger">{error}</InlineAlert></div>}
     {!catalog && <p role="status">{t("Pricing versions are unavailable. Refresh before saving.")}</p>}
     <Button variant="secondary" disabled={!!busy.price || !!busy.conversion} onClick={() => { void loadModels(); void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions")))); }}>{t("Refresh pricing versions")}</Button>
     <section className="min-w-0 space-y-4" aria-label={t("Price versions")}>
@@ -226,7 +236,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
         }} /></Field>
         <Field label={t("JSON price document")} hint={t("Use schema_version 1, currency CNY, unit 1M_tokens and entries with source, binding and all five category states.")}><textarea rows={12} className={`${inputClass} min-w-0 resize-y`} value={text} spellCheck={false} onChange={event => { setText(event.target.value); setReview(null); }} /></Field>
         </>}
-        <Button disabled={showForm ? false : !text.trim()} loading={!!busy.price} onClick={() => void preview()}>{t("Validate and review price differences")}</Button>
+        <Button disabled={showForm ? false : !text.trim()} loading={busy.price === "review"} onClick={() => void preview()}>{t("Validate and review price differences")}</Button>
       </fieldset>
       {review && <div className="min-w-0 space-y-4" aria-label={t("Price review")}>
         {!reviewCurrent && <InlineAlert tone="warning">{t("Pricing versions changed. Refresh and preview again before saving.")}</InlineAlert>}

@@ -99,3 +99,19 @@ test.describe("管理员后台：学生账号", () => {
     await context.close();
   });
 });
+
+test.describe("管理员后台：页面", () => {
+  test("比屏幕长的页面能滚到底", async ({ page }) => {
+    // html 和 body 都不滚，全靠后台外壳里那一层；少了它，页面下半截谁也到不了。
+    await signInAdminByApi(page);
+    await page.goto("/admin/plans");
+    const lastSection = page.getByRole("heading", { name: "Student plan operations" });
+    await expect(lastSection).toBeVisible();
+    await expect(page.getByRole("button", { name: "New plan template" })).toBeEnabled();
+    await expect(lastSection).not.toBeInViewport();
+
+    await page.getByRole("main").hover({ position: { x: 200, y: 200 } });
+    await page.mouse.wheel(0, 6000);
+    await expect(lastSection).toBeInViewport();
+  });
+});

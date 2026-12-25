@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminUsersPage from "@/app/(admin)/admin/users/page";
+import { subscribeNotifications } from "@/lib/notifications";
 
 // 管理员用户页上给账号的三个动作：重置密码、停用、恢复，以及新建时随机生成密码。
 // 走真实的页面和真实的 admin-api，只把网络请求换成假服务器，这样请求的路径和内容也一并验证。
@@ -274,6 +275,35 @@ describe("disabling and enabling an account", () => {
     expect(screen.getByRole("button", { name: "Disable lihua" })).toBeInTheDocument();
   });
 
+  it("marks the button as running until the server answers, so it is not pressed twice", async () => {
+    await mount();
+    let done: () => void = () => undefined;
+    mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve(answer(200, { ok: true })); }));
+    const enable = screen.getByRole("button", { name: "Enable lihua" });
+    fireEvent.click(enable);
+    expect(enable).toBeDisabled();
+    expect(enable).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Disable xiaoming" })).toBeEnabled();
+
+    await act(async () => done());
+    expect(await screen.findByRole("button", { name: "Disable lihua" })).toBeEnabled();
+  });
+
+  it("also raises a refusal as a toast: the alert at the top is out of sight further down the list", async () => {
+    const toasts: string[] = [];
+    const stop = subscribeNotifications((toast) => toasts.push(`${toast.tone}: ${toast.message}`));
+    try {
+      await mount();
+      mocks.fetch.mockImplementationOnce(async () => answer(400, { detail: "Could not switch it on" }));
+      fireEvent.click(screen.getByRole("button", { name: "Enable lihua" }));
+      expect(await screen.findByText("Could not switch it on")).toBeInTheDocument();
+      expect(toasts).toEqual(["error: Could not switch it on"]);
+      expect(screen.getByRole("button", { name: "Enable lihua" })).toBeEnabled();
+    } finally {
+      stop();
+    }
+  });
+
   it("says so when the server refuses and leaves the row as it was", async () => {
     mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === "/api/auth/users" && (init?.method ?? "GET") === "GET") return answer(200, ACCOUNTS);
@@ -394,6 +424,42 @@ describe("deleting an account", () => {
 });
 
 describe("the account list", () => {
+  it("stays on screen with its search and selection while it is read again, but cannot be acted on", async () => {
+    await mount();
+    fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "xiao" } });
+    fireEvent.click(screen.getByLabelText("Select xiaoming"));
+    const row = screen.getByText("xiaoming").closest("tr") as HTMLElement;
+
+    let done: () => void = () => undefined;
+    mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve(answer(200, ACCOUNTS)); }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(screen.queryByText("Loading users…")).toBeNull();
+    expect(screen.getByLabelText("Search users")).toHaveValue("xiao");
+    expect(row.isConnected).toBe(true);
+    expect(row.closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
+
+    await act(async () => done());
+    expect(screen.getByText("xiaoming").closest("tr")).toBe(row);
+    expect(row.closest("[inert]")).toBeNull();
+    expect(screen.getByLabelText("Select xiaoming")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Delete selected" })).toBeEnabled();
+  });
+
+  it("reads the open editors again on Refresh, not only the list", async () => {
+    await mount();
+    const row = screen.getByText("wang").closest("tr") as HTMLElement;
+    const grantReads = () => mocks.fetch.mock.calls.filter(([url]) => /\/users\/u3\/grants$/.test(String(url))).length;
+    await act(async () => {
+      fireEvent.click(within(row).getByRole("button", { name: "Manage assignments" }));
+    });
+    await waitFor(() => expect(grantReads()).toBe(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(grantReads()).toBe(2));
+  });
+
   it("does not call a student's access 'not configured': it is fixed by the account type", async () => {
     await mount();
     expect(screen.getAllByText("Fixed by account type")).toHaveLength(2);

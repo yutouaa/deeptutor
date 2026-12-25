@@ -56,7 +56,11 @@ export interface InviteDraft {
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 export const fetchSignupAdmin = () =>
-  requestJson<SignupAdminState>(apiUrl("/api/auth/signup/admin"), { cache: "no-store" });
+  requestJson<SignupAdminState>(apiUrl("/api/auth/signup/admin"), {
+    cache: "no-store",
+    // 撤销、删除邀请码的弹窗要等它回来才关，不能没有尽头。
+    signal: AbortSignal.timeout(15000),
+  });
 
 export const saveSignupSettings = (patch: SettingsPatch) =>
   requestJson<SignupSettings>(apiUrl("/api/auth/signup/settings"), {

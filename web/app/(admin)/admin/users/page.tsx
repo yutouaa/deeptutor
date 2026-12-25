@@ -16,6 +16,7 @@ import {
 import { filterUsersByQuery } from "@/lib/admin-users";
 import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
+import { notify } from "@/lib/notifications";
 import { inputClass, SettingsPageHeader } from "@/components/settings/shared";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
@@ -39,7 +40,11 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [enabling, setEnabling] = useState<readonly string[]>([]);
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  // Part of the open editors' keys: Refresh reads the list again and has to read them again too,
+  // or the next save writes their old state back. Other reloads leave unsaved edits alone.
+  const [editorRound, setEditorRound] = useState(0);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [query, setQuery] = useState("");
@@ -62,6 +67,11 @@ export default function AdminUsersPage() {
     }
   }, [t]);
 
+  const refresh = useCallback(async () => {
+    await load();
+    setEditorRound((round) => round + 1);
+  }, [load]);
+
   useEffect(() => {
     let live = true;
     void fetchAuthStatus().then((status) => {
@@ -82,6 +92,10 @@ export default function AdminUsersPage() {
     };
   }, [router, load]);
 
+  // Later loads keep the list on screen, dimmed: clearing it would drop the search box and the
+  // scroll position for the length of one request.
+  const firstLoad = loading && users.length === 0;
+
   const studentUsers = useMemo(() => users.filter((user) => user.role !== "admin"), [users]);
   const usernames = useMemo(() => users.map((user) => user.username), [users]);
   const filteredUsers = useMemo(() => filterUsersByQuery(studentUsers, query), [studentUsers, query]);
@@ -99,6 +113,13 @@ export default function AdminUsersPage() {
     const expanded = expandedUserId ? users.find((user) => user.id === expandedUserId) : undefined;
     return expanded && expanded.role !== "admin" ? expanded.id : null;
   }, [expandedUserId, users]);
+
+  // The alert stays at the top of the page until the next action; someone further down a long
+  // list cannot see it there, so the same words also come up as a toast.
+  const reportError = useCallback((message: string) => {
+    setActionError(message);
+    notify(message, { tone: "error" });
+  }, []);
 
   const markDisabled = useCallback((username: string, disabled: boolean) => {
     setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, disabled } : u)));
@@ -120,7 +141,7 @@ export default function AdminUsersPage() {
       setConfirmTarget(null);
     } catch (e) {
       setConfirmTarget(null);
-      setActionError(
+      reportError(
         e instanceof Error
           ? t(e.message)
           : kind === "delete"
@@ -145,24 +166,27 @@ export default function AdminUsersPage() {
         await setStudentGrade(user.username, grade);
       } catch (e) {
         setUsers((prev) => prev.map((u) => (u.username === user.username ? { ...u, grade: before } : u)));
-        setActionError(e instanceof Error ? t(e.message) : t("Failed to save the grade"));
+        reportError(e instanceof Error ? t(e.message) : t("Failed to save the grade"));
       }
     },
-    [t],
+    [reportError, t],
   );
 
   // Restoring an account loses nothing, so it needs no confirmation.
   const handleEnable = useCallback(
     async (user: UserRecord) => {
       setActionError("");
+      setEnabling((names) => [...names, user.username]);
       try {
         await setUserDisabled(user.username, false);
         markDisabled(user.username, false);
       } catch (e) {
-        setActionError(e instanceof Error ? e.message : t("Failed to update the account"));
+        reportError(e instanceof Error ? e.message : t("Failed to update the account"));
+      } finally {
+        setEnabling((names) => names.filter((name) => name !== user.username));
       }
     },
-    [markDisabled, t],
+    [markDisabled, reportError, t],
   );
 
   async function handleBatchDeleteConfirm() {
@@ -176,7 +200,7 @@ export default function AdminUsersPage() {
       setShowBatchDeleteConfirm(false);
       await load();
       if (failed.size > 0) {
-        setActionError(
+        reportError(
           t("{{count}} users could not be deleted: {{users}}", {
             count: failed.size,
             users: [...failed].join(", "),
@@ -185,7 +209,7 @@ export default function AdminUsersPage() {
       }
     } catch (e) {
       setShowBatchDeleteConfirm(false);
-      setActionError(e instanceof Error ? e.message : t("Failed to delete users"));
+      reportError(e instanceof Error ? e.message : t("Failed to delete users"));
     } finally {
       setBatchDeleteBusy(false);
     }
@@ -206,7 +230,13 @@ export default function AdminUsersPage() {
 
   return (
     <div className="bg-[var(--background)]">
-      <div className="mx-auto max-w-5xl">
+      {/* The padding lets the last row scroll clear of the selection bar. */}
+      <div
+        className={cn(
+          "mx-auto max-w-5xl",
+          selection.selected.length > 0 && "pb-[calc(6rem+env(safe-area-inset-bottom))]",
+        )}
+      >
         <SettingsPageHeader
           title={t("User Management")}
           description={t("Manage registered accounts")}
@@ -232,7 +262,7 @@ export default function AdminUsersPage() {
                 variant="ghost"
                 size="sm"
                 icon={<RefreshCw aria-hidden size={14} className={loading ? "animate-spin" : ""} />}
-                onClick={load}
+                onClick={() => void refresh()}
                 disabled={loading}
               >
                 {t("Refresh")}
@@ -247,7 +277,13 @@ export default function AdminUsersPage() {
           </InlineAlert>
         )}
 
-        {!loading && !error && studentUsers.length > 0 && (
+        {firstLoad && (
+          <div className="mb-4 flex items-center gap-3">
+            <Skeleton className="h-[42px] flex-1" />
+            <Skeleton className="h-3 w-12" />
+          </div>
+        )}
+        {!firstLoad && !error && studentUsers.length > 0 && (
           <div className="mb-4 flex items-center gap-3">
             <div className="relative flex-1">
               <Search
@@ -279,18 +315,22 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        {!loading && !error && selection.selected.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3">
+        {/* Fixed to the bottom: in the flow it pushed every row down as the first box was ticked,
+            and the next tap landed on the wrong account. From md up it clears the 232px side nav. */}
+        {!firstLoad && !error && selection.selected.length > 0 && (
+          <div className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md animate-pop-in flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-lg md:left-[248px]">
             <span className="text-sm text-[var(--muted-foreground)]">
               {t("{{count}} users selected", { count: selection.selected.length })}
             </span>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={selection.clear}>
+              <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={selection.clear}>
                 {t("Clear selection")}
               </Button>
               <Button
                 variant="danger"
                 size="sm"
+                className="min-h-11 sm:min-h-8"
+                disabled={loading}
                 icon={<Trash2 aria-hidden size={14} />}
                 onClick={() => setShowBatchDeleteConfirm(true)}
               >
@@ -300,8 +340,16 @@ export default function AdminUsersPage() {
           </div>
         )}
 
-        <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm">
-          {loading ? (
+        {/* While the list is read again its rows may be out of date: dimmed, and not to be acted on. */}
+        <div
+          inert={loading && !firstLoad}
+          aria-busy={loading || undefined}
+          className={cn(
+            "overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm transition-opacity",
+            loading && !firstLoad && "opacity-60",
+          )}
+        >
+          {firstLoad ? (
             <div className="divide-y divide-[var(--border)]" role="status">
               <span className="sr-only">{t("Loading users…")}</span>
               {[0, 1, 2].map((row) => (
@@ -351,7 +399,9 @@ export default function AdminUsersPage() {
               rows={filteredUsers}
               currentUser={currentUser}
               selected={selection.selectedSet}
+              enabling={enabling}
               expandedUserId={openUserId}
+              editorRound={editorRound}
               allSelected={allFilteredSelected}
               selectionDisabled={selectableUsernames.length === 0}
               lang={lang}
@@ -368,7 +418,9 @@ export default function AdminUsersPage() {
           )}
         </div>
 
-        <p className="mt-8 text-center text-xs text-[var(--muted-foreground)]">{t("DeepTutor Admin · User Management")}</p>
+        {!firstLoad && (
+          <p className="mt-8 text-center text-xs text-[var(--muted-foreground)]">{t("DeepTutor Admin · User Management")}</p>
+        )}
       </div>
 
       <AccountActionDialog

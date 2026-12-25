@@ -62,6 +62,28 @@ it("upgrades only a saved higher-level version with server delta and CAS", async
   expect(mocks.action.mock.calls[0][0].operation_id).toEqual(expect.any(String));
 });
 
+it("says inside the confirm dialog why an activation did not go through or is not known yet", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+  fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "upgrade" } });
+  fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "higher:3" } });
+  fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Offline source" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+
+  mocks.action.mockRejectedValueOnce(new ApiError({ code: "revision_conflict", message: "changed elsewhere", scope: "network", retryable: false, status: 409 }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(await within(dialog).findByRole("alert")).not.toBeEmptyDOMElement();
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeEnabled());
+
+  mocks.action.mockRejectedValueOnce(new TypeError("lost action response"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(await within(dialog).findByText("The result is still being confirmed. Query the original operation.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeDisabled();
+});
+
 it("unknown activation releases the preview dialog while retaining the original query and blocking new submissions", async () => {
   mocks.action.mockRejectedValueOnce(new TypeError("lost action response"));
   mocks.query.mockResolvedValue({ status: "unknown", result: null });
@@ -620,6 +642,124 @@ it("stays where it is when the link names nobody on the list, or there is no lin
     await screen.findByRole("button", { name: /Higher · v3/ });
     expect(watch.scrolled).toEqual([]);
   } finally { watch.stop(); }
+});
+
+// 存模板时「结果还在确认」只该在结果真的不明时出现；快照照旧在发送之前就存好，按钮照旧全停用。
+const RECOVERY = "The result is still being confirmed. Query the original operation.";
+async function editTemplate() {
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Revised template" } });
+}
+const submitTemplate = () => fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+
+it("keeps the recovery panel off the page while a first save is on its way, with everything locked and the snapshot stored", async () => {
+  const watch = watchScrolling();
+  let answer: (value: unknown) => void = () => undefined;
+  let storedWhenSent: string | null = null;
+  mocks.save.mockImplementationOnce(() => {
+    storedWhenSent = sessionStorage.getItem("dt:plans:pending:admin");
+    return new Promise(resolve => { answer = resolve; });
+  });
+  try {
+    render(<PlansWorkspace />);
+    await editTemplate();
+    submitTemplate();
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(storedWhenSent).toContain(mocks.save.mock.calls[0][0].operation_id);
+    expect(screen.queryByText(RECOVERY)).toBeNull();
+    expect(watch.scrolled).toEqual([]);
+    expectEconomicActionsBlocked();
+    expect(screen.getByRole("button", { name: "Set CNY cost prices" })).toBeDisabled();
+    // 转圈只在按下去的那个按钮上。
+    expect(screen.getByRole("button", { name: "Save template" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Review server preview" })).not.toHaveAttribute("aria-busy");
+    answer({ ...snapshot.plan });
+    await screen.findByText("Plan template saved");
+    expect(screen.queryByText(RECOVERY)).toBeNull();
+    expect(sessionStorage.getItem("dt:plans:pending:admin")).toBeNull();
+  } finally { watch.stop(); }
+});
+
+it("brings the recovery panel into view once a save ends without a known result", async () => {
+  const watch = watchScrolling();
+  mocks.save.mockRejectedValueOnce(new TypeError("lost response"));
+  try {
+    render(<PlansWorkspace />);
+    await editTemplate();
+    submitTemplate();
+    const panel = await screen.findByText(RECOVERY);
+    await waitFor(() => expect(watch.scrolled.some(element => element.contains(panel))).toBe(true));
+    expect(sessionStorage.getItem("dt:plans:pending:admin")).toContain(mocks.save.mock.calls[0][0].operation_id);
+    expectEconomicActionsBlocked();
+  } finally { watch.stop(); }
+});
+
+it("shows the preview spinner on the button that was pressed, not on Save template", async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  mocks.preview.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Higher · v3/ });
+  fireEvent.change(screen.getByLabelText("Student"), { target: { value: "student" } });
+  fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "upgrade" } });
+  fireEvent.change(screen.getByLabelText("Saved enabled version"), { target: { value: "higher:3" } });
+  fireEvent.change(screen.getByLabelText("Actual purchase or approval source"), { target: { value: "Offline source" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review server preview" }));
+  expect(screen.getByRole("button", { name: "Review server preview" })).toHaveAttribute("aria-busy", "true");
+  expect(screen.getByRole("button", { name: "Save template" })).not.toHaveAttribute("aria-busy");
+  expectEconomicActionsBlocked();
+  answer({ action: "upgrade", account_id: "student", template: higher, snapshot, period_id: snapshot.period_id, entitlement_revision: 7, delta_units: "50000000", new_week_remaining_units: "20000000", started_at: snapshot.started_at, expires_at: snapshot.expires_at });
+  await screen.findByRole("dialog", { name: "Confirm plan upgrade" });
+});
+
+it("keeps the reviewed rates on screen while they are read again, and drops them with their digest when that fails", async () => {
+  render(<PlansWorkspace />);
+  await screen.findByRole("button", { name: /Starter · v1/ });
+  fireEvent.click(screen.getByRole("button", { name: /Starter · v1/ }));
+  const review = () => screen.getByRole("button", { name: "Review server-generated rates" });
+  fireEvent.click(review());
+  await waitFor(() => expect(mocks.rates).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(review()).toBeEnabled());
+  const rates = () => screen.getByLabelText("Read-only model rates");
+  expect(rates()).toHaveTextContent("Rate: input: 1");
+  let fail: (cause: unknown) => void = () => undefined;
+  mocks.rates.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));
+  fireEvent.click(review());
+  expect(rates()).toHaveTextContent("Rate: input: 1");
+  expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
+  fail(new TypeError("offline"));
+  await screen.findByRole("alert");
+  expect(rates()).toBeEmptyDOMElement();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Must not be saved" } });
+  fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("opens the pricing page at its top and comes back to the button that opened it", async () => {
+  const watch = watchScrolling();
+  try {
+    render(<PlansWorkspace />);
+    await screen.findByRole("button", { name: /Starter · v1/ });
+    fireEvent.click(screen.getByRole("button", { name: "Set CNY cost prices" }));
+    const region = await screen.findByRole("region", { name: "CNY cost prices" });
+    expect(watch.scrolled).toEqual([region]);
+    fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
+    expect(watch.scrolled.slice(1)).toEqual([screen.getByRole("button", { name: "Set CNY cost prices" })]);
+  } finally { watch.stop(); }
+});
+
+it("keeps the pricing recovery panel away while a first price save is on its way, with its snapshot stored", async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  mocks.priceSave.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  await openPricing(); await reviewPrice();
+  fireEvent.click(screen.getByRole("button", { name: "Save price version" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(mocks.priceSave).toHaveBeenCalledTimes(1));
+  expect(sessionStorage.getItem("dt:plans:pending:admin:price")).toContain(mocks.priceSave.mock.calls[0][0].operation_id);
+  expect(screen.queryByText(RECOVERY)).toBeNull();
+  expect(screen.getByRole("button", { name: "Return to plan draft" })).toBeDisabled();
+  answer({ ...priceVersion, version: "price-v2", revision: 2 });
+  await screen.findByText("Price version saved · price-v2");
 });
 
 it("explains next to the model list why a catalog model cannot be put on a plan", async () => {

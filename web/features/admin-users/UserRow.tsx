@@ -16,6 +16,8 @@ export interface UserRowProps {
   user: UserRecord;
   isSelf: boolean;
   selected: boolean;
+  /** The request to switch this account back on is still running. */
+  enabling: boolean;
   lang: Language;
   onToggleSelect: (username: string) => void;
   onToggleExpand: (userId: string) => void;
@@ -35,6 +37,7 @@ export const UserRow = memo(function UserRow({
   user,
   isSelf,
   selected,
+  enabling,
   lang,
   onToggleSelect,
   onToggleExpand,
@@ -52,7 +55,7 @@ export const UserRow = memo(function UserRow({
 
   return (
     <tr
-      className={`group transition-colors hover:bg-[var(--background)]/50 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-4 max-md:py-3 ${user.disabled ? "opacity-60" : ""}`}
+      className={`group transition-colors hover:bg-background/50 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-4 max-md:py-3 ${user.disabled ? "opacity-60" : ""}`}
     >
       <td className="px-5 py-3.5 max-md:p-0">
         {/* The label pads the 16 px box out to a thumb-sized target. */}
@@ -147,6 +150,7 @@ export const UserRow = memo(function UserRow({
           {!isSelf && (
             <RowAction
               onClick={() => (user.disabled ? onEnable(user) : onDisable(user))}
+              busy={enabling}
               label={
                 user.disabled
                   ? t("Enable {{username}}", { username: user.username })

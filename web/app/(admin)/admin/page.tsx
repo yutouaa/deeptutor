@@ -11,6 +11,7 @@ import { buildSetupSteps, setupComplete, type SetupInput } from "@/features/plan
 import { AttentionPanel, StudentPlanList } from "@/features/plans/StudentPlansOverview";
 import { buildOverviewRows, countOverview } from "@/features/plans/student-plan-state";
 import type { PlanSnapshot } from "@/features/plans/types";
+import { cn, Skeleton } from "@/shared/ui";
 
 function Tile({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
@@ -65,8 +66,10 @@ async function fetchOverview(): Promise<OverviewData> {
 
 export default function AdminOverviewPage() {
   const { t } = useTranslation();
-  // null 表示正在读（首次进来或点了刷新）。
+  // null 表示还没有任何数据（首次进来）；刷新时旧内容留着、变淡，不整页清空。
   const [data, setData] = useState<OverviewData | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -79,8 +82,13 @@ export default function AdminOverviewPage() {
   }, []);
 
   const refresh = useCallback(() => {
-    setData(null);
-    void fetchOverview().then(setData);
+    setRefreshing(true);
+    void fetchOverview().then((next) => {
+      // 这次没读到学生名单：留着上次的整份数据并标明是上次的，不拿空名单盖掉它。
+      setData((current) => (next.usersFailed && current && !current.usersFailed ? current : next));
+      setRefreshFailed(next.usersFailed);
+      setRefreshing(false);
+    });
   }, []);
 
   const loading = data === null;
@@ -88,7 +96,9 @@ export default function AdminOverviewPage() {
   const snapshots = data?.snapshots ?? null;
   const pending = data?.pending ?? null;
   const meters = data?.meters ?? null;
-  const error = data?.usersFailed ?? false;
+  const error = refreshFailed || (data?.usersFailed ?? false);
+  // 屏幕上的数字是上次读到的，不是现在的。
+  const outdated = refreshFailed && data !== null && !data.usersFailed;
 
   const rows = useMemo(
     () => buildOverviewRows((users ?? []).filter((user) => user.role !== "admin"), snapshots),
@@ -113,22 +123,36 @@ export default function AdminOverviewPage() {
           <h1 className="mt-2 font-serif text-2xl font-semibold tracking-tight md:text-3xl">{t("Admin overview")}</h1>
           <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("See every student's plan, remaining points and expiry at a glance. What needs action comes first.")}</p>
         </div>
-        <button type="button" onClick={refresh} disabled={loading} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] disabled:opacity-50">
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />{t("Refresh")}
+        <button type="button" onClick={refresh} disabled={loading || refreshing} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] disabled:opacity-50">
+          <RefreshCw size={15} className={loading || refreshing ? "animate-spin" : ""} />{t("Refresh")}
         </button>
       </header>
 
       {error ? (
-        <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert">
+        <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert">
           <span>{t("Failed to load users")}</span>
-          <button type="button" onClick={refresh} className="font-medium underline">{t("Retry")}</button>
+          <button type="button" onClick={refresh} disabled={refreshing} className="shrink-0 font-medium underline disabled:opacity-50">{t("Retry")}</button>
         </div>
       ) : null}
 
       {loading ? (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-sm text-[var(--muted-foreground)]" role="status">{t("Loading users…")}</div>
+        <div className="space-y-6" role="status">
+          <div className="grid grid-cols-3 gap-2 md:gap-4">
+            {[0, 1, 2].map((tile) => (
+              <Skeleton key={tile} className="h-32 rounded-2xl" />
+            ))}
+          </div>
+          <Skeleton className="h-12 rounded-2xl" />
+          <div className="grid gap-3 md:grid-cols-2">
+            {[0, 1, 2, 3].map((card) => (
+              <Skeleton key={card} className="h-40 rounded-2xl" />
+            ))}
+          </div>
+          <span className="sr-only">{t("Loading users…")}</span>
+        </div>
       ) : (
-        <div className="space-y-6">
+        <div className={cn("animate-overlay-in space-y-6 transition-opacity", (refreshing || outdated) && "opacity-60")} aria-busy={refreshing || undefined}>
+          {outdated ? <p className="text-sm text-[var(--muted-foreground)]" role="status">{t("Last confirmed snapshot")}</p> : null}
           <section className="grid grid-cols-3 gap-2 md:gap-4" aria-label={t("Admin overview")}>
             <Tile
               label={t("Student users")}

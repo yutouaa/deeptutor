@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SignupAdminPage from "@/features/admin-signup/SignupAdminPage";
 import { inviteLink, parsePlanKey, planKey, sellablePlans } from "@/features/admin-signup/model";
 import type { TemplateVersion } from "@/features/plans/types";
+import { subscribeNotifications } from "@/lib/notifications";
 
 // 后台「学生自助注册」页：三档开关、完全开放时的试用套餐和每日上限、邀请码的创建、撤销和删除。
 // 走真实的页面和真实的接口层，只把网络请求换成一台记着状态的假服务器。
@@ -76,6 +77,9 @@ interface World {
   invites: Invite[];
   plansFail?: boolean;
   loadFail?: boolean;
+  /** 撤销先卡在这里不答，直到放行。 */
+  revokeGate?: Promise<void>;
+  revokeFail?: string;
   calls: Array<{ method: string; path: string; body: unknown }>;
 }
 
@@ -127,6 +131,8 @@ function install() {
       }
       const revoke = path.match(/^\/api\/auth\/signup\/invites\/([^/]+)\/revoke$/);
       if (revoke && method === "POST") {
+        await world.revokeGate;
+        if (world.revokeFail) return reply(409, { detail: { code: "invite_conflict", message: world.revokeFail } });
         world.invites = world.invites.map((i) => (i.code === decodeURIComponent(revoke[1]) ? { ...i, status: "revoked" } : i));
         return reply(200, { ok: true });
       }
@@ -368,6 +374,38 @@ describe("making, revoking and deleting codes", () => {
       expect(writes()).toEqual([{ method: "POST", path: "/api/auth/signup/invites/AAAA-BBBB-CCCC/revoke", body: undefined }]),
     );
     await waitFor(() => expect(screen.getAllByText("Invite revoked")).toHaveLength(2));
+  });
+
+  it("keeps the question open, marked as running, until the list shows the change", async () => {
+    let release: () => void = () => undefined;
+    world.revokeGate = new Promise((resolve) => { release = resolve; });
+    await mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke invite code AAAA-BBBB-CCCC" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revoke code" }));
+    const running = await screen.findByRole("button", { name: "Working on it…" });
+    expect(running).toBeDisabled();
+    fireEvent.click(running);
+    expect(writes()).toHaveLength(1);
+
+    release();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getAllByText("Invite revoked")).toHaveLength(2);
+  });
+
+  it("says why a code could not be revoked, on the page and as a toast for someone further down", async () => {
+    const toasts: string[] = [];
+    const stop = subscribeNotifications((toast) => toasts.push(`${toast.tone}: ${toast.message}`));
+    try {
+      world.revokeFail = "That code is already gone";
+      await mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Revoke invite code AAAA-BBBB-CCCC" }));
+      fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revoke code" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("That code is already gone");
+      expect(toasts).toEqual(["error: That code is already gone"]);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    } finally {
+      stop();
+    }
   });
 
   it("deletes a spent code after a confirmation", async () => {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +24,22 @@ vi.mock("next/navigation", () => {
 });
 
 vi.mock("@/features/multi-user/components/GrantEditor", () => ({
-  GrantEditor: ({ userId }: { userId: string }) => <div data-testid="grant-editor">{userId}</div>,
+  GrantEditor: ({ userId, onDirtyChange }: { userId: string; onDirtyChange?: (dirty: boolean) => void }) => {
+    const [draft, setDraft] = useState("");
+    return (
+      <>
+        <div data-testid="grant-editor">{userId}</div>
+        <input
+          aria-label="grant draft"
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            onDirtyChange?.(true);
+          }}
+        />
+      </>
+    );
+  },
 }));
 vi.mock("@/features/multi-user/components/BookPermissionEditor", () => ({
   BookPermissionEditor: () => <div data-testid="book-editor" />,
@@ -112,6 +128,42 @@ describe("the authorization page", () => {
     expect(screen.getByRole("button", { name: /reader/ }).getAttribute("aria-current")).toBe("true");
     expect(screen.getByRole("button", { name: /xiaoming/ }).getAttribute("aria-current")).toBeNull();
     expect(screen.queryByTestId("student-access-note")).toBeNull();
+  });
+
+  it("keeps the list on screen while it reads it again, and starts the editors over once it has", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /teacher1/ }));
+    fireEvent.change(screen.getByLabelText("grant draft"), { target: { value: "half-done" } });
+
+    let answer: (users: unknown) => void = () => undefined;
+    mocks.listUsers.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    // Unsaved work: the refresh asks first.
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard" }));
+
+    expect(screen.queryByText("Loading users…")).toBeNull();
+    const list = screen.getByRole("button", { name: /teacher1/ });
+    expect(screen.getByRole("heading", { name: "teacher1" })).toBeTruthy();
+    // Nothing can be edited until the list is back: the editors are replaced then.
+    expect(list.closest("[inert]")).not.toBeNull();
+
+    await act(async () => answer(USERS));
+    expect(screen.getByRole("button", { name: /teacher1/ })).toBe(list);
+    expect(list.closest("[inert]")).toBeNull();
+    // What was discarded is really gone, not just forgotten by the "unsaved" flag.
+    expect((screen.getByLabelText("grant draft") as HTMLInputElement).value).toBe("");
+  });
+
+  it("drops discarded edits even when the refresh fails", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: /teacher1/ }));
+    fireEvent.change(screen.getByLabelText("grant draft"), { target: { value: "half-done" } });
+    mocks.listUsers.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await act(async () => void fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard" })));
+
+    expect(screen.getByRole("alert").textContent).toContain("Failed to load users");
+    expect((screen.getByLabelText("grant draft") as HTMLInputElement).value).toBe("");
   });
 
   it("says so when there are no accounts to edit", async () => {

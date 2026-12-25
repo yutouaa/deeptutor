@@ -33,6 +33,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const [state, setState] = useState<"checking" | "allowed" | "forbidden">("checking");
   const navRef = useRef<HTMLElement>(null);
+  const navSettledRef = useRef(false);
 
   // 手机上导航是横向滑动的一行：切页后把当前页的标签滑到中间，
   // 否则最右边的「套餐与加包」只露出半个字。平板以上不滚动，这里什么也不做。
@@ -42,7 +43,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (!nav || !current || nav.scrollWidth <= nav.clientWidth) return;
     const navBox = nav.getBoundingClientRect();
     const box = current.getBoundingClientRect();
-    nav.scrollTo({ left: nav.scrollLeft + (box.left - navBox.left) - (navBox.width - box.width) / 2 });
+    // 刚打开时直接就位；之后换页时滑过去，刚点的标签不会突然换个位置。
+    const smooth =
+      navSettledRef.current && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    navSettledRef.current = true;
+    nav.scrollTo({
+      left: nav.scrollLeft + (box.left - navBox.left) - (navBox.width - box.width) / 2,
+      behavior: smooth ? "smooth" : "auto",
+    });
   }, [pathname, state]);
 
   useEffect(() => {
@@ -85,9 +93,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   // 手机上侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是可横向滑动的导航；
   // 平板及以上还是左侧固定栏。DOM 只有一套，靠 grid / flex 在两种宽度间换位置。
+  // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚，平板以上由
+  // 右边的 main 滚。少了这一层，长页面用滚轮和手指都到不了底。
   return (
-    <div className="flex min-h-screen min-w-0 flex-col bg-[var(--background)] text-[var(--foreground)] md:flex-row">
-      <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:flex md:w-[232px] md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-4">
+    <div className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:flex-row md:overflow-hidden">
+      <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:flex md:w-[232px] md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:overflow-y-auto md:px-3 md:py-4">
         <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 md:mb-8" aria-label="DeepTutor">
           <Wordmark height={22} priority />
         </Link>
@@ -96,7 +106,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {nav.map(({ href, key, icon: Icon }) => {
             const active = href === "/admin" ? pathname === href : pathname.startsWith(href);
             return (
-              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors md:gap-3 md:py-2.5 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-[var(--background)]/70 hover:text-[var(--foreground)]"}`}>
+              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors md:gap-3 md:py-2.5 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-background/70 hover:text-[var(--foreground)] active:bg-background/70"}`}>
                 <Icon size={17} strokeWidth={active ? 2 : 1.7} />
                 <span>{t(key)}</span>
               </Link>
@@ -107,7 +117,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <Link href="/" className="whitespace-nowrap text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">{t("Back to learning")}</Link>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 md:overflow-y-auto">
+      <main className="min-w-0 flex-1 max-md:flex-none md:overflow-y-auto md:overscroll-contain">
         <div className="mx-auto w-full max-w-[1280px] px-4 py-5 md:px-8 md:py-8">{children}</div>
       </main>
     </div>

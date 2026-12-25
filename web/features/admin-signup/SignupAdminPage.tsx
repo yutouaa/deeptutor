@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { fetchAdminPlans } from "@/features/plans/api";
 import type { TemplateVersion } from "@/features/plans/types";
 import { normalizeLanguage } from "@/i18n/languages";
+import { notify } from "@/lib/notifications";
 import { Button, cn, EmptyState, Field, InlineAlert, Skeleton } from "@/shared/ui";
 import {
   deleteSignupInvite,
@@ -43,6 +44,7 @@ export default function SignupAdminPage() {
   const [actionError, setActionError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   // 完全开放的试用套餐和每日上限先在表单里改，按「保存」才发。
   const [trialPlan, setTrialPlan] = useState("");
@@ -111,20 +113,28 @@ export default function SignupAdminPage() {
   }
 
   async function runConfirmed() {
-    if (!confirm) return;
+    if (!confirm || confirmBusy) return;
     const action = confirm;
-    setConfirm(null);
     if (action.kind === "open") {
+      setConfirm(null);
       await applySettings({ mode: "open" });
       return;
     }
+    // 弹窗留到列表真的变了再关：先关掉的话，那一行要过两个请求才变，看着像没点上。
+    setConfirmBusy(true);
     setActionError("");
     try {
       if (action.kind === "revoke") await revokeSignupInvite(action.invite.code);
       else await deleteSignupInvite(action.invite.code);
       await load();
     } catch (e) {
-      setActionError(e instanceof Error ? t(e.message) : t("Failed to update the invite code"));
+      const message = e instanceof Error ? t(e.message) : t("Failed to update the invite code");
+      setActionError(message);
+      // 页顶的报错在长列表下面看不见，再弹一条提示。
+      notify(message, { tone: "error" });
+    } finally {
+      setConfirm(null);
+      setConfirmBusy(false);
     }
   }
 
@@ -191,7 +201,7 @@ export default function SignupAdminPage() {
                         "rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60",
                         selected
                           ? "border-[var(--primary)] bg-[var(--accent)]"
-                          : "border-[var(--border)] hover:bg-[var(--accent)]/50",
+                          : "border-[var(--border)] hover:bg-accent/50",
                       )}
                     >
                       <span className="block text-sm font-medium text-[var(--foreground)]">
@@ -322,6 +332,8 @@ export default function SignupAdminPage() {
         open={confirm?.kind === "revoke"}
         title={t("Revoke this invite code?")}
         confirmLabel={t("Revoke code")}
+        busyLabel={t("Working on it…")}
+        busy={confirmBusy}
         tone="danger"
         onConfirm={() => void runConfirmed()}
         onCancel={() => setConfirm(null)}
@@ -332,6 +344,8 @@ export default function SignupAdminPage() {
         open={confirm?.kind === "delete"}
         title={t("Delete this invite code?")}
         confirmLabel={t("Delete")}
+        busyLabel={t("Deleting…")}
+        busy={confirmBusy}
         tone="danger"
         onConfirm={() => void runConfirmed()}
         onCancel={() => setConfirm(null)}

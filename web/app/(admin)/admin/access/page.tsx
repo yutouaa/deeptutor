@@ -12,6 +12,7 @@ import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerPr
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
 import { presetLabel } from "@/features/admin-users/preset-label";
 import { StudentAccessNote } from "@/features/student-shell/StudentAccessNote";
+import { cn } from "@/shared/ui";
 
 type LeaveAction =
   | { kind: "select"; userId: string }
@@ -35,6 +36,8 @@ function AccessWorkspace() {
   });
   const [pendingLeave, setPendingLeave] = useState<LeaveAction | null>(null);
   const [loading, setLoading] = useState(true);
+  // 每次重读名单加一，编进四个编辑器的 key：它们跟着重新取数，点了「放弃」的改动也随之丢掉。
+  const [round, setRound] = useState(0);
   const [error, setError] = useState("");
   const currentUrlRef = useRef("");
   const bypassPopstateRef = useRef(false);
@@ -67,6 +70,7 @@ function AccessWorkspace() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("Failed to load users"));
     } finally {
+      setRound((value) => value + 1);
       setLoading(false);
     }
   }, [requestedId, t]);
@@ -163,14 +167,15 @@ function AccessWorkspace() {
         </button>
       </header>
 
-      {error ? <div className="mb-6 flex items-center justify-between rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert"><span>{t("Failed to load users")}</span><button type="button" onClick={requestRefresh} className="font-medium underline">{t("Retry")}</button></div> : null}
-      {loading ? (
+      {error ? <div className="mb-6 flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert"><span>{t("Failed to load users")}</span><button type="button" onClick={requestRefresh} className="font-medium underline">{t("Retry")}</button></div> : null}
+      {loading && users.length === 0 ? (
         <div role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-12 text-center text-sm text-[var(--muted-foreground)]">{t("Loading users…")}</div>
       ) : users.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] px-6 py-16 text-center"><UserRound className="mx-auto mb-4 text-[var(--muted-foreground)]" size={28} /><p className="font-serif text-xl font-semibold">{t("No student users yet")}</p><p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Create a student account before editing authorization.")}</p></div>
       ) : (
         // 手机上名单在上、详情在下；从 md 起才是左 240px 名单、右详情，不然右栏被挤成一条缝。
-        <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] md:min-h-[560px] md:grid-cols-[240px_minmax(0,1fr)]">
+        // 重读时整块留着、变淡，并且先不让操作：读完编辑器会换成新的，这时改的东西会丢。
+        <div inert={loading} aria-busy={loading || undefined} className={cn("grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-opacity md:min-h-[560px] md:grid-cols-[240px_minmax(0,1fr)]", loading && "opacity-60")}>
           <aside className="min-w-0 border-b border-[var(--border)] bg-[var(--background)]/40 p-3 md:border-b-0 md:border-r">
             <h2 className="px-2 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[var(--muted-foreground)]">{t("Student users")}</h2>
             <div className="mt-2 flex gap-2 overflow-x-auto pb-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
@@ -203,10 +208,10 @@ function AccessWorkspace() {
                   <StudentAccessNote userId={selected.id} />
                 ) : (
                   <div className="space-y-4">
-                    <GrantEditor key={`grant-${selected.id}`} userId={selected.id} lockLearningPolicy={selected.preset === "learner"} onDirtyChange={onGrantDirty} />
-                    <BookPermissionEditor key={`books-${selected.id}`} userId={selected.id} onDirtyChange={onBooksDirty} />
-                    <GuardianRelationshipsEditor key={`guardians-${selected.id}`} learnerId={selected.id} learnerUsername={selected.username} users={users} onDirtyChange={onGuardiansDirty} />
-                    <LearnerProfileEditor key={`profile-${selected.id}`} username={selected.username} onDirtyChange={onProfileDirty} />
+                    <GrantEditor key={`grant-${selected.id}-${round}`} userId={selected.id} lockLearningPolicy={selected.preset === "learner"} onDirtyChange={onGrantDirty} />
+                    <BookPermissionEditor key={`books-${selected.id}-${round}`} userId={selected.id} onDirtyChange={onBooksDirty} />
+                    <GuardianRelationshipsEditor key={`guardians-${selected.id}-${round}`} learnerId={selected.id} learnerUsername={selected.username} users={users} onDirtyChange={onGuardiansDirty} />
+                    <LearnerProfileEditor key={`profile-${selected.id}-${round}`} username={selected.username} onDirtyChange={onProfileDirty} />
                   </div>
                 )}
               </>
