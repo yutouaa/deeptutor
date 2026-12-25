@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { cn } from "@/shared/ui";
 
 /**
  * The one-line reminder under the message box. The same words sit in the
@@ -16,11 +15,14 @@ export function AiNoticeLine() {
   );
 }
 
-/** The longer notice: the same points at self sign-up and on the account page. */
-export function AiNoticeList({ className }: { className?: string }) {
+/**
+ * The longer notice: the same points at self sign-up and on the account page.
+ * The chat page loads this file for the line above, so keep `@/shared/ui` out of it (8 KB more there).
+ */
+export function AiNoticeList({ className }: { className: string }) {
   const { t } = useTranslation();
   return (
-    <ul className={cn("list-disc space-y-1.5 pl-5", className)}>
+    <ul className={`list-disc space-y-1.5 pl-5 ${className}`}>
       <li>
         {t("Answers are written by AI and can be wrong or out of date. Use them to understand the idea, and check anything important against your textbook or teacher.")}
       </li>
