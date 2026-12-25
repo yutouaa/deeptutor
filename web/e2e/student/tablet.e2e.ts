@@ -103,19 +103,24 @@ test.describe("平板：管理员", () => {
     test.describe(name, () => {
       test.use({ viewport, hasTouch: true, isMobile: true });
 
-      test(`${name}拿时用户表不用左右拖，每个操作都看得全、点得到`, async ({ page }) => {
+      test(`${name}拿时用户名单不用左右拖，每个操作都看得全、点得到`, async ({ page }) => {
         const student = await createStudent({ passwordChanged: true });
         await signInAdminByApi(page);
         await page.goto("/admin/users");
-        const row = page.getByRole("row").filter({ hasText: student.username });
+        const row = page.getByRole("listitem").filter({ hasText: student.username });
         await expect(row).toBeVisible();
+        const hidden = await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(hidden, "名单比屏幕宽，右边的按钮要拖才看得见").toBeLessThanOrEqual(1);
 
-        const table = page.getByRole("table");
-        const hidden = await table.evaluate((el) => {
-          const box = el.parentElement!;
-          return box.scrollWidth - box.clientWidth;
-        });
-        expect(hidden, "表格比屏幕宽，右边的按钮要拖才看得见").toBeLessThanOrEqual(1);
+        // 名字和年级上下挨着：点名字点到的就是名字，不会被年级的点击范围盖住。
+        const name = row.getByRole("link", { name: student.username });
+        await name.scrollIntoViewIfNeeded();
+        expect(
+          await name.evaluate((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return document.elementFromPoint(left + width / 2, top + height * 0.75) === el;
+          }),
+        ).toBe(true);
 
         // 年级看得见选的是哪个，不是只露一个字；和「⋯」都够手指点。
         const grade = row.getByLabel(`Grade of ${student.username}`);

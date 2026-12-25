@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Search, Trash2, Upload, UserPlus, Users } from "lucide-react";
+import { Plus, RefreshCw, Search, Trash2, Upload, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fetchAuthStatus } from "@/lib/auth";
 import {
@@ -17,7 +17,8 @@ import { filterUsersByQuery } from "@/lib/admin-users";
 import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
 import { notify } from "@/lib/notifications";
-import { inputClass, SettingsPageHeader } from "@/components/settings/shared";
+import { SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
+import { SettingsPageHeader } from "@/components/settings/shared";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
   AccountActionDialog,
@@ -28,8 +29,8 @@ import { CreateUserDialog } from "@/features/admin-users/CreateUserDialog";
 import { ImportUsersDialog } from "@/features/admin-users/ImportUsersDialog";
 import { ParentLinkDialog } from "@/features/admin-users/ParentLinkDialog";
 import { useUserSelection } from "@/features/admin-users/use-user-selection";
-import { UsersTable } from "@/features/admin-users/UsersTable";
-import { Button, cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
+import { UsersList } from "@/features/admin-users/UsersList";
+import { cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
 
 export default function AdminUsersPage() {
   const router = useRouter();
@@ -48,6 +49,7 @@ export default function AdminUsersPage() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [query, setQuery] = useState("");
+  const [selecting, setSelecting] = useState(false);
   const [showBatchDeleteConfirm, setShowBatchDeleteConfirm] = useState(false);
   const [batchDeleteBusy, setBatchDeleteBusy] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<AccountActionTarget | null>(null);
@@ -60,8 +62,8 @@ export default function AdminUsersPage() {
     setError("");
     try {
       setUsers(await listUsers());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("Failed to load users"));
+    } catch {
+      setError(t("Failed to load users"));
     } finally {
       setLoading(false);
     }
@@ -106,7 +108,25 @@ export default function AdminUsersPage() {
   );
   const allFilteredSelected =
     selectableUsernames.length > 0 && selectableUsernames.every((username) => selection.selectedSet.has(username));
-  const normalizedQuery = query.trim().toLowerCase();
+
+  const stopSelecting = () => {
+    selection.clear();
+    setSelecting(false);
+  };
+
+  // 读不到名单时，搜索和选人也一起收起来：不能对着一份看不见的名单勾选、删除。
+  const hasList = studentUsers.length > 0 && !error;
+  const searching = query.trim() !== "";
+  const disabledCount = studentUsers.filter((user) => user.disabled).length;
+  // 还没读到、读不到的时候也占着这一行，页面不会跳。
+  const summary =
+    firstLoad || error
+      ? "\u00a0"
+      : searching
+        ? t("{{filtered}} of {{total}} users", { filtered: filteredUsers.length, total: studentUsers.length })
+        : disabledCount > 0
+          ? t("{{count}} users, {{disabled}} disabled", { count: studentUsers.length, disabled: disabledCount })
+          : t(studentUsers.length === 1 ? "{{count}} user" : "{{count}} users", { count: studentUsers.length });
 
   // An expanded account that is gone, or turned out to be an admin, has no panel to show.
   const openUserId = useMemo(() => {
@@ -198,6 +218,8 @@ export default function AdminUsersPage() {
       const failed = new Set(result.results.filter((item) => !item.ok).map((item) => item.username));
       selection.keepOnly(failed);
       setShowBatchDeleteConfirm(false);
+      // 都删掉了，选人这件事就做完了；有没删掉的，名字还勾着，留在这里好再试一次。
+      if (failed.size === 0) setSelecting(false);
       await load();
       if (failed.size > 0) {
         reportError(
@@ -222,51 +244,21 @@ export default function AdminUsersPage() {
   );
   const askDisable = useCallback((user: UserRecord) => setConfirmTarget({ kind: "disable", user }), []);
   const askDelete = useCallback((user: UserRecord) => setConfirmTarget({ kind: "delete", user }), []);
-  const { toggle: toggleSelected, setMany: setManySelected } = selection;
-  const toggleAll = useCallback(
-    () => setManySelected(selectableUsernames, !allFilteredSelected),
-    [setManySelected, selectableUsernames, allFilteredSelected],
-  );
-
   return (
     <div className="bg-[var(--background)]">
       {/* The padding lets the last row scroll clear of the selection bar. */}
-      <div
-        className={cn(
-          "mx-auto max-w-5xl",
-          selection.selected.length > 0 && "pb-[calc(6rem+env(safe-area-inset-bottom))]",
-        )}
-      >
+      <div className={cn("mx-auto max-w-5xl", selecting && "pb-[calc(6rem+env(safe-area-inset-bottom))]")}>
         <SettingsPageHeader
-          title={t("User Management")}
-          description={t("Manage registered accounts")}
+          title={t("Student users")}
+          description={summary}
           actions={
             <>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<UserPlus aria-hidden size={14} />}
-                onClick={() => setShowCreateDialog(true)}
-              >
-                {t("Add user")}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Upload aria-hidden size={14} />}
-                onClick={() => setShowImportDialog(true)}
-              >
+              <ToolbarButton icon={Upload} onClick={() => setShowImportDialog(true)}>
                 {t("Import users")}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<RefreshCw aria-hidden size={14} className={loading ? "animate-spin" : ""} />}
-                onClick={() => void refresh()}
-                disabled={loading}
-              >
-                {t("Refresh")}
-              </Button>
+              </ToolbarButton>
+              <ToolbarButton icon={Plus} tone="primary" onClick={() => setShowCreateDialog(true)}>
+                {t("Add user")}
+              </ToolbarButton>
             </>
           }
         />
@@ -277,110 +269,59 @@ export default function AdminUsersPage() {
           </InlineAlert>
         )}
 
-        {firstLoad && (
-          <div className="mb-4 flex items-center gap-3">
-            <Skeleton className="h-[42px] flex-1" />
-            <Skeleton className="h-3 w-12" />
+        <div className="mb-4 flex items-center gap-2">
+          {hasList && (
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              label={t("Search users")}
+              placeholder={t("Search users…")}
+            />
+          )}
+          {firstLoad && <Skeleton className="h-9 flex-1 rounded-full sm:max-w-[300px] [@media(hover:none)]:h-11" />}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <ToolbarButton icon={RefreshCw} spinning={loading} disabled={loading} onClick={() => void refresh()}>
+              {t("Refresh")}
+            </ToolbarButton>
+            {hasList && (
+              <ToolbarButton onClick={selecting ? stopSelecting : () => setSelecting(true)}>
+                {selecting ? t("Cancel") : t("Select")}
+              </ToolbarButton>
+            )}
           </div>
-        )}
-        {!firstLoad && !error && studentUsers.length > 0 && (
-          <div className="mb-4 flex items-center gap-3">
-            <div className="relative flex-1">
-              <Search
-                size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted-foreground)]"
-              />
-              <input
-                type="search"
-                name="search"
-                autoComplete="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("Search users…")}
-                aria-label={t("Search users")}
-                className={cn(inputClass, "pl-9")}
-              />
-            </div>
-            <span className="shrink-0 text-xs text-[var(--muted-foreground)]">
-              {normalizedQuery
-                ? t("{{filtered}} of {{total}}", {
-                    filtered: filteredUsers.length,
-                    total: studentUsers.length,
-                  })
-                : t(studentUsers.length === 1 ? "{{count}} user" : "{{count}} users", {
-                    count: studentUsers.length,
-                  })}
-            </span>
-          </div>
-        )}
-
-        {/* Fixed to the bottom: in the flow it pushed every row down as the first box was ticked,
-            and the next tap landed on the wrong account. From lg up it clears the 232px side nav. */}
-        {!firstLoad && !error && selection.selected.length > 0 && (
-          <div className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md animate-pop-in flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-lg lg:left-[248px]">
-            <span className="text-sm text-[var(--muted-foreground)]">
-              {t("{{count}} users selected", { count: selection.selected.length })}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" className="min-h-11 sm:[@media(hover:hover)]:min-h-8" onClick={selection.clear}>
-                {t("Clear selection")}
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                className="min-h-11 sm:[@media(hover:hover)]:min-h-8"
-                disabled={loading}
-                icon={<Trash2 aria-hidden size={14} />}
-                onClick={() => setShowBatchDeleteConfirm(true)}
-              >
-                {t("Delete selected")}
-              </Button>
-            </div>
-          </div>
-        )}
+        </div>
 
         {/* While the list is read again its rows may be out of date: dimmed, and not to be acted on. */}
         <div
           inert={loading && !firstLoad}
           aria-busy={loading || undefined}
-          className={cn(
-            "overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-sm transition-opacity",
-            loading && !firstLoad && "opacity-60",
-          )}
+          className={cn("transition-opacity", !error && "dt-panel p-2", loading && !firstLoad && "opacity-60")}
         >
           {firstLoad ? (
-            <div className="divide-y divide-[var(--border)]" role="status">
+            <div className="space-y-0.5" role="status">
               <span className="sr-only">{t("Loading users…")}</span>
-              {[0, 1, 2].map((row) => (
-                <div key={row} className="flex items-center gap-3 px-5 py-4">
-                  <Skeleton className="h-8 w-8 rounded-full" />
+              {[0, 1, 2, 3].map((row) => (
+                <div key={row} className="flex min-h-16 items-center [@media(hover:none)]:min-h-20 gap-3.5 px-3 py-2">
+                  <Skeleton className="h-10 w-10 rounded-[13px]" />
                   <div className="flex-1 space-y-2">
                     <Skeleton className="h-3 w-36" />
-                    <Skeleton className="h-2.5 w-24" />
+                    <Skeleton className="h-2.5 w-16" />
                   </div>
-                  <Skeleton className="h-5 w-16 rounded-full" />
+                  <Skeleton className="h-3 w-24 max-sm:hidden" />
                 </div>
               ))}
             </div>
           ) : error ? (
-            <div className="p-4">
-              <InlineAlert tone="danger">{error}</InlineAlert>
-            </div>
+            <InlineAlert tone="danger">{error}</InlineAlert>
           ) : studentUsers.length === 0 ? (
             <EmptyState
               icon={<Users aria-hidden size={20} strokeWidth={1.5} />}
               title={t("No student users yet")}
               description={t("Create a student account before editing authorization.")}
               action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<UserPlus aria-hidden size={14} />}
-                  onClick={() => setShowCreateDialog(true)}
-                >
+                <ToolbarButton icon={Plus} tone="primary" onClick={() => setShowCreateDialog(true)}>
                   {t("Add user")}
-                </Button>
+                </ToolbarButton>
               }
             />
           ) : filteredUsers.length === 0 ? (
@@ -388,25 +329,23 @@ export default function AdminUsersPage() {
               icon={<Search aria-hidden size={20} strokeWidth={1.5} />}
               title={t("No users match “{{query}}”", { query: query.trim() })}
               action={
-                <Button variant="secondary" size="sm" onClick={() => setQuery("")}>
+                <ToolbarButton tone="primary" onClick={() => setQuery("")}>
                   {t("Clear search")}
-                </Button>
+                </ToolbarButton>
               }
             />
           ) : (
-            <UsersTable
+            <UsersList
               allUsers={users}
               rows={filteredUsers}
               currentUser={currentUser}
+              selecting={selecting}
               selected={selection.selectedSet}
               enabling={enabling}
               expandedUserId={openUserId}
               editorRound={editorRound}
-              allSelected={allFilteredSelected}
-              selectionDisabled={selectableUsernames.length === 0}
               lang={lang}
-              onToggleAll={toggleAll}
-              onToggleSelect={toggleSelected}
+              onToggleSelect={selection.toggle}
               onToggleExpand={toggleExpand}
               onSetGrade={handleSetGrade}
               onResetPassword={setResetTarget}
@@ -418,8 +357,24 @@ export default function AdminUsersPage() {
           )}
         </div>
 
-        {!firstLoad && (
-          <p className="mt-8 text-center text-xs text-[var(--muted-foreground)]">{t("DeepTutor Admin · User Management")}</p>
+        {selecting && hasList && (
+          <SelectionBar label={t("{{count}} users selected", { count: selection.selected.length })}>
+            <ToolbarButton
+              disabled={selectableUsernames.length === 0}
+              // 清除的是全部：被搜索挡住、看不见的也不留下。
+              onClick={allFilteredSelected ? selection.clear : () => selection.selectMany(selectableUsernames)}
+            >
+              {allFilteredSelected ? t("Clear selection") : t("Select all")}
+            </ToolbarButton>
+            <ToolbarButton
+              icon={Trash2}
+              tone="danger"
+              disabled={loading || selection.selected.length === 0}
+              onClick={() => setShowBatchDeleteConfirm(true)}
+            >
+              {t("Delete selected")}
+            </ToolbarButton>
+          </SelectionBar>
         )}
       </div>
 

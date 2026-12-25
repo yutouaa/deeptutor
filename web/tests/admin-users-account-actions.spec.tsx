@@ -64,8 +64,16 @@ const ACCOUNTS = [
   { id: "u3", username: "wang", role: "user", created_at: "2026-12-03T00:00:00Z", preset: "standard" },
 ];
 
-/** 标着「已停用」的行。宽屏写在状态列、窄屏写在名字下面，jsdom 里两处都在，所以数行，不数字。 */
-const disabledRows = () => screen.getAllByRole("row").filter((row) => within(row).queryAllByText("Account disabled").length > 0);
+/** 标着「已停用」的行。 */
+const disabledRows = () => screen.getAllByRole("listitem").filter((row) => within(row).queryByText("Account disabled"));
+
+const moreOf = (username: string) => screen.getByRole("button", { name: `More actions for ${username}` });
+
+/** 点一行的「⋯」，再点菜单里的一项。 */
+function choose(username: string, item: string) {
+  fireEvent.click(moreOf(username));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: item }));
+}
 
 function answer(status: number, body: unknown) {
   return { ok: status < 400, status, headers: new Headers(), json: async () => body };
@@ -116,7 +124,7 @@ afterEach(() => {
 describe("resetting a password", () => {
   it("sends the new password for that account and hands back a message for the student", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for xiaoming" }));
+    choose("xiaoming", "Reset password");
     const dialog = screen.getByRole("dialog");
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
@@ -139,7 +147,7 @@ describe("resetting a password", () => {
 
   it("writes the message in the administrator's own language for an ordinary account", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "a-fine-password" },
@@ -153,7 +161,7 @@ describe("resetting a password", () => {
 
   it("refuses a short password without asking the server", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for xiaoming" }));
+    choose("xiaoming", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "short" },
@@ -169,7 +177,7 @@ describe("resetting a password", () => {
   it("shows the server's reason and keeps the form when the reset is refused", async () => {
     serve({ refuseReset: "User not found" });
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for xiaoming" }));
+    choose("xiaoming", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "long-enough-1" },
@@ -185,7 +193,7 @@ describe("resetting a password", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "a-fine-password" },
@@ -203,16 +211,16 @@ describe("resetting a password", () => {
 
   it("closes on Escape or a press outside while it is still the form, and focuses the message once reset", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     await waitFor(() => expect(screen.getByLabelText("New password (≥ 8 chars)")).toHaveFocus());
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     fireEvent.mouseDown(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "a-fine-password" },
@@ -225,7 +233,7 @@ describe("resetting a password", () => {
 
   it("does not throw the one-time password away when the click lands outside the card", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Reset password for wang" }));
+    choose("wang", "Reset password");
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("New password (≥ 8 chars)"), {
       target: { value: "a-fine-password" },
@@ -244,7 +252,7 @@ describe("disabling and enabling an account", () => {
     await mount();
     expect(disabledRows()).toHaveLength(1); // lihua already is
 
-    fireEvent.click(screen.getByRole("button", { name: "Disable xiaoming" }));
+    choose("xiaoming", "Disable");
     const confirm = screen.getByRole("alertdialog");
     expect(confirm).toHaveTextContent("xiaoming will not be able to sign in");
     expect(sent(/\/disabled$/)).toEqual([]); // nothing happens before the answer
@@ -255,65 +263,54 @@ describe("disabling and enabling an account", () => {
       { url: "/api/auth/users/xiaoming/disabled", body: { disabled: true } },
     ]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Enable xiaoming" })).toBeInTheDocument();
+    fireEvent.click(moreOf("xiaoming"));
+    expect(screen.getByRole("menuitem", { name: "Enable" })).toBeInTheDocument();
   });
 
   it("leaves the account alone when the administrator cancels", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Disable xiaoming" }));
+    choose("xiaoming", "Disable");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
     expect(sent(/\/disabled$/)).toEqual([]);
     expect(disabledRows()).toHaveLength(1);
   });
 
-  it("on a tablet, goes through the row's menu and gives the focus back to the row", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("hover: none"),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    }));
-    try {
-      await mount();
-      expect(screen.queryByRole("button", { name: "Disable xiaoming" })).toBeNull();
-      const more = screen.getByRole("button", { name: "More actions for xiaoming" });
-      fireEvent.click(more);
-      fireEvent.click(screen.getByRole("menuitem", { name: "Disable" }));
-
-      const cancel = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" });
-      expect(cancel).toHaveFocus();
-      fireEvent.click(cancel);
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(more).toHaveFocus();
-      expect(sent(/\/disabled$/)).toEqual([]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("gives the focus back to the row's button when the question is answered with Cancel", async () => {
+    await mount();
+    choose("xiaoming", "Disable");
+    const cancel = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(moreOf("xiaoming")).toHaveFocus();
   });
 
   it("restores a disabled account at once, with no question", async () => {
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Enable lihua" }));
+    choose("lihua", "Enable");
 
     await waitFor(() => expect(disabledRows()).toHaveLength(0));
     expect(sent(/\/disabled$/)).toEqual([
       { url: "/api/auth/users/lihua/disabled", body: { disabled: false } },
     ]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Disable lihua" })).toBeInTheDocument();
+    fireEvent.click(moreOf("lihua"));
+    expect(screen.getByRole("menuitem", { name: "Disable" })).toBeInTheDocument();
   });
 
   it("marks the button as running until the server answers, so it is not pressed twice", async () => {
     await mount();
     let done: () => void = () => undefined;
     mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve(answer(200, { ok: true })); }));
-    const enable = screen.getByRole("button", { name: "Enable lihua" });
-    fireEvent.click(enable);
-    expect(enable).toBeDisabled();
-    expect(enable).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByRole("button", { name: "Disable xiaoming" })).toBeEnabled();
+    choose("lihua", "Enable");
+    expect(moreOf("lihua")).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(moreOf("lihua"));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(moreOf("xiaoming")).not.toHaveAttribute("aria-busy");
 
     await act(async () => done());
-    expect(await screen.findByRole("button", { name: "Disable lihua" })).toBeEnabled();
+    expect(moreOf("lihua")).not.toHaveAttribute("aria-busy");
+    expect(disabledRows()).toHaveLength(0);
   });
 
   it("also raises a refusal as a toast: the alert at the top is out of sight further down the list", async () => {
@@ -322,10 +319,11 @@ describe("disabling and enabling an account", () => {
     try {
       await mount();
       mocks.fetch.mockImplementationOnce(async () => answer(400, { detail: "Could not switch it on" }));
-      fireEvent.click(screen.getByRole("button", { name: "Enable lihua" }));
+      choose("lihua", "Enable");
       expect(await screen.findByText("Could not switch it on")).toBeInTheDocument();
       expect(toasts).toEqual(["error: Could not switch it on"]);
-      expect(screen.getByRole("button", { name: "Enable lihua" })).toBeEnabled();
+      expect(moreOf("lihua")).not.toHaveAttribute("aria-busy");
+      expect(disabledRows()).toHaveLength(1);
     } finally {
       stop();
     }
@@ -337,7 +335,7 @@ describe("disabling and enabling an account", () => {
       return answer(400, { detail: "You cannot disable your own account" });
     });
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Disable xiaoming" }));
+    choose("xiaoming", "Disable");
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: "Disable account" }),
     );
@@ -392,7 +390,7 @@ describe("deleting an account", () => {
   it("says that a student's chats and photos are deleted with the account, before anything is sent", async () => {
     serveDeletes();
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+    choose("xiaoming", "Delete");
 
     const confirm = screen.getByRole("alertdialog");
     expect(confirm).toHaveTextContent("together with their chats and photos");
@@ -403,7 +401,7 @@ describe("deleting an account", () => {
   it("does not say that about an ordinary account, whose data is not deleted", async () => {
     serveDeletes();
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Delete wang" }));
+    choose("wang", "Delete");
 
     const confirm = screen.getByRole("alertdialog");
     expect(confirm).toHaveTextContent("and its assignments");
@@ -413,7 +411,7 @@ describe("deleting an account", () => {
   it("sends the delete and takes the account off the list", async () => {
     serveDeletes();
     await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+    choose("xiaoming", "Delete");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete user" }));
 
     await waitFor(() => expect(screen.queryByText("xiaoming")).toBeNull());
@@ -426,7 +424,7 @@ describe("deleting an account", () => {
     await mount();
     expect(disabledRows()).toHaveLength(1); // lihua already is
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete xiaoming" }));
+    choose("xiaoming", "Delete");
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete user" }));
 
     expect(await screen.findByText(PURGE_FAILED)).toBeInTheDocument();
@@ -439,6 +437,7 @@ describe("deleting an account", () => {
   it("tells the administrator in the batch question that students' chats and photos go too", async () => {
     serveDeletes();
     await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
     fireEvent.click(screen.getByLabelText("Select xiaoming"));
     fireEvent.click(screen.getByLabelText("Select wang"));
     fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
@@ -454,8 +453,9 @@ describe("the account list", () => {
   it("stays on screen with its search and selection while it is read again, but cannot be acted on", async () => {
     await mount();
     fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "xiao" } });
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
     fireEvent.click(screen.getByLabelText("Select xiaoming"));
-    const row = screen.getByText("xiaoming").closest("tr") as HTMLElement;
+    const row = screen.getByText("xiaoming").closest("li") as HTMLElement;
 
     let done: () => void = () => undefined;
     mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { done = () => resolve(answer(200, ACCOUNTS)); }));
@@ -468,7 +468,7 @@ describe("the account list", () => {
     expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
 
     await act(async () => done());
-    expect(screen.getByText("xiaoming").closest("tr")).toBe(row);
+    expect(screen.getByText("xiaoming").closest("li")).toBe(row);
     expect(row.closest("[inert]")).toBeNull();
     expect(screen.getByLabelText("Select xiaoming")).toBeChecked();
     expect(screen.getByRole("button", { name: "Delete selected" })).toBeEnabled();
@@ -476,10 +476,10 @@ describe("the account list", () => {
 
   it("reads the open editors again on Refresh, not only the list", async () => {
     await mount();
-    const row = screen.getByText("wang").closest("tr") as HTMLElement;
+    const row = screen.getByText("wang").closest("li") as HTMLElement;
     const grantReads = () => mocks.fetch.mock.calls.filter(([url]) => /\/users\/u3\/grants$/.test(String(url))).length;
     await act(async () => {
-      fireEvent.click(within(row).getByRole("button", { name: "Manage assignments" }));
+      fireEvent.click(within(row).getByRole("button", { name: "Manage assignments: wang" }));
     });
     await waitFor(() => expect(grantReads()).toBe(1));
 
@@ -487,10 +487,27 @@ describe("the account list", () => {
     await waitFor(() => expect(grantReads()).toBe(2));
   });
 
-  it("does not call a student's access 'not configured': it is fixed by the account type", async () => {
+  it("does not call a student's access 'not configured': only an ordinary account has access to set", async () => {
     await mount();
-    expect(screen.getAllByText("Fixed by account type")).toHaveLength(2);
-    expect(screen.getAllByText("Not configured")).toHaveLength(1); // wang, an ordinary account
+    expect(screen.getAllByText(/Not configured/).map((text) => text.closest("li"))).toEqual([
+      screen.getByText("wang").closest("li"),
+    ]);
+  });
+
+  it("writes the two everyday actions of a row in the row, and all of them in its menu", async () => {
+    await mount();
+    const row = within(screen.getByText("xiaoming").closest("li") as HTMLElement);
+    const shortcuts = within(row.getByTestId("row-shortcuts"));
+    expect(shortcuts.getByRole("link", { name: "Set up a plan: xiaoming" })).toHaveAttribute("href", expect.stringContaining("u1"));
+    expect(shortcuts.getByRole("button", { name: "Parent link of xiaoming" })).toBeInTheDocument();
+    fireEvent.click(moreOf("xiaoming"));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Set up a plan",
+      "Parent link",
+      "Reset password",
+      "Disable",
+      "Delete",
+    ]);
   });
 });
 

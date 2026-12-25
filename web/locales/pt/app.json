@@ -7093,7 +7093,6 @@
   "Error code: {{code}}": "Código de erro: {{code}}",
   "Too many failed sign-in attempts. Try again in {{minutes}} min.": "Muitas tentativas de login malsucedidas. Tente novamente em {{minutes}} min.",
   "This account has been disabled. Please contact the administrator.": "Esta conta foi desativada. Entre em contato com o administrador.",
-  "Fixed by account type": "Definido pelo tipo de conta",
   "Account disabled": "Conta desativada",
   "Reset password": "Redefinir senha",
   "Reset password for {{username}}": "Redefinir a senha de {{username}}",

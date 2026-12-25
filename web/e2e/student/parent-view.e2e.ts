@@ -49,8 +49,8 @@ async function ask(page: Page, token: string, question: string) {
 /** 管理员在用户页打开这个学生的家长链接弹窗。 */
 async function openParentDialog(page: Page, student: Student) {
   await page.goto("/admin/users");
-  await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
-  await chooseRowAction(page, student.username, `Parent link of ${student.username}`, "Parent link");
+  await expect(page.getByRole("heading", { level: 1, name: "Student users" })).toBeVisible();
+  await chooseRowAction(page, student.username, "Parent link");
   return page.getByRole("dialog");
 }
 

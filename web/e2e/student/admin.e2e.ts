@@ -6,7 +6,7 @@ import { chooseRowAction, createStudent, signInAdminByApi, signInByApi, signInBy
 async function openUsersPage(page: import("@playwright/test").Page) {
   await signInAdminByApi(page);
   await page.goto("/admin/users");
-  await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Student users" })).toBeVisible();
 }
 
 test.describe("管理员后台：学生账号", () => {
@@ -15,7 +15,7 @@ test.describe("管理员后台：学生账号", () => {
     await openUsersPage(page);
     await expect(page.getByText(student.username, { exact: true })).toBeVisible();
 
-    await chooseRowAction(page, student.username, `Reset password for ${student.username}`, "Reset password");
+    await chooseRowAction(page, student.username, "Reset password");
     const dialog = page.getByRole("dialog");
     const newPassword = "admin-set-pass-7";
     await dialog.locator('input[type="text"]').fill(newPassword);
@@ -75,13 +75,13 @@ test.describe("管理员后台：学生账号", () => {
     await context.close();
   });
 
-  test("停用再启用，状态列跟着变，学生登录也跟着变", async ({ page, browser }) => {
+  test("停用再启用，名单里跟着变，学生登录也跟着变", async ({ page, browser }) => {
     const student = await createStudent({ passwordChanged: true });
     await openUsersPage(page);
-    const row = page.getByRole("row").filter({ hasText: student.username });
+    const row = page.getByRole("listitem").filter({ hasText: student.username });
     await expect(row).not.toContainText("Account disabled");
 
-    await chooseRowAction(page, student.username, `Disable ${student.username}`, "Disable");
+    await chooseRowAction(page, student.username, "Disable");
     // 停用要确认。
     await page.getByRole("alertdialog").getByRole("button", { name: "Disable account" }).click();
     await expect(row).toContainText("Account disabled");
@@ -91,7 +91,7 @@ test.describe("管理员后台：学生账号", () => {
     await signInByForm(studentPage, student.username, student.password);
     await expect(studentPage.getByText(/已停用|has been disabled/)).toBeVisible();
 
-    await chooseRowAction(page, student.username, `Enable ${student.username}`, "Enable");
+    await chooseRowAction(page, student.username, "Enable");
     await expect(row).not.toContainText("Account disabled");
 
     await signInByForm(studentPage, student.username, student.password);
@@ -108,8 +108,9 @@ test.describe("管理员后台：数据总览", () => {
     await signInByApi(studentPage, student);
     await studentPage.goto("/chat");
     const question = "十八加二十四等于多少";
-    await studentPage.locator("textarea").first().fill(question);
-    await studentPage.locator("textarea").first().press("Enter");
+    await studentPage.locator("textarea[placeholder]").first().fill(question);
+    // 点按钮，不按回车：页面还没接管输入框时按下的回车会被吞掉，按钮则等到能点才点。
+    await studentPage.getByRole("button", { name: /^(发送|Send)$/ }).click();
     await expect(studentPage).toHaveURL(/\/chat\/.+/);
 
     await signInAdminByApi(page);

@@ -27,14 +27,9 @@ export function useUserSelection(usernames: readonly string[]) {
     );
   }, []);
 
-  /** Tick every name in `names`, or untick them all when `select` is false. */
-  const setMany = useCallback((names: readonly string[], select: boolean) => {
-    const set = new Set(names);
-    setSelected((current) =>
-      select
-        ? [...current, ...names.filter((name) => !current.includes(name))]
-        : current.filter((username) => !set.has(username)),
-    );
+  /** Tick every name in `names`, on top of what is ticked already. */
+  const selectMany = useCallback((names: readonly string[]) => {
+    setSelected((current) => [...current, ...names.filter((name) => !current.includes(name))]);
   }, []);
 
   const clear = useCallback(() => setSelected([]), []);
@@ -44,5 +39,5 @@ export function useUserSelection(usernames: readonly string[]) {
     setSelected((current) => current.filter((username) => names.has(username)));
   }, []);
 
-  return { selected, selectedSet, toggle, setMany, clear, keepOnly };
+  return { selected, selectedSet, toggle, selectMany, clear, keepOnly };
 }

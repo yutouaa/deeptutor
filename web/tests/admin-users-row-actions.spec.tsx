@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { RowActions, type RowActionSpec } from "@/features/admin-users/RowActions";
 
-// 手机和平板上，一行的操作收在「⋯」里。用鼠标的电脑上那排图标由用户页的几个用例点。
+// 一行的操作收在「⋯」里。从用户页里点它的用例在 `admin-users-account-actions.spec.tsx`。
 
 const router = vi.hoisted(() => ({ push: vi.fn(), prefetch: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -19,7 +19,7 @@ const calls = { reset: vi.fn(), remove: vi.fn() };
 function actions(overrides: Partial<Record<"reset" | "remove", Partial<RowActionSpec>>> = {}): RowActionSpec[] {
   return [
     // 故意把「删除」放在前面：菜单里它总在分隔线下面。
-    { text: "Delete", label: "Delete li", icon: Trash2, onSelect: calls.remove, danger: true, ...overrides.remove },
+    { text: "Delete", icon: Trash2, onSelect: calls.remove, danger: true, ...overrides.remove },
     { text: "Set up a plan", label: "Set up a plan", icon: CreditCard, href: "/admin/plans?user=u1" },
     { text: "Reset password", label: "Reset password for li", icon: KeyRound, onSelect: calls.reset, ...overrides.reset },
   ];
@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 it("opens a named menu with the irreversible action last, below a divider", () => {
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   expect(screen.queryByRole("menu")).toBeNull();
   open();
 
@@ -66,7 +66,7 @@ it("runs the action once, closes, and leaves the focus on the row for the dialog
   calls.reset.mockImplementation(() => {
     focused = document.activeElement;
   });
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   open();
   fireEvent.click(screen.getByRole("menuitem", { name: "Reset password" }));
 
@@ -76,14 +76,14 @@ it("runs the action once, closes, and leaves the focus on the row for the dialog
 });
 
 it("goes to another page for an action that is a link", () => {
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   open();
   fireEvent.click(screen.getByRole("menuitem", { name: "Set up a plan" }));
   expect(router.push).toHaveBeenCalledExactlyOnceWith("/admin/plans?user=u1");
 });
 
 it("closes on Escape, on a press outside, and on Tab, which moves on from the row", () => {
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   open();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
@@ -100,7 +100,7 @@ it("closes on Escape, on a press outside, and on Tab, which moves on from the ro
 });
 
 it("opens where the whole menu fits: below, above, or moved up on a very low screen", () => {
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   const placed = () => {
     open();
     const { top, bottom, right } = screen.getByRole("menu").style;
@@ -119,7 +119,7 @@ it("opens where the whole menu fits: below, above, or moved up on a very low scr
 it("stays open and follows its row when the keyboard slides away or the list moves, until the row is gone", () => {
   screenHeight = 420;
   top = 300;
-  render(<RowActions compact username="li" actions={actions()} />);
+  render(<RowActions username="li" actions={actions()} />);
   open();
   expect(screen.getByRole("menu").style.bottom).toBe("124px");
 
@@ -137,17 +137,17 @@ it("stays open and follows its row when the keyboard slides away or the list mov
 });
 
 it("offers nothing that is not allowed", () => {
-  render(<RowActions compact username="li" actions={actions({ remove: { disabled: true } })} />);
+  render(<RowActions username="li" actions={actions({ remove: { disabled: true } })} />);
   open();
   expect(screen.getByRole("menuitem", { name: "Delete" })).toBeDisabled();
 });
 
 it("does not open while an action is running, and keeps the focus it was given", () => {
   const enable = { text: "Enable", label: "Enable li", icon: UserCheck, onSelect: vi.fn() };
-  const { rerender } = render(<RowActions compact username="li" actions={[enable]} />);
+  const { rerender } = render(<RowActions username="li" actions={[enable]} />);
   open();
   fireEvent.click(screen.getByRole("menuitem", { name: "Enable" }));
-  rerender(<RowActions compact username="li" actions={[{ ...enable, busy: true }]} />);
+  rerender(<RowActions username="li" actions={[{ ...enable, busy: true }]} />);
   expect(trigger()).toHaveAttribute("aria-busy", "true");
   expect(trigger()).toHaveFocus();
   open();

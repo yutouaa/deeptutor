@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, MoreHorizontal, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,93 +10,29 @@ import {
   SessionMenuDivider,
   SessionMenuItem,
 } from "@/components/sessions/SessionActionsMenu";
-import { cn, Tooltip } from "@/shared/ui";
+import { cn } from "@/shared/ui/styles";
 import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 
 export interface RowActionSpec {
   /** 菜单里写的名字。 */
   text: string;
-  /** 图标按钮的提示和读屏名字，带上用户名。 */
-  label: string;
+  /** 直接写在行里时的读屏名字，带上用户名：每行都有同名的按钮。 */
+  label?: string;
   icon: LucideIcon;
   /** 去另一页的写 `href`，在这一页做的写 `onSelect`。 */
   href?: string;
   onSelect?: () => void;
   disabled?: boolean;
   danger?: boolean;
-  /** 正在做：不能再按，图标换成转圈。 */
+  /** 正在做：菜单先打不开，「⋯」换成转圈。 */
   busy?: boolean;
 }
 
-/** 手指点的设备和窄窗口：操作收成一个「⋯」。 */
-export const COMPACT_ACTIONS = "(max-width: 1023.98px), (hover: none)";
-
 /**
- * 一行的操作。用鼠标的电脑上是一排图标（官方用户页的样子，悬停有名字）；手指点的设备和窄窗口
- * 上（`compact`）收成一个「⋯」，和历史记录、对话标题旁边那个是同一种菜单。每行排开五个带框的
- * 按钮，八个学生就是四十个框，名字反而找不着。
+ * 一行的操作，收在一个「⋯」里，和历史记录、对话标题旁边那个是同一种菜单。每行排开五个按钮，
+ * 八个学生就是四十个，名字反而找不着。
  */
-export function RowActions({
-  username,
-  actions,
-  compact,
-}: {
-  username: string;
-  actions: readonly RowActionSpec[];
-  compact: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-end gap-1.5">
-      {compact ? (
-        <RowMenu username={username} actions={actions} />
-      ) : (
-        actions.map((action) => <RowIcon key={action.label} {...action} />)
-      )}
-    </div>
-  );
-}
-
-const ICON_BUTTON =
-  "rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors disabled:cursor-not-allowed disabled:opacity-30";
-const TONE = {
-  default: "hover:bg-[var(--background)] hover:text-[var(--foreground)]",
-  danger: "hover:bg-red-500/10 hover:text-red-500",
-} as const;
-
-/** 一个图标按钮，照官方用户页：名字在悬停提示里。 */
-function RowIcon({
-  label,
-  icon: Icon,
-  href,
-  onSelect,
-  disabled,
-  danger,
-  busy = false,
-}: RowActionSpec) {
-  const className = cn(ICON_BUTTON, TONE[danger ? "danger" : "default"], busy && "disabled:opacity-70");
-  return (
-    <Tooltip label={label} side="top">
-      {href ? (
-        <Link href={href} aria-label={label} className={className}>
-          <Icon size={15} />
-        </Link>
-      ) : (
-        <button
-          type="button"
-          onClick={onSelect}
-          disabled={disabled || busy}
-          aria-busy={busy || undefined}
-          aria-label={label}
-          className={className}
-        >
-          {busy ? <Loader2 aria-hidden size={15} className="animate-spin" /> : <Icon size={15} />}
-        </button>
-      )}
-    </Tooltip>
-  );
-}
-
-function RowMenu({ username, actions }: { username: string; actions: readonly RowActionSpec[] }) {
+export function RowActions({ username, actions }: { username: string; actions: readonly RowActionSpec[] }) {
   const { t } = useTranslation();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -116,8 +51,8 @@ function RowMenu({ username, actions }: { username: string; actions: readonly Ro
         aria-expanded={open}
         aria-label={t("More actions for {{username}}", { username })}
         className={cn(
-          "grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [@media(hover:none)]:h-11 [@media(hover:none)]:w-11",
-          open && "bg-muted text-foreground",
+          "grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--muted-foreground)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] [@media(hover:hover)]:hover:bg-[var(--accent)] [@media(hover:hover)]:hover:text-[var(--foreground)] [@media(hover:none)]:h-11 [@media(hover:none)]:w-11",
+          open && "bg-[var(--accent)] text-[var(--foreground)]",
         )}
       >
         {busy ? <Loader2 aria-hidden size={18} className="animate-spin" /> : <MoreHorizontal aria-hidden size={18} />}
@@ -194,7 +129,7 @@ function Menu({
   };
   const item = (action: RowActionSpec) => (
     <SessionMenuItem
-      key={action.label}
+      key={action.text}
       icon={action.icon}
       label={action.text}
       danger={action.danger}

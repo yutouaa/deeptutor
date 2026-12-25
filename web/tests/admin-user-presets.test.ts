@@ -10,7 +10,7 @@ const adminApi = readFileSync(
 // The page and the components split out of it (table, rows, dialogs) are read as one.
 const usersPage = [
   "app/(admin)/admin/users/page.tsx",
-  "features/admin-users/UsersTable.tsx",
+  "features/admin-users/UsersList.tsx",
   "features/admin-users/UserRow.tsx",
   "features/admin-users/CreateUserDialog.tsx",
   "features/admin-users/ImportUsersDialog.tsx",
