@@ -20,20 +20,29 @@ export function usePeriod(): [number, (days: number) => void] {
 }
 
 /**
- * 读一份按天数算的数据。换时间段或刷新时旧的留着（`loading` 为真时变淡），读失败也不清掉；
- * 慢的旧请求晚到不会盖掉新的。`read` 要是同一个引用。
+ * 读一份数据，`key` 是看哪一份（哪几天、翻到第几条）。换一份或刷新时旧的留着（`loading` 为真时变淡），
+ * 读失败也不清掉；慢的旧请求晚到不会盖掉新的。`read` 要是同一个引用。
+ * 给了 `everyMs` 就隔这么久悄悄重读一次，页面不变淡；切到别的标签页时不读。
  */
-export function useReport<T>(read: (days: number) => Promise<T>, days: number) {
+export function useReport<T, K extends string | number>(read: (key: K) => Promise<T>, key: K, everyMs = 0) {
   const [round, setRound] = useState(0);
+  const [tick, setTick] = useState(0);
   const [state, setState] = useState<{ data: T | null; error: unknown; answered: string }>({
     data: null,
     error: null,
     answered: "",
   });
-  const asked = `${days}:${round}`;
+  const asked = `${key}:${round}`;
+  useEffect(() => {
+    if (!everyMs) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) setTick((value) => value + 1);
+    }, everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
   useEffect(() => {
     let current = true;
-    read(days).then(
+    read(key).then(
       (data) => {
         if (current) setState({ data, error: null, answered: asked });
       },
@@ -44,7 +53,7 @@ export function useReport<T>(read: (days: number) => Promise<T>, days: number) {
     return () => {
       current = false;
     };
-  }, [read, days, asked]);
+  }, [read, key, asked, tick]);
   const loading = state.answered !== asked;
   return {
     data: state.data,

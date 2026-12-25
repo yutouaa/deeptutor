@@ -13,7 +13,7 @@ import { gradeLabel } from "@/features/student-shell/grades";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { botStateText, formatWhen } from "@/features/wechat/copy";
-import { HAIRLINE, META_TEXT } from "@/features/wechat/ui";
+import { META_TEXT } from "@/features/wechat/ui";
 import type { WechatBot } from "@/lib/wechat-api";
 import { ApiError } from "@/shared/api/errors";
 import { cn, InlineAlert } from "@/shared/ui";
@@ -30,7 +30,7 @@ const LINK =
 /** 一行：左边是什么，右边是多少。 */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={cn(HAIRLINE, "flex items-baseline justify-between gap-4 py-2.5 first:border-t-0")}>
+    <div className="flex items-baseline justify-between gap-4 py-1.5">
       <dt className="text-[13px] text-[var(--muted-foreground)]">{label}</dt>
       <dd className="min-w-0 text-right text-[13.5px] font-medium tabular-nums text-[var(--foreground)]">{children}</dd>
     </div>
@@ -86,7 +86,7 @@ function StudySection({ data }: { data: StudentData }) {
   return (
     <SettingSection title={t("Practice in this period")}>
       {study ? (
-        <dl className="pb-1.5">
+        <dl className="pb-3 pt-1">
           <Fact label={t("Practice questions done")}>{count(study.answered)}</Fact>
           <Fact label={t("Right on the first try")}>{count(study.first_try)}</Fact>
           <Fact label={t("Full solutions read in “Solve a problem”")}>{count(study.full_solutions)}</Fact>
@@ -110,7 +110,7 @@ function AccountSection({ data }: { data: StudentData }) {
     : [];
   return (
     <SettingSection title={t("Account and family")}>
-      <dl className="pb-1.5">
+      <dl className="pb-3 pt-1">
         <Fact label={t("Grade")}>{gradeLabel(student.grade) || t("Not set")}</Fact>
         <Fact label={t("Joined")}>{formatWhen(student.created_at, i18n.language) || "—"}</Fact>
         <Fact label={t("Initial password")}>{data.must_change_password ? t("Not changed yet") : t("Already changed")}</Fact>

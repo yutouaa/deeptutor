@@ -91,6 +91,9 @@ jobs:
             deeptutor/services/student_experience.py \
             deeptutor/services/admin_data.py \
             deeptutor/services/admin_data_export.py \
+            deeptutor/services/workbook.py \
+            deeptutor/services/server_load \
+            deeptutor/api/routers/server_load.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \
@@ -102,6 +105,7 @@ jobs:
             tests/multi_user \
             tests/services/plans \
             tests/services/wechat \
+            tests/services/server_load \
             tests/services/test_login_throttle.py \
             tests/services/session/test_append_turn_events.py \
             tests/app/test_subscribe_turn_reads.py \
@@ -129,6 +133,9 @@ jobs:
             deeptutor/services/student_experience.py \
             deeptutor/services/admin_data.py \
             deeptutor/services/admin_data_export.py \
+            deeptutor/services/workbook.py \
+            deeptutor/services/server_load \
+            deeptutor/api/routers/server_load.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \
@@ -140,6 +147,7 @@ jobs:
             tests/multi_user \
             tests/services/plans \
             tests/services/wechat \
+            tests/services/server_load \
             tests/services/test_login_throttle.py \
             tests/services/session/test_append_turn_events.py \
             tests/app/test_subscribe_turn_reads.py \
@@ -192,6 +200,7 @@ jobs:
             tests/services/model_selection \
             tests/services/test_login_throttle.py \
             tests/services/wechat \
+            tests/services/server_load \
             tests/services/session \
             tests/app \
             tests/agents/chat/test_student_tutoring_policy.py \

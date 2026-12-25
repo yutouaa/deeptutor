@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { META_TEXT } from "@/features/wechat/ui";
 import { axisTop, metricText, type MetricKind } from "./model";
+import { useBoxWidth } from "./use-box-width";
 
 /** 官方「练习统计」图的第一个颜色；每次只画一项，所以只用这一个。 */
 export const CHART_COLOR = "#4f70d9";
@@ -41,17 +42,8 @@ function barPath(x: number, y: number, width: number): string {
 export function DailyBars({ days, kind, label }: { days: readonly DayValue[]; kind: MetricKind; label: string }) {
   const { t, i18n } = useTranslation();
   const locale = intlLocale(i18n.language);
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(640);
+  const [box, width] = useBoxWidth<HTMLDivElement>();
   const [picked, setPicked] = useState<string | null>(null);
-
-  useEffect(() => {
-    const node = box.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver((entries) => setWidth(Math.max(240, entries[0].contentRect.width)));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
 
   const found = picked ? days.findIndex((day) => day.date === picked) : -1;
   const index = found < 0 ? days.length - 1 : found;

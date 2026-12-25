@@ -8,13 +8,16 @@ import { statusLabel, statusTone } from "@/features/plans/attempt-status";
 import type { UsageAttempt } from "@/features/plans/types";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { formatWhen } from "@/features/wechat/copy";
-import { HAIRLINE, META_TEXT } from "@/features/wechat/ui";
+import { META_TEXT } from "@/features/wechat/ui";
 import { Button, cn, Skeleton, StatusChip } from "@/shared/ui";
 import { countText, moneyText, pointsText } from "./model";
 import { useReport } from "./use-report";
 
 const PAGE = 20;
 const CELL = "min-w-0 tabular-nums md:py-2.5 md:pl-3 md:text-right md:align-top";
+/** 行和行之间不画线（手机上一张张小卡之间才画），鼠标移上去整行垫一层浅底色。 */
+const ROW =
+  "transition-colors max-md:border-t max-md:border-[color-mix(in_srgb,var(--border)_50%,transparent)] md:hover:bg-muted/50 md:[&>*:first-child]:rounded-l-lg md:[&>*:first-child]:pl-2.5 md:[&>*:last-child]:rounded-r-lg md:[&>*:last-child]:pr-2.5";
 const SMALL = "block text-[12px] leading-5 text-[var(--muted-foreground)]";
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
@@ -31,7 +34,7 @@ function CallRow({ call }: { call: UsageAttempt }) {
   const locale = intlLocale(i18n.language);
   const tokens = (value: number | null) => (value === null ? "—" : countText(value, locale));
   return (
-    <tr className={cn(HAIRLINE, "text-[13px] text-[var(--foreground)] max-md:grid max-md:grid-cols-4 max-md:gap-x-3 max-md:gap-y-1.5 max-md:py-3")}>
+    <tr className={cn(ROW, "text-[13px] text-[var(--foreground)] max-md:grid max-md:grid-cols-4 max-md:gap-x-3 max-md:gap-y-1.5 max-md:py-3")}>
       <th scope="row" className="min-w-0 text-left font-normal tabular-nums max-md:col-span-4 md:py-2.5 md:align-top">
         {formatWhen(call.created_at, i18n.language)}
       </th>
@@ -40,7 +43,12 @@ function CallRow({ call }: { call: UsageAttempt }) {
         <span className={SMALL}>{call.relay_name}</span>
       </td>
       <td className="max-md:col-span-2 max-md:text-right md:py-2.5 md:pl-3 md:align-top">
-        <StatusChip tone={statusTone[call.status]}>{t(statusLabel[call.status])}</StatusChip>
+        {/* 绝大多数都是正常结算的，只写字；要留意的那几条才有颜色。 */}
+        {call.status === "settled" ? (
+          <span className="text-[var(--muted-foreground)]">{t(statusLabel.settled)}</span>
+        ) : (
+          <StatusChip tone={statusTone[call.status]}>{t(statusLabel[call.status])}</StatusChip>
+        )}
         {call.waived ? <span className={SMALL}>{t("Switched to another relay; the student was not charged")}</span> : null}
         {call.manual_action ? <span className={SMALL}>{t("Resolved manually")}</span> : null}
       </td>
@@ -102,15 +110,15 @@ export function RecentCalls({
       {data && data.total === 0 ? <p className={cn(META_TEXT, "py-4")}>{t("Nothing in this period")}</p> : null}
       {data && data.total > 0 ? (
         <div className={cn("transition-opacity", loading && "opacity-60")} aria-busy={loading || undefined}>
-          <table className="w-full max-md:block">
+          <table className="w-full max-md:block md:-mx-2.5 md:w-[calc(100%+1.25rem)]">
             <caption className="sr-only">{t("Every model call")}</caption>
             <thead className="max-md:sr-only">
               <tr className="whitespace-nowrap text-[12px] text-[var(--muted-foreground)]">
-                <th scope="col" className="py-2 text-left font-medium">{t("Time")}</th>
+                <th scope="col" className="py-2 pl-2.5 text-left font-medium">{t("Time")}</th>
                 <th scope="col" className="py-2 pl-3 text-left font-medium">{t("Model")}</th>
                 <th scope="col" className="py-2 pl-3 text-left font-medium">{t("Status")}</th>
                 {columns.map((column) => (
-                  <th key={column} scope="col" className="py-2 pl-3 text-right font-medium">{t(column)}</th>
+                  <th key={column} scope="col" className="py-2 pl-3 text-right font-medium last:pr-2.5">{t(column)}</th>
                 ))}
               </tr>
             </thead>
@@ -121,7 +129,7 @@ export function RecentCalls({
             </tbody>
           </table>
           {data.total > PAGE ? (
-            <div className={cn(HAIRLINE, "flex items-center gap-3 py-3 text-[12.5px] text-[var(--muted-foreground)]")}>
+            <div className={cn("flex items-center gap-3 py-3 text-[12.5px] text-[var(--muted-foreground)]")}>
               <Button size="sm" variant="secondary" disabled={loading || data.from === 0} onClick={() => turnTo(Math.max(0, data.from - PAGE))}>
                 {t("Previous page")}
               </Button>

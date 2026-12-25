@@ -352,6 +352,20 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     except Exception as e:
         logger.warning(f"v1 memory migration failed: {e}")
 
+    # 记录服务器的 CPU、内存和后端停顿，后台「服务器」页看。放在最后：启动时一次次导入
+    # 本来就占着循环，不算停顿。
+    try:
+        from deeptutor.services.server_load.recorder import start_recorder
+
+        load_recorder = await start_recorder(
+            application_container.worker_id,
+            application_container.runtime_registry.owner_turn_count,
+        )
+        if load_recorder is not None:
+            cleanup.push_async_callback(_stop_resource, "server load", load_recorder.stop)
+    except Exception:
+        logger.exception("Server load is not being recorded")
+
 
 async def _close_runtime_clients():
     # Close MCP server connections. Each one owns an AsyncExitStack inside its
@@ -526,6 +540,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 最后加的在最外层：从请求进来到开始应答，一秒不漏。
+from deeptutor.services.server_load.requests import RequestMeterMiddleware  # noqa: E402
+
+app.add_middleware(RequestMeterMiddleware)
+
 # Initialize user directories on startup
 try:
     from deeptutor.services.setup import init_user_directories
@@ -567,6 +586,12 @@ _router_loader.include(
     "deeptutor.api.routers.wechat:router",
     prefix="/api/wechat",
     tags=["wechat"],
+    dependencies=_auth,
+)
+_router_loader.include(
+    "deeptutor.api.routers.server_load:router",
+    prefix="/api/server-load",
+    tags=["server-load"],
     dependencies=_auth,
 )
 # 家长凭链接口令看孩子的使用情况：不用登录，口令自己就是凭据，没有口令认证通过的请求读不到任何东西。
