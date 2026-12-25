@@ -227,7 +227,7 @@ export function UsagePanel() {
       <Field label={t("Group by")}><select className={selectClass} value={groupBy} onChange={event => setGroupBy(event.target.value as UsageGroupBy)}>
         <option value="account">{t("Student")}</option><option value="model">{t("Model")}</option><option value="relay">{t("Relay")}</option>
       </select></Field>
-      <div className="flex items-end xl:justify-end"><ActionButton variant="secondary" loading={busy} onClick={() => void load()}>{t("Refresh")}</ActionButton></div>
+      <div className="flex items-end xl:justify-end"><RefreshButton loading={busy} onClick={() => void load()} /></div>
     </div>
     <SettingSection title={t("Totals")}><div className={cn(SECTION_BODY, "space-y-3")}>
       {first && <div role="status" aria-label={t("Loading")}><Skeleton className="h-11" /></div>}

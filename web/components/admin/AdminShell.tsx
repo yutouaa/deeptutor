@@ -97,7 +97,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // 屏幕矮），平板以上由 main 滚（导航一直在）。少了这一层，长页面用滚轮和手指都到不了底。
   // 正文多宽、左右留多少只在这里定一次（最宽 1024、居中）：各页自己写宽度的话，切页时标题会左右跳。
   return (
-    <div className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:overflow-hidden lg:flex-row">
+    <div data-admin-shell className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:overflow-hidden lg:flex-row">
       <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:px-7 lg:flex lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-3 lg:py-4">
         <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 lg:mb-6 lg:px-2.5" aria-label="DeepTutor">
           <Wordmark height={22} priority />

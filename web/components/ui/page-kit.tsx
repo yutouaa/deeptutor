@@ -105,16 +105,16 @@ export interface Figure {
   bad?: boolean;
 }
 
-/** 一排数字：上面小字写是什么，下面是数。不给每个数各画一个框。 */
+/** 一排总数：上面小字写是什么，下面是数，尺寸照官方用量页那一排。不给每个数各画一个框。 */
 export function Figures({ items, className }: { items: readonly Figure[]; className?: string }) {
   return (
-    <dl className={cn("grid gap-x-4 gap-y-3", className)}>
+    <dl className={cn("grid gap-x-6 gap-y-4", className)}>
       {items.map((item) => (
         <div key={item.label} className="min-w-0">
           <dt className={META_TEXT}>{item.label}</dt>
           <dd
             className={cn(
-              "text-[14px] font-medium tabular-nums",
+              "mt-0.5 text-[20px] font-semibold leading-7 tracking-tight tabular-nums",
               item.bad ? "text-[var(--destructive)]" : "text-[var(--foreground)]",
             )}
           >

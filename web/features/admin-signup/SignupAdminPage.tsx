@@ -206,7 +206,7 @@ export default function SignupAdminPage() {
                       disabled={saving}
                       onClick={() => chooseMode(mode)}
                       className={cn(
-                        "rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60",
+                        "flex flex-col items-start rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60",
                         selected
                           ? "border-[var(--primary)] bg-[var(--accent)]"
                           : "border-[var(--border)] hover:bg-accent/50",

@@ -1,6 +1,6 @@
 "use client";
 
-/* eslint-disable own-pages/theme-color -- 对的绿、错的红、讲解的蓝，和官方答题卡（components/quiz/QuestionCard.tsx）是同一组颜色 */
+/* eslint-disable own-pages/theme-color -- 对的绿、错的红、讲解的蓝，和官方答题卡（components/space/question-bank/QuestionCard.tsx）是同一组颜色 */
 
 import Link, { useLinkStatus } from "next/link";
 import { memo } from "react";
