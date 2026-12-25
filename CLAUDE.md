@@ -105,11 +105,19 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 
 和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；刚打开时前面的回答先按估计的高度占位再逐条量准，量的时候会挪滚动位置，新写的跳转要像 `scrollToChatTurn` 那样看 `lib/chat-row-shift.ts` 里的标记，没量完时直接跳、不用平滑滚动；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
 
+和顺滑有关的几处（方案和前后对比见 PR 说明），改动前先看：
+
+- 对话一旦画出来就不能再撤掉。`ChatWorkspace` 里的 `transcriptOpen` 只能从关变开；第一次提问会把地址从 `/chat` 换成 `/chat/<编号>`，整页重新挂载，新的加载条件不能让学生正看着的问答消失（`e2e/student/chat.e2e.ts` 逐帧盯着）。消息列表用 `messages/lazy-message-list.ts` 里的那个，直接 `React.lazy` 会先白一下。
+- 流式回答先过 `lib/stream-tail.ts` 的 `holdStreamTail`：没写完的公式、表格、链接先压着，写完再出，不让学生看见源码。
+- 重新读取时旧内容留着、变淡，第一次读取用和真内容一样高的 `Skeleton`；读失败不能当成「没有」。转圈只放在按下去的那个按钮上。
+- 问「确定吗」用 `components/ui/useConfirm.tsx`，不用 `window.confirm`。动效的时长和曲线用 `app/globals.css` 里官方那几个（`dt-detail-in`、`animate-overlay-in`、`animate-pop-in`、`--motion-*`），`animate-fade-in` 会留下 transform，不要加在里面有 `position: fixed` 弹窗的层上。脚本里的动画和平滑滚动要自己判断 `prefers-reduced-motion`。
+- html 和 body 都是 `overflow: hidden`，每个外壳要有自己的滚动层；后台的在 `components/admin/AdminShell.tsx`（手机是最外层，电脑是 `main`）。
+
 ## 约定
 
 - 提交信息格式 `<type>: <描述>`（`feat|fix|docs|style|refactor|test|chore`），描述用中文，这也与本 fork 近期历史一致。设置 `git config core.hooksPath scripts/hooks` 后，`scripts/hooks/pre-commit` 会拦截直接提交到 `main`。上游 `CONTRIBUTING.md` 里的 `dev` 分支约定不适用于本 fork。
 - 开发用的技能放在 `.claude/skills/`（会话自动发现）：`webapp-testing`（Playwright 测网页）、`skill-creator`、`frontend-design`、`vercel-react-best-practices`、`web-design-guidelines`。它们是原样搬来的第三方文件，别改里面的内容；来源、许可和各自的注意点（比如 `frontend-design` 只用于新页面，别拿它去重画现有的学生端和后台）见 `.claude/skills/README.md`。`.claude/` 下其余文件仍被 git 忽略。
-- 写新界面沿用官方的设计语言，不另起一套（yu 的要求）。先看官方怎么写：页头、区块、行用官方设置页那批（`web/components/settings/shared.tsx` 的 `SettingsPageHeader`、`SettingSection`、`SettingRow`，开关 `Toggle`，输入框 `inputClass`，嵌套面板 `subPanelClass`），扫码面板照 `components/partners/WeixinQrLogin.tsx`，已关联账号的列表照 `PartnerLinkModal`；官方页面的页头照 `components/layout/FeaturePage.tsx`。**字体一律继承，不写 `font-serif`、`font-sans`、`font-mono` 这类自己指定的**；字号用官方那几档（行标题 14px、说明 13px、按钮和状态 12.5px、附注 12px）；颜色用 `var(--border)` 这类变量，要半透明用 `color-mix(in_srgb,var(--x)_NN%,transparent)`，**不要写 `bg-[var(--x)]/NN`、`border-[var(--x)]/NN`**：这里的颜色变量是十六进制，Tailwind 不会为它生成样式（官方 `shared.tsx` 里有注释专门说这个）。`web/shared/ui` 官方自己也只在个别地方用，不是全站的样子，别拿它当「应用的风格」。手机上按钮不低于 44px、输入框字号 16px（否则 iPhone 一点输入框页面就被放大）；几个同名的按钮要带 `aria-label`。
+- 写新界面沿用官方的设计语言，不另起一套（yu 的要求）。先看官方怎么写：页头、区块、行用官方设置页那批（`web/components/settings/shared.tsx` 的 `SettingsPageHeader`、`SettingSection`、`SettingRow`，开关 `Toggle`，输入框 `inputClass`，嵌套面板 `subPanelClass`），扫码面板照 `components/partners/WeixinQrLogin.tsx`，已关联账号的列表照 `PartnerLinkModal`；官方页面的页头照 `components/layout/FeaturePage.tsx`。**字体一律继承，不写 `font-serif`、`font-sans`、`font-mono` 这类自己指定的**；字号用官方那几档（行标题 14px、说明 13px、按钮和状态 12.5px、附注 12px）；颜色用 `var(--border)` 这类变量，要半透明用 `color-mix(in_srgb,var(--x)_NN%,transparent)`，**不要写 `bg-[var(--x)]/NN`、`border-[var(--x)]/NN`**：这里的颜色变量是十六进制，Tailwind 不会为它生成样式（官方 `shared.tsx` 里有注释专门说这个）；`bg-muted/60`、`border-border/60` 这种用颜色名的可以。`web/shared/ui` 官方自己也只在个别地方用，不是全站的样子，别拿它当「应用的风格」。手机上按钮不低于 44px、输入框字号 16px（否则 iPhone 一点输入框页面就被放大）；几个同名的按钮要带 `aria-label`。
 
 ### Git 工作流（本 fork）
 
