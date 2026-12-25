@@ -52,7 +52,8 @@ function UsageCells({ numbers, activeDays }: { numbers: UsageNumbers; activeDays
             })}
           </span>
         ) : null}
-        {tokens !== null && numbers.tokens_unknown > 0 ? (
+        {/* 多半和费用未知的是同一批调用，那就只在费用下面说一次。 */}
+        {tokens !== null && numbers.tokens_unknown > 0 && numbers.tokens_unknown !== numbers.cost_unknown ? (
           <span className={SMALL}>{t("{{n}} not known", { n: countText(numbers.tokens_unknown, locale) })}</span>
         ) : null}
       </Cell>
