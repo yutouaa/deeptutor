@@ -14,10 +14,12 @@ import {
   MessageCircle,
   UserPlus,
   Gauge,
+  ChartColumn,
 } from "lucide-react";
 
 const nav = [
   { href: "/admin", key: "Admin overview", icon: LayoutDashboard },
+  { href: "/admin/data", key: "Data overview", icon: ChartColumn },
   { href: "/admin/users", key: "Student users", icon: Users },
   { href: "/admin/signup", key: "Student sign-up", icon: UserPlus },
   { href: "/admin/access", key: "Authorization", icon: ShieldCheck },
@@ -92,7 +94,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   // 手机和竖着拿的平板（1024 以下）侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是
-  // 导航，手机上可横向滑动，平板上七个标签正好排满一行。平板竖屏留 232px 给侧栏的话，
+  // 导航，手机上可横向滑动；平板上不画图标，八个标签才排得下一行。平板竖屏留 232px 给侧栏的话，
   // 表格就只剩 500 多。1024 起还是左侧固定栏。DOM 只有一套，靠 grid / flex 换位置。
   // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚（顶部跟着滚走，
   // 屏幕矮），平板以上由 main 滚（导航一直在）。少了这一层，长页面用滚轮和手指都到不了底。
@@ -108,7 +110,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             const active = href === "/admin" ? pathname === href : pathname.startsWith(href);
             return (
               <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors sm:max-lg:gap-1.5 sm:max-lg:px-2.5 sm:max-lg:text-[13px] lg:gap-3 lg:py-2.5 [@media(hover:none)]:min-h-11 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-background/70 hover:text-[var(--foreground)] active:bg-background/70"}`}>
-                <Icon size={17} strokeWidth={active ? 2 : 1.7} />
+                <Icon size={17} strokeWidth={active ? 2 : 1.7} className="sm:max-lg:hidden" />
                 <span>{t(key)}</span>
               </Link>
             );

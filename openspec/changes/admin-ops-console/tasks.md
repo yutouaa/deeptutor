@@ -45,3 +45,12 @@
 - [x] 7.1 `PlanStore.turn_log`、`services/student_experience.py`、`GET /api/plans/admin/experience?days=`（只有管理员）
 - [x] 7.2 后台页 `/admin/experience`（`web/features/admin-experience/`），侧栏多一项；文案只补 en（源串）和 zh
 - [x] 7.3 测试：`tests/services/plans/test_student_experience.py`、`web/tests/admin-experience-page.spec.tsx`；用真后端的数据在电脑和手机尺寸上看过
+
+## 8. 数据总览页
+
+- [x] 8.1 `PlanStore.call_log`、`last_asked`，`services/admin_data.py`，`GET /api/plans/admin/data?days=`、`/admin/data/students/{account_id}`（只有管理员）
+- [x] 8.2 后台页 `/admin/data` 和 `/admin/data/<账号id>`（`web/features/admin-data/`），侧栏多一项；总览、学生体验、用户三页的学生名字链过去；文案只补 en（源串）和 zh
+- [x] 8.3 `GET /api/plans/admin/data/export`（`services/admin_data_export.py`），五张表
+- [x] 8.4 「用量与费用」页加输入、输出 Token，模型和中转站写名字
+- [x] 8.5 测试：`tests/services/plans/test_admin_data.py`、`tests/api/test_plans.py`、`web/tests/admin-data-pages.spec.tsx`、`web/e2e/student/admin.e2e.ts`；用 1,600 多次假提问在手机、平板、电脑尺寸上看过
+- [ ] 8.6 收入和毛利：等 yu 定收款怎么记账

@@ -1,7 +1,7 @@
 """给家长看的「做题情况」：最近 7 天独立做对几道练习题，看了几次完整解答。
 
-只有三个数，没有题目、作答和聊天内容。家长网页（``services/parent_view.py``）和微信里的家长简报
-（``services/wechat/reports.py``）用同一套数：
+只有三个数，没有题目、作答和聊天内容。家长网页（``services/parent_view.py``）、微信里的家长简报
+（``services/wechat/reports.py``）和后台的学生汇总页（``services/admin_data.py``，天数可选）用同一套数：
 
 * **练习题**来自学生自己聊天库里出题卡片留下的记录。「独立做对」指第一次提交就答对；卡片提交后会
   亮出答案，所以改过答案再对的不算（``notebook_entries.answer_changed``）。还没批改出对错的题
@@ -73,10 +73,10 @@ class StudySummary:
     days: int = STUDY_DAYS
 
 
-def _window(now: float) -> tuple[float, float]:
-    """最近 7 个日历日（北京时间）的起点和终点（时间戳）。"""
+def _window(now: float, days: int = STUDY_DAYS) -> tuple[float, float]:
+    """最近 ``days`` 个日历日（北京时间，含今天）的起点和终点（时间戳）。"""
     today = datetime.fromtimestamp(now, LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
-    return (today - timedelta(days=STUDY_DAYS - 1)).timestamp(), now
+    return (today - timedelta(days=days - 1)).timestamp(), now
 
 
 def practice_result(row: Mapping[str, Any]) -> bool | None:
@@ -103,8 +103,10 @@ def count_practice(rows: Iterable[Mapping[str, Any]]) -> tuple[int, int]:
     return answered, first_try
 
 
-def count_full_solutions(history: Iterable[Mapping[str, Any]], now: float) -> int:
-    since, until = _window(now)
+def count_full_solutions(
+    history: Iterable[Mapping[str, Any]], now: float, days: int = STUDY_DAYS
+) -> int:
+    since, until = _window(now, days)
     count = 0
     for item in history:
         if item.get("mode") != FULL_SOLUTION_MODE or item.get("outcome") != _ANSWERED:
@@ -125,9 +127,9 @@ def student_chat_db(student_id: str) -> Path:
     return get_path_service_for_scope(scope).get_chat_history_db()
 
 
-def _practice_rows(db_path: Path, now: float) -> list[sqlite3.Row]:
+def _practice_rows(db_path: Path, now: float, days: int) -> list[sqlite3.Row]:
     """只读打开学生的聊天库，只取判对错要用的几列，不取题目和作答。"""
-    since, until = _window(now)
+    since, until = _window(now, days)
     uri = f"{db_path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, timeout=5.0)) as conn:
         conn.row_factory = sqlite3.Row
@@ -140,7 +142,7 @@ def _practice_rows(db_path: Path, now: float) -> list[sqlite3.Row]:
 
 
 def build_study_summary(
-    student_id: str, history: Iterable[Mapping[str, Any]], now: float
+    student_id: str, history: Iterable[Mapping[str, Any]], now: float, days: int = STUDY_DAYS
 ) -> StudySummary | None:
     """``history`` 是 ``PlanStore.turn_history`` 的结果。聊天库读不了时是 ``None``：不报假的 0。"""
     db_path = student_chat_db(student_id)
@@ -148,7 +150,7 @@ def build_study_summary(
     # 学生还没聊过天就没有聊天库，那就是真的 0。
     if db_path.exists():
         try:
-            rows = _practice_rows(db_path, now)
+            rows = _practice_rows(db_path, now, days)
         except sqlite3.Error:
             logger.warning("Could not read the practice record of %s", student_id, exc_info=True)
             return None
@@ -156,7 +158,8 @@ def build_study_summary(
     return StudySummary(
         answered=answered,
         first_try=first_try,
-        full_solutions=count_full_solutions(history, now),
+        full_solutions=count_full_solutions(history, now, days),
+        days=days,
     )
 
 

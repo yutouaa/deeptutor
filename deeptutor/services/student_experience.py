@@ -144,7 +144,8 @@ def _seconds(value: object) -> float | None:
     return moment.replace(tzinfo=moment.tzinfo or timezone.utc).timestamp()
 
 
-def _outcome(turn: Mapping[str, Any]) -> Outcome:
+def turn_outcome(turn: Mapping[str, Any]) -> Outcome:
+    """``PlanStore.turn_log`` 里的一次提问答成了没有。"""
     if turn["outcome"] in {"completed", "cancelled"}:
         return turn["outcome"]
     return "failed" if turn["outcome"] or turn["finished_at"] else "running"
@@ -157,7 +158,7 @@ def _question(turn: Mapping[str, Any], calls: _Calls) -> TroubledQuestion:
     return TroubledQuestion(
         started_at=turn["started_at"],
         mode=turn["mode"],
-        outcome=_outcome(turn),
+        outcome=turn_outcome(turn),
         wait_seconds=None if first_word is None else max(first_word - asked, 0.0),
         total_seconds=None if finished is None else max(finished - asked, 0.0),
         relays=len(turn["relays"]),
@@ -188,6 +189,31 @@ def _numbers(questions: Iterable[TroubledQuestion], calls: Iterable[_Calls]) -> 
     }
 
 
+def _student(
+    user: Mapping[str, Any], turns: Iterable[Mapping[str, Any]], since: float
+) -> tuple[StudentExperience, list[TroubledQuestion], _Calls]:
+    calls = _read_calls(_usage_db(user["id"]), since)
+    questions = [_question(turn, calls) for turn in turns]
+    troubles = [q for q in questions if q.outcome == "failed" or _is_slow(q)]
+    row = StudentExperience(
+        account_id=user["id"],
+        username=user["username"],
+        disabled=bool(user.get("disabled")),
+        last_asked_at=questions[-1].started_at if questions else None,
+        unreadable=calls.unreadable,
+        troubles=troubles[: -MAX_TROUBLES - 1 : -1],  # 最近的在前
+        **_numbers(questions, [calls]),
+    )
+    return row, questions, calls
+
+
+def student_experience(
+    user: Mapping[str, Any], turns: Iterable[Mapping[str, Any]], since: float
+) -> StudentExperience:
+    """一个学生 ``since``（时间戳）以来的情况；``turns`` 是他自己的 ``PlanStore.turn_log``。"""
+    return _student(user, turns, since)[0]
+
+
 def build_experience_report(days: int, now: float | None = None) -> ExperienceReport:
     """最近 ``days`` 个 24 小时里每个学生的情况；没答成或等得久的排在前面。"""
     from deeptutor.multi_user.identity import list_user_info
@@ -204,22 +230,10 @@ def build_experience_report(days: int, now: float | None = None) -> ExperienceRe
     for user in list_user_info():
         if user.get("preset") != "student":
             continue
-        calls = _read_calls(_usage_db(user["id"]), since)
-        questions = [_question(turn, calls) for turn in turns.get(user["id"], [])]
+        row, questions, calls = _student(user, turns.get(user["id"], []), since)
         everyone += questions
         every_call.append(calls)
-        troubles = [q for q in questions if q.outcome == "failed" or _is_slow(q)]
-        students.append(
-            StudentExperience(
-                account_id=user["id"],
-                username=user["username"],
-                disabled=bool(user.get("disabled")),
-                last_asked_at=questions[-1].started_at if questions else None,
-                unreadable=calls.unreadable,
-                troubles=troubles[: -MAX_TROUBLES - 1 : -1],  # 最近的在前
-                **_numbers(questions, [calls]),
-            )
-        )
+        students.append(row)
     students.sort(key=lambda s: s.last_asked_at or "", reverse=True)
     students.sort(key=lambda s: (-s.failed, -s.slow))
     return ExperienceReport(
@@ -230,4 +244,11 @@ def build_experience_report(days: int, now: float | None = None) -> ExperienceRe
     )
 
 
-__all__ = ["SLOW_SECONDS", "ExperienceReport", "StudentExperience", "build_experience_report"]
+__all__ = [
+    "SLOW_SECONDS",
+    "ExperienceReport",
+    "StudentExperience",
+    "build_experience_report",
+    "student_experience",
+    "turn_outcome",
+]

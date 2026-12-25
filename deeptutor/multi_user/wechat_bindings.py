@@ -164,7 +164,7 @@ def _read_json(path: Path, default: dict[str, Any]) -> dict[str, Any]:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return default
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise BindingStorageError(f"cannot read {path.name}") from exc
     try:
         data = json.loads(text)

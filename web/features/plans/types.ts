@@ -123,6 +123,9 @@ export interface UsageBucket {
   waived: number;
   /** Those of `waived` whose real usage never came back; not in `cost_cny`. */
   waived_unknown: number;
+  /** Input includes the cached part; calls whose final usage was never read add nothing. */
+  /** 空表示这一组没有一次读到最终用量。 */
+  input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null;
   consumed_units: Units; cost_cny: string | null;
 }
 export interface UsageSummary {
@@ -133,13 +136,17 @@ export type AttemptStatus = "reserved" | "dispatching" | "pending_reconciliation
 export interface UsageAttempt {
   attempt_id: string; operation_id: string; account_id: string; username: string | null;
   profile_id: string; model_id: string; meter_id: string; status: AttemptStatus;
+  /** What the administrator called them in the model catalog. */
+  model_name: string; relay_name: string;
+  /** Null when the final usage was never read. */
+  input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null;
   upper_bound_units: Units; consumed_units: Units; cost_cny: string | null;
   created_at: string | null; settled_at: string | null; pending_reason: string | null;
   manual_action: PendingAction | null; waived: boolean;
 }
 export interface UsageAttempts { total: number; currency: "CNY"; items: UsageAttempt[] }
 export interface RelayStatus {
-  profile_id: string; model_id: string; balance_ratio: number | null; balance_age_seconds: number | null;
+  profile_id: string; model_id: string; relay_name: string; model_name: string; balance_ratio: number | null; balance_age_seconds: number | null;
   unavailable_seconds: number; unavailable_reason: string | null; server_errors: number;
   rate_limits: number; average_seconds: number | null; samples: number; consecutive_failures: number;
 }

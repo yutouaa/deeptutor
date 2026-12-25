@@ -915,6 +915,9 @@ def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(recei
         "/plans/admin/usage/attempts",
         "/plans/admin/relays",
         "/plans/admin/experience",
+        "/plans/admin/data",
+        "/plans/admin/data/export",
+        "/plans/admin/data/students/student",
     ]
     case.actor[0] = "student"
     for path in reads:
@@ -953,6 +956,15 @@ def test_admin_ops_endpoints_require_admin_and_resolve_one_pending_attempt(recei
     assert isinstance(case.client.get("/plans/admin/relays").json(), list)
     assert case.client.get("/plans/admin/experience", params={"days": 30}).json()["days"] == 30
     assert case.client.get("/plans/admin/experience", params={"days": 0}).status_code == 422
+    seen = case.client.get("/plans/admin/data", params={"days": 30}).json()
+    assert seen["days"] == len(seen["daily"]) == 30
+    for days in (0, 91):
+        assert case.client.get("/plans/admin/data", params={"days": days}).status_code == 422
+    missing = case.client.get("/plans/admin/data/students/nobody")
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "account_missing"
+    exported = case.client.get("/plans/admin/data/export")
+    assert exported.content[:2] == b"PK" and "no-store" in exported.headers["cache-control"]
+    assert exported.headers["content-disposition"].endswith('.xlsx"')
 
 
 def test_admin_says_why_a_catalog_model_cannot_be_sold(api, monkeypatch):
