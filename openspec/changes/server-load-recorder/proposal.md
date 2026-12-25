@@ -13,7 +13,7 @@
 
 ## 怎么做
 
-- `deeptutor/services/server_load/`：`probe.py` 读 `/proc` 和 cgroup（不加依赖，读不到的是空，不当成 0）；`recorder.py` 是单独的一个线程，事件循环停住时它还在走，所以能看到停在哪一行；`requests.py` 是最外层的中间件，只记到「开始应答」为止；`store.py` 存在 `data/system/server-load/load.sqlite3`。
+- `deeptutor/services/server_load/`：`probe.py` 读 `/proc` 和 cgroup（不加依赖，读不到的是空，不当成 0）；`recorder.py` 是单独的一个线程，事件循环停住时它还在走，所以能看到停在哪一行；`requests.py` 是紧贴着 CORS 里面的中间件，只记到「开始应答」为止；`store.py` 存在 `data/system/server-load/load.sqlite3`。
 - 明细留 7 天，5 分钟一条的汇总留 60 天，现场留 90 天，约 50 MB，不进备份。
 - 占用：约 0.25% 个核、多 0.8 MB 内存、每秒写盘约 1 KB（云端机器实测，150 个进程）。
 - 记录出错只写日志，不影响回答。退路：环境变量 `DEEPTUTOR_LOAD_RECORDER=off`。

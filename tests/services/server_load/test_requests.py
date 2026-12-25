@@ -71,11 +71,15 @@ def test_a_request_is_over_once_the_answer_starts_or_breaks(metered):
 
 
 def test_the_whole_app_meters_its_own_routes():
-    """中间件在最外层、路由是后来才认出来的：真的应用上也写得出接口的样子。"""
+    """中间件在路由外面、路由是后来才认出来的：真的应用上也写得出接口的样子。"""
     from deeptutor.api.main import app
     from deeptutor.services.server_load.requests import request_meter
 
-    assert app.user_middleware[0].cls is RequestMeterMiddleware
+    # CORS 必须在最外层（test_security_guard.py 守着），计时紧挨着它，别的检查花的时间都算得进来。
+    assert [one.cls.__name__ for one in app.user_middleware[:2]] == [
+        "CORSMiddleware",
+        RequestMeterMiddleware.__name__,
+    ]
     request_meter.take()
     TestClient(app, raise_server_exceptions=False).get("/api/parent-view/not-a-real-token")
     taken = request_meter.take()

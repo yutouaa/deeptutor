@@ -83,7 +83,7 @@ request_meter = RequestMeter()
 
 
 class RequestMeterMiddleware:
-    """放在最外层，把每个网页请求从进来到开始应答的时间记下来。探活的请求不算。"""
+    """放在 CORS 里面、别的中间件外面，把每个网页请求从进来到开始应答的时间记下来。探活的请求不算。"""
 
     def __init__(self, app: Any, meter: RequestMeter = request_meter) -> None:
         self.app = app

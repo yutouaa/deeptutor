@@ -529,6 +529,12 @@ async def selective_access_log(request, call_next):
     return response
 
 
+# 「服务器」页的请求计时：从进来到开始应答，前面那些检查花的时间也算在内。要加在 CORS 之前，
+# CORS 必须留在最外层（见上面的说明）。
+from deeptutor.services.server_load.requests import RequestMeterMiddleware  # noqa: E402
+
+app.add_middleware(RequestMeterMiddleware)
+
 _cors_settings = _build_cors_settings()
 logger.info(
     "CORS configured: mode=%s allow_origins=%s allow_origin_regex=%s",
@@ -544,11 +550,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# 最后加的在最外层：从请求进来到开始应答，一秒不漏。
-from deeptutor.services.server_load.requests import RequestMeterMiddleware  # noqa: E402
-
-app.add_middleware(RequestMeterMiddleware)
 
 # Initialize user directories on startup
 try:
