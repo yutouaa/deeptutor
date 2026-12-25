@@ -7805,6 +7805,7 @@
   "Last 30 days": "Last 30 days",
   "The student experience summary could not be loaded. Try again in a moment.": "The student experience summary could not be loaded. Try again in a moment.",
   "All students": "All students",
+  "Totals": "Totals",
   "The wait runs from sending a question to the first word, retries included. Over {{seconds}} seconds counts as a long wait.": "The wait runs from sending a question to the first word, retries included. Over {{seconds}} seconds counts as a long wait.",
   "Each student": "Each student",
   "Students with unanswered questions or long waits come first.": "Students with unanswered questions or long waits come first.",

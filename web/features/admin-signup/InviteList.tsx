@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Check, Link2, Trash2, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatDate, type Language } from "@/lib/datetime";
-import { Button, StatusChip } from "@/shared/ui";
+import { HAIRLINE, META_TEXT, ROW_TITLE } from "@/components/ui/page-kit";
+import { Button, cn, StatusChip } from "@/shared/ui";
 import type { SignupInvite } from "./api";
 import { inviteLink, planProblemText, STATUS_LABEL, STATUS_TONE } from "./model";
 
@@ -34,14 +35,14 @@ export function InviteList({
   }
 
   return (
-    <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+    <ul>
       {invites.map((invite) => (
-        <li key={invite.code} className="grid gap-2 px-4 py-3" data-testid="invite-row">
+        <li key={invite.code} className={cn(HAIRLINE, "grid gap-1 py-3 first:border-t-0")} data-testid="invite-row">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <code className="font-mono text-sm font-medium tracking-wider">{invite.code}</code>
+            <span className={cn(ROW_TITLE, "tabular-nums tracking-wide")}>{invite.code}</span>
             <StatusChip tone={STATUS_TONE[invite.status]}>{t(STATUS_LABEL[invite.status])}</StatusChip>
             {invite.label ? (
-              <span className="min-w-0 truncate text-sm text-[var(--foreground)]">{invite.label}</span>
+              <span className="min-w-0 truncate text-[13px] text-[var(--foreground)]">{invite.label}</span>
             ) : null}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {invite.status === "active" ? (
@@ -78,7 +79,7 @@ export function InviteList({
               )}
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+          <p className={META_TEXT}>
             {invite.plan?.name ? invite.plan.name : t("No plan")}
             {" · "}
             {t("Used {{used}} of {{max}}", { used: invite.used, max: invite.max_uses })}
@@ -88,12 +89,12 @@ export function InviteList({
               : t("No expiry")}
           </p>
           {invite.status === "active" && planProblemText(invite.plan) ? (
-            <p className="text-xs leading-relaxed text-red-600 dark:text-red-400" data-testid="invite-plan-problem">
+            <p className={cn(META_TEXT, "text-destructive")} data-testid="invite-plan-problem">
               {t(planProblemText(invite.plan) ?? "")}
             </p>
           ) : null}
           {invite.redeemed.length > 0 ? (
-            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+            <p className={META_TEXT}>
               {t("Signed up with it: {{users}}", {
                 users: invite.redeemed.map((item) => item.username).join("、"),
               })}

@@ -7805,6 +7805,7 @@
   "Last 30 days": "最近 30 天",
   "The student experience summary could not be loaded. Try again in a moment.": "学生体验汇总读不出来，过一会儿再试。",
   "All students": "全体学生",
+  "Totals": "合计",
   "The wait runs from sending a question to the first word, retries included. Over {{seconds}} seconds counts as a long wait.": "等待从发出提问算到出第一个字，重试和换家的时间也算在内。超过 {{seconds}} 秒算等得久。",
   "Each student": "每位学生",
   "Students with unanswered questions or long waits come first.": "有没答成的、等得久的排在前面。",

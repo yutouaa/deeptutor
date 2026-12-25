@@ -3,16 +3,22 @@
 /* Hallmark · component: 套餐页价格核对工作区 · 复用原主题、字体及交互组件。 */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { inputClass } from "@/components/settings/shared";
+import { ActionButton, HAIRLINE, HEADER_BUTTON, inputClass, META_TEXT, ROW_TEXT, ROW_TITLE, SECTION_BODY, SegmentedButtons, SettingSection, subPanelClass } from "@/components/ui/page-kit";
 import { randomUuid } from "@/lib/random-uuid";
 import { ApiError } from "@/shared/api/errors";
 import { browserStorage } from "@/shared/storage";
-import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
+import { Button, cn, Dialog, Field, InlineAlert, Skeleton } from "@/shared/ui";
 import { fetchPlanOperation, fetchPricingModels, operationIsUnknown, planErrorKey, previewPricing, saveConversionVersion, savePriceVersion } from "./api";
 import PriceForm from "./PriceForm";
 import { buildDocument, hasIssues, pickFields, rowsFor, sameFields, type PriceRow, type RowFields } from "./price-form";
 import { entrySummary, findEntry, type JsonRecord } from "./pricing-summary";
 import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePreviewRequest, PriceSaveRequest, PriceVersion, PricingIndex, PricingModelOption } from "./types";
+
+/** 折起来的一块（历史版本、整理后的文档）。 */
+const FOLD = cn(subPanelClass, "px-3.5 py-3");
+const FOLD_TITLE = "cursor-pointer text-[13px] font-medium";
+/** 选文件：把浏览器自带的灰按钮换成和别的按钮一样的底色和圆角。 */
+const FILE_CLASS = `${inputClass} cursor-pointer py-2 file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-2.5 file:py-0.5 file:text-[12.5px] file:font-medium file:text-foreground`;
 
 type Kind = "price" | "conversion";
 /** 这一栏正在跑的是哪一件事：按钮照旧都停用，转圈只出现在按下去的那个上。 */
@@ -199,11 +205,11 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
     const item = pending[kind];
     // 头一次发送还在路上时先不出这块面板，结果不明才显示（和套餐页同一条规矩）。
     if (!item || busy[kind] === "save") return null;
-    return <div className="dt-detail-in space-y-2 rounded-lg border border-border p-3">
-      <p role="status" aria-live="polite">{t("The result is still being confirmed. Query the original operation.")}</p>
-      <p className="break-all text-xs">{item.body.operation_id}</p>
-      <div className="flex flex-wrap gap-2"><Button disabled={!!busy[kind]} loading={busy[kind] === "query"} onClick={() => void query(item)}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={!!busy[kind] || !canResend[kind]} loading={busy[kind] === "resend"} onClick={() => void submit(item)}>{t("Resend the same operation")}</Button></div>
-    </div>;
+    return <InlineAlert tone="warning" aria-live="polite" className="dt-detail-in">
+      <p>{t("The result is still being confirmed. Query the original operation.")}</p>
+      <p className="mt-1 break-all text-xs">{item.body.operation_id}</p>
+      <div className="mt-3 flex flex-wrap gap-2"><ActionButton disabled={!!busy[kind]} loading={busy[kind] === "query"} onClick={() => void query(item)}>{t("Confirm original result")}</ActionButton><ActionButton variant="secondary" disabled={!!busy[kind] || !canResend[kind]} loading={busy[kind] === "resend"} onClick={() => void submit(item)}>{t("Resend the same operation")}</ActionButton></div>
+    </InlineAlert>;
   };
   if (!active) return null;
   const entries = review?.preview.document.entries;
@@ -214,54 +220,60 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
     return <div key={index} className="break-words [overflow-wrap:anywhere]"><p>{identity.profile_id} / {identity.model_id}</p><p className="text-xs text-muted-foreground">{entrySummary(baseDocument, previous, t)} → {entrySummary(review.preview.document, current, t)}</p></div>;
   });
   const confirmBusy = confirm === "conversion" ? !!busy.conversion : !!busy.price;
-  return <section ref={sectionRef} hidden={!active} className="animate-overlay-in min-w-0 scroll-mt-4 space-y-6" aria-label={t("CNY cost prices")}>
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{t("CNY cost prices")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div><Button variant="secondary" disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</Button></div>
-    {error && <div ref={errorRef} className="dt-detail-in scroll-mt-4"><InlineAlert tone="danger">{error}</InlineAlert></div>}
-    {!catalog && <p role="status">{t("Pricing versions are unavailable. Refresh before saving.")}</p>}
-    <Button variant="secondary" disabled={!!busy.price || !!busy.conversion} onClick={() => { void loadModels(); void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions")))); }}>{t("Refresh pricing versions")}</Button>
-    <section className="min-w-0 space-y-4" aria-label={t("Price versions")}>
-      <p className="break-all text-sm">{t("Current ready price version")}: {catalog?.current_price_version ?? "—"} · {t("Latest saved price version")}: {catalog?.latest_price_version ?? "—"}</p>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("Price entry method")}>
-        <Button size="sm" variant={mode === "form" ? "primary" : "secondary"} aria-pressed={mode === "form"} disabled={writeBlocked || !!busy.price || !!pending.price} onClick={() => { if (mode === "json") toForm(); }}>{t("Price form")}</Button>
-        <Button size="sm" variant={mode === "json" ? "primary" : "secondary"} aria-pressed={mode === "json"} disabled={writeBlocked || !!busy.price || !!pending.price} onClick={() => { if (mode === "form") { if (showForm) toJson(); else setMode("json"); } }}>{t("JSON (advanced)")}</Button>
+  const locked = writeBlocked || !!busy.price || !!pending.price;
+  return <section ref={sectionRef} hidden={!active} className="animate-overlay-in min-w-0 scroll-mt-4" aria-label={t("CNY cost prices")}>
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1 basis-72"><h2 className={ROW_TITLE}>{t("CNY cost prices")}</h2><p className={cn(ROW_TEXT, "mt-1")}>{t("Price versions, conversion rules and plan templates are saved separately. Existing entitlements do not change.")}</p></div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={HEADER_BUTTON} disabled={!!busy.price || !!busy.conversion} onClick={() => { void loadModels(); void refreshCatalog().catch(cause => setError(t(planErrorKey(cause, "Failed to load pricing versions")))); }}>{t("Refresh pricing versions")}</button>
+        <button type="button" className={HEADER_BUTTON} disabled={!!pending.price || !!pending.conversion} onClick={onBack}>{t("Return to plan draft")}</button>
       </div>
-      {mode === "form" && !models && !modelsFailed && <p role="status" className="text-sm text-muted-foreground">{t("Loading the model list…")}</p>}
+    </div>
+    {error && <div ref={errorRef} className="dt-detail-in mb-4 scroll-mt-4"><InlineAlert tone="danger">{error}</InlineAlert></div>}
+    {!catalog && <InlineAlert tone="warning" className="mb-4">{t("Pricing versions are unavailable. Refresh before saving.")}</InlineAlert>}
+    <section className="min-w-0" aria-label={t("Price versions")}><SettingSection title={t("Price versions")}><div className={cn(SECTION_BODY, "space-y-4")}>
+      <p className={cn(ROW_TEXT, "break-all")}>{t("Current ready price version")}: {catalog?.current_price_version ?? "—"} · {t("Latest saved price version")}: {catalog?.latest_price_version ?? "—"}</p>
+      <SegmentedButtons label={t("Price entry method")} disabled={locked} value={mode}
+        options={[{ value: "form", label: t("Price form") }, { value: "json", label: t("JSON (advanced)") }]}
+        onChange={next => { if (next === "form") toForm(); else if (showForm) toJson(); else setMode("json"); }} />
+      {mode === "form" && !models && !modelsFailed && <div role="status" aria-label={t("Loading the model list…")} className="space-y-3"><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-40 rounded-xl" /></div>}
       {mode === "form" && !models && modelsFailed && <InlineAlert tone="warning">{t("The model list could not be loaded, so the form is unavailable. Refresh, or use the JSON view.")}</InlineAlert>}
-      <fieldset disabled={writeBlocked || !!busy.price || !!pending.price || !catalog} className="space-y-4">
+      <fieldset disabled={locked || !catalog} className="space-y-4">
         {showForm && <PriceForm rows={rows} showIssues={showIssues} onChange={changeRow} />}
         {showJson && <>
-        <Field label={t("JSON price file")} hint={t("Import a JSON file or paste its contents. No supplier request is made.")}><input type="file" accept=".json,application/json" className={inputClass} onChange={event => {
+        <Field label={t("JSON price file")} hint={t("Import a JSON file or paste its contents. No supplier request is made.")}><input type="file" accept=".json,application/json" className={FILE_CLASS} onChange={event => {
           const file = event.target.files?.[0]; if (!file) return;
           void file.text().then(value => { setText(value); setReview(null); setError(""); }).catch(() => setError(t("Unable to read the JSON file.")));
         }} /></Field>
         <Field label={t("JSON price document")} hint={t("Use schema_version 1, currency CNY, unit 1M_tokens and entries with source, binding and all five category states.")}><textarea rows={12} className={`${inputClass} min-w-0 resize-y`} value={text} spellCheck={false} onChange={event => { setText(event.target.value); setReview(null); }} /></Field>
         </>}
-        <Button disabled={showForm ? false : !text.trim()} loading={busy.price === "review"} onClick={() => void preview()}>{t("Validate and review price differences")}</Button>
+        <ActionButton disabled={showForm ? false : !text.trim()} loading={busy.price === "review"} onClick={() => void preview()}>{t("Validate and review price differences")}</ActionButton>
       </fieldset>
       {review && <div className="min-w-0 space-y-4" aria-label={t("Price review")}>
         {!reviewCurrent && <InlineAlert tone="warning">{t("Pricing versions changed. Refresh and preview again before saving.")}</InlineAlert>}
-        <p role="status" aria-live="polite">{t(review.preview.blockers.length ? "Draft only: resolve the listed blockers before generating plan rates." : "Price document ready for review")}</p>
-        {review.preview.blockers.length > 0 && <ul className="space-y-2 text-sm" aria-label={t("Price blockers")}>{review.preview.blockers.map((item, index) => <li key={index} className="break-words [overflow-wrap:anywhere]"><span>{item.path}</span>: {item.reason}</li>)}</ul>}
-        <dl className="grid min-w-0 gap-4 md:grid-cols-2">{(["added", "changed", "missing", "mapping_changed"] as const).map(kind => <div key={kind} className="min-w-0"><dt className="font-medium">{t(`Price difference: ${kind}`)}</dt><dd className="mt-1 space-y-2 text-sm">{review.preview.differences[kind].length ? differenceSummary(kind) : "—"}</dd></div>)}</dl>
-        {Array.isArray(entries) && <div className="space-y-3 text-sm" aria-label={t("Price sources")}>{entries.map((entry: Record<string, unknown>, index) => <div key={index} className="min-w-0 border-t border-border pt-3 [overflow-wrap:anywhere]"><p>{String(entry.profile_id ?? "—")} / {String(entry.model_id ?? "—")} · {String(entry.supplier_model ?? "—")}</p><p>{t("Price source")}: {String(entry.source_url ?? "—")}</p><p>{t("Checked at")}: {String(entry.checked_at ?? "—")} · {t("Effective from")}: {String(entry.effective_from ?? "—")} · {t("Effective until")}: {String(entry.effective_until ?? "—")}</p><p>{t("Billing time basis")}: {String(entry.billing_time_basis ?? "—")}</p></div>)}</div>}
-        <details><summary className="cursor-pointer text-sm">{t("Normalized price document")}</summary><pre className="mt-3 min-w-0 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{JSON.stringify(review.preview.document, null, 2)}</pre></details>
-        <div className="flex flex-wrap gap-2"><Button disabled={writeBlocked || !!busy.price || !!pending.price || !reviewCurrent || !!review.preview.blockers.length} onClick={() => setConfirm("ready")}>{t("Save price version")}</Button><Button variant="secondary" disabled={writeBlocked || !!busy.price || !!pending.price || !reviewCurrent} onClick={() => setConfirm("draft")}>{t("Save draft version")}</Button></div>
+        <InlineAlert tone={review.preview.blockers.length ? "warning" : "success"} aria-live="polite">{t(review.preview.blockers.length ? "Draft only: resolve the listed blockers before generating plan rates." : "Price document ready for review")}</InlineAlert>
+        {review.preview.blockers.length > 0 && <ul className={cn(ROW_TEXT, "space-y-2")} aria-label={t("Price blockers")}>{review.preview.blockers.map((item, index) => <li key={index} className="break-words [overflow-wrap:anywhere]"><span>{item.path}</span>: {item.reason}</li>)}</ul>}
+        <dl className="grid min-w-0 gap-4 md:grid-cols-2">{(["added", "changed", "missing", "mapping_changed"] as const).map(kind => <div key={kind} className="min-w-0"><dt className={META_TEXT}>{t(`Price difference: ${kind}`)}</dt><dd className="mt-1 space-y-2 text-[13px]">{review.preview.differences[kind].length ? differenceSummary(kind) : "—"}</dd></div>)}</dl>
+        {Array.isArray(entries) && <div className="space-y-3 text-[13px] leading-relaxed" aria-label={t("Price sources")}>{entries.map((entry: Record<string, unknown>, index) => <div key={index} className={cn(HAIRLINE, "min-w-0 pt-3 [overflow-wrap:anywhere]")}><p>{String(entry.profile_id ?? "—")} / {String(entry.model_id ?? "—")} · {String(entry.supplier_model ?? "—")}</p><p>{t("Price source")}: {String(entry.source_url ?? "—")}</p><p>{t("Checked at")}: {String(entry.checked_at ?? "—")} · {t("Effective from")}: {String(entry.effective_from ?? "—")} · {t("Effective until")}: {String(entry.effective_until ?? "—")}</p><p>{t("Billing time basis")}: {String(entry.billing_time_basis ?? "—")}</p></div>)}</div>}
+        <details className={FOLD}><summary className={FOLD_TITLE}>{t("Normalized price document")}</summary><pre className="mt-3 min-w-0 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{JSON.stringify(review.preview.document, null, 2)}</pre></details>
+        <div className="flex flex-wrap gap-2"><ActionButton disabled={locked || !reviewCurrent || !!review.preview.blockers.length} onClick={() => setConfirm("ready")}>{t("Save price version")}</ActionButton><ActionButton variant="secondary" disabled={locked || !reviewCurrent} onClick={() => setConfirm("draft")}>{t("Save draft version")}</ActionButton></div>
       </div>}
-      {notice.price && <p role="status" className="break-words [overflow-wrap:anywhere]">{notice.price}</p>}{pendingRow("price")}
-      <details className="space-y-2"><summary className="cursor-pointer text-sm">{t("Saved price versions")}</summary>{catalog?.price_versions.map(version => <details key={version.version}><summary className="cursor-pointer break-words text-sm [overflow-wrap:anywhere]">{version.version} · {t(version.status === "ready" ? "Ready" : "Draft")} · {version.saved_at}</summary><p className="mt-2 text-sm">{t("Saved price document")}</p><pre className="mt-2 min-w-0 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{JSON.stringify(version.document, null, 2)}</pre></details>)}</details>
-    </section>
-    <section className="min-w-0 space-y-4 border-t border-border pt-6" aria-label={t("Conversion rules")}>
-      <h3 className="font-semibold">{t("Conversion rules")}</h3><p className="break-all text-sm">{t("Current conversion version")}: {catalog?.current_conversion_version ?? "—"}</p>
-      <p className="text-sm text-muted-foreground">{t("N is points per CNY yuan for future plan rates. It is not the plan sale price or an exchange balance.")}</p>
-      {!catalog?.current_conversion_version && <p role="status">{t("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")}</p>}
+      {notice.price && <InlineAlert tone={busy.price || pending.price ? "info" : "success"} className="break-words [overflow-wrap:anywhere]">{notice.price}</InlineAlert>}{pendingRow("price")}
+      <details className={FOLD}><summary className={FOLD_TITLE}>{t("Saved price versions")}</summary>{catalog?.price_versions.map(version => <details key={version.version} className="mt-2"><summary className="cursor-pointer break-words text-[13px] [overflow-wrap:anywhere]">{version.version} · {t(version.status === "ready" ? "Ready" : "Draft")} · {version.saved_at}</summary><p className={cn(META_TEXT, "mt-2")}>{t("Saved price document")}</p><pre className="mt-2 min-w-0 whitespace-pre-wrap break-words font-mono text-xs [overflow-wrap:anywhere]">{JSON.stringify(version.document, null, 2)}</pre></details>)}</details>
+    </div></SettingSection></section>
+    <section className="min-w-0" aria-label={t("Conversion rules")}><SettingSection title={t("Conversion rules")} description={t("N is points per CNY yuan for future plan rates. It is not the plan sale price or an exchange balance.")}><div className={cn(SECTION_BODY, "space-y-4")}>
+      <p className={cn(ROW_TEXT, "break-all")}>{t("Current conversion version")}: {catalog?.current_conversion_version ?? "—"}</p>
+      {!catalog?.current_conversion_version && <InlineAlert tone="warning">{t("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")}</InlineAlert>}
       <Field label={t("Points per CNY yuan (N)")} hint={t("Enter an explicit positive integer, up to 18 digits. No default is applied.")}><input inputMode="numeric" pattern="[0-9]{1,18}" className={inputClass} disabled={writeBlocked || !!busy.conversion || !!pending.conversion || !catalog} value={points} onChange={event => setPoints(event.target.value)} /></Field>
-      <Button disabled={writeBlocked || !!busy.conversion || !!pending.conversion || !catalog || !pointsValid} onClick={() => { if (!catalog) return; setConversionReview({ base_conversion_version: catalog.current_conversion_version, expected_revision: catalog.conversion_revision, points_per_cny: points }); setConfirm("conversion"); }}>{t("Save conversion rule version")}</Button>
-      {notice.conversion && <p role="status" className="break-words [overflow-wrap:anywhere]">{notice.conversion}</p>}{pendingRow("conversion")}
-      <details><summary className="cursor-pointer text-sm">{t("Saved conversion rules")}</summary>{catalog?.conversion_versions.map(version => <p key={version.version} className="break-words text-sm [overflow-wrap:anywhere]">{version.version} · {t("Points per CNY yuan (N)")}: {version.points_per_cny} · {version.saved_at}</p>)}</details>
-    </section>
-    <Dialog open={!!confirm} title={t(confirm === "conversion" ? "Confirm conversion rule version" : confirm === "draft" ? "Confirm draft price version" : "Confirm ready price version")} onClose={() => setConfirm(null)} closeLabel={t("Close")} busy={confirmBusy} footer={<><Button data-autofocus variant="secondary" disabled={confirmBusy} onClick={() => setConfirm(null)}>{t("Return to review")}</Button><Button disabled={confirmBusy || writeBlocked} loading={confirmBusy} onClick={confirmSave}>{t("Confirm")}</Button></>}>
-      <p>{t("This saves one immutable version. Return to the plan draft and save its next template version separately.")}</p>
-      {confirm === "conversion" ? <p className="mt-3 break-all">{t("Points per CNY yuan (N)")}: {conversionReview?.points_per_cny} · {t("Current conversion version")}: {conversionReview?.base_conversion_version ?? "—"}</p> : <p className="mt-3 break-all">{t("Price version basis")}: {review?.request.base_price_version ?? "—"} · {t(confirm === "draft" ? "Draft" : "Ready")}</p>}
+      <ActionButton disabled={writeBlocked || !!busy.conversion || !!pending.conversion || !catalog || !pointsValid} onClick={() => { if (!catalog) return; setConversionReview({ base_conversion_version: catalog.current_conversion_version, expected_revision: catalog.conversion_revision, points_per_cny: points }); setConfirm("conversion"); }}>{t("Save conversion rule version")}</ActionButton>
+      {notice.conversion && <InlineAlert tone={busy.conversion || pending.conversion ? "info" : "success"} className="break-words [overflow-wrap:anywhere]">{notice.conversion}</InlineAlert>}{pendingRow("conversion")}
+      <details className={FOLD}><summary className={FOLD_TITLE}>{t("Saved conversion rules")}</summary>{catalog?.conversion_versions.map(version => <p key={version.version} className={cn(ROW_TEXT, "mt-2 break-words [overflow-wrap:anywhere]")}>{version.version} · {t("Points per CNY yuan (N)")}: {version.points_per_cny} · {version.saved_at}</p>)}</details>
+    </div></SettingSection></section>
+    <Dialog open={!!confirm} title={t(confirm === "conversion" ? "Confirm conversion rule version" : confirm === "draft" ? "Confirm draft price version" : "Confirm ready price version")} onClose={() => setConfirm(null)} closeLabel={t("Close")} busy={confirmBusy} footer={<><Button data-autofocus variant="ghost" disabled={confirmBusy} onClick={() => setConfirm(null)}>{t("Return to review")}</Button><Button disabled={confirmBusy || writeBlocked} loading={confirmBusy} onClick={confirmSave}>{t("Confirm")}</Button></>}>
+      <div className="text-sm leading-relaxed">
+        <p>{t("This saves one immutable version. Return to the plan draft and save its next template version separately.")}</p>
+        {confirm === "conversion" ? <p className="mt-3 break-all">{t("Points per CNY yuan (N)")}: {conversionReview?.points_per_cny} · {t("Current conversion version")}: {conversionReview?.base_conversion_version ?? "—"}</p> : <p className="mt-3 break-all">{t("Price version basis")}: {review?.request.base_price_version ?? "—"} · {t(confirm === "draft" ? "Draft" : "Ready")}</p>}
+      </div>
     </Dialog>
   </section>;
 }

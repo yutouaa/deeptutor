@@ -6,7 +6,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
 import { fetchAuthStatus } from "@/lib/auth";
+import { HEADER_BUTTON_PRIMARY } from "@/components/ui/page-kit";
+import { cn, EmptyState, Skeleton } from "@/shared/ui";
 import {
+  ArrowLeft,
   LayoutDashboard,
   ShieldCheck,
   Users,
@@ -28,7 +31,7 @@ const nav = [
   { href: "/admin/wechat", key: "WeChat bots", icon: MessageCircle },
 ] as const;
 
-/** Hallmark · admin desktop shell · existing theme tokens and fonts only. */
+/** 后台外壳：侧栏（窄屏时是顶部两行）和正文的宽度。侧栏的长相照官方设置页的侧栏。 */
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -70,25 +73,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, [pathname, router]);
 
-  if (state === "checking") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--background)] text-sm text-[var(--muted-foreground)]" role="status">
-        {t("Loading admin workspace")}
-      </div>
-    );
-  }
-
   if (state === "forbidden") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--background)] px-6">
-        <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-8 text-center shadow-sm">
-          <ShieldCheck className="mx-auto mb-4 text-[var(--muted-foreground)]" size={30} strokeWidth={1.6} />
-          <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">{t("No permission")}</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Only the administrator can access this workspace.")}</p>
-          <Link className="mt-6 inline-flex rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)]" href="/">
-            {t("Back to home")}
-          </Link>
-        </div>
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--background)] px-6">
+        <EmptyState
+          icon={<ShieldCheck size={20} strokeWidth={1.8} />}
+          title={t("No permission")}
+          description={t("Only the administrator can access this workspace.")}
+          action={
+            <Link className={HEADER_BUTTON_PRIMARY} href="/">
+              {t("Back to home")}
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -98,30 +95,59 @@ export function AdminShell({ children }: { children: ReactNode }) {
   // 表格就只剩 500 多。1024 起还是左侧固定栏。DOM 只有一套，靠 grid / flex 换位置。
   // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚（顶部跟着滚走，
   // 屏幕矮），平板以上由 main 滚（导航一直在）。少了这一层，长页面用滚轮和手指都到不了底。
+  // 正文多宽、左右留多少只在这里定一次（最宽 1024、居中）：各页自己写宽度的话，切页时标题会左右跳。
   return (
     <div className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:overflow-hidden lg:flex-row">
       <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:px-7 lg:flex lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-3 lg:py-4">
-        <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 lg:mb-8" aria-label="DeepTutor">
+        <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 lg:mb-6 lg:px-2.5" aria-label="DeepTutor">
           <Wordmark height={22} priority />
         </Link>
-        <p className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)] lg:block">{t("Administrator")}</p>
-        <nav ref={navRef} className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:max-lg:gap-0.5 lg:mx-0 lg:block lg:space-y-1 lg:overflow-visible lg:p-0" aria-label={t("Admin navigation")}>
+        <p className="hidden px-2.5 pb-1.5 text-[12px] font-medium text-[var(--muted-foreground)] lg:block">{t("Administrator")}</p>
+        <nav ref={navRef} className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:max-lg:gap-0.5 lg:mx-0 lg:block lg:space-y-0.5 lg:overflow-visible lg:p-0" aria-label={t("Admin navigation")}>
           {nav.map(({ href, key, icon: Icon }) => {
             const active = href === "/admin" ? pathname === href : pathname.startsWith(href);
             return (
-              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors sm:max-lg:gap-1.5 sm:max-lg:px-2.5 sm:max-lg:text-[13px] lg:gap-3 lg:py-2.5 [@media(hover:none)]:min-h-11 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-background/70 hover:text-[var(--foreground)] active:bg-background/70"}`}>
-                <Icon size={17} strokeWidth={active ? 2 : 1.7} className="sm:max-lg:hidden" />
+              // 字号、间距、图标和官方设置页的侧栏（SettingsNav）一样。
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:max-lg:gap-1.5 [@media(hover:none)]:min-h-11",
+                  active
+                    ? "bg-[var(--accent)] font-medium text-[var(--foreground)]"
+                    : "text-[var(--foreground)] hover:bg-accent/60 active:bg-accent/60",
+                )}
+              >
+                <Icon size={15} strokeWidth={1.8} className="shrink-0 sm:max-lg:hidden" />
                 <span>{t(key)}</span>
               </Link>
             );
           })}
         </nav>
-        <div className="col-start-2 row-start-1 px-2 lg:mt-auto lg:border-t lg:border-[var(--border)] lg:pt-3">
-          <Link href="/" className="-my-2 inline-flex items-center whitespace-nowrap py-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] [@media(hover:none)]:min-h-11">{t("Back to learning")}</Link>
+        <div className="col-start-2 row-start-1 lg:mt-auto lg:pt-3">
+          <Link
+            href="/"
+            className="inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] text-[var(--muted-foreground)] outline-none transition-colors hover:bg-accent/60 hover:text-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] lg:flex [@media(hover:none)]:min-h-11"
+          >
+            <ArrowLeft size={15} strokeWidth={1.8} className="shrink-0" />
+            {t("Back to learning")}
+          </Link>
         </div>
       </aside>
       <main className="min-h-0 min-w-0 flex-1 max-md:flex-none md:overflow-y-auto md:overscroll-contain">
-        <div className="mx-auto w-full max-w-[1280px] px-4 py-5 md:px-8 md:py-8 md:max-lg:py-6">{children}</div>
+        <div className="mx-auto w-full max-w-[1088px] px-4 py-5 md:px-8 md:py-8 md:max-lg:py-6">
+          {state === "checking" ? (
+            <div role="status">
+              <Skeleton className="h-6 w-40" />
+              <Skeleton className="mt-3 h-4 w-72 max-w-full" />
+              <Skeleton className="mt-6 h-40 rounded-xl" />
+              <span className="sr-only">{t("Loading admin workspace")}</span>
+            </div>
+          ) : (
+            children
+          )}
+        </div>
       </main>
     </div>
   );

@@ -1,10 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw, UserRound } from "lucide-react";
+import { UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listUsers, type UserRecord } from "@/lib/admin-api";
+import {
+  HEADER_BUTTON,
+  META_TEXT,
+  RefreshButton,
+  RetryButton,
+  ROW_TITLE,
+  SettingsPageHeader,
+} from "@/components/ui/page-kit";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
@@ -12,7 +21,7 @@ import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerPr
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
 import { presetLabel } from "@/features/admin-users/preset-label";
 import { StudentAccessNote } from "@/features/student-shell/StudentAccessNote";
-import { cn } from "@/shared/ui";
+import { cn, EmptyState, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
 
 type LeaveAction =
   | { kind: "select"; userId: string }
@@ -20,6 +29,17 @@ type LeaveAction =
   | { kind: "refresh" };
 
 type DirtyState = Record<"grant" | "books" | "profile" | "guardians", boolean>;
+
+/** 第一次读取：和左名单、右详情一样的两栏。 */
+function AccessSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" className="grid gap-4 md:grid-cols-[232px_minmax(0,1fr)]">
+      <Skeleton className="h-40 rounded-xl md:h-[560px]" />
+      <Skeleton className="h-64 rounded-xl" />
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
 
 function AccessWorkspace() {
   const { t } = useTranslation();
@@ -156,39 +176,46 @@ function AccessWorkspace() {
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4 md:mb-8">
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">{t("Authorization")}</p>
-          <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight">{t("Authorization")}</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Edit access by account. A student's access is fixed by the account type.")}</p>
-        </div>
-        <button type="button" onClick={requestRefresh} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--card)] disabled:opacity-50">
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} />{t("Refresh")}
-        </button>
-      </header>
+      <SettingsPageHeader
+        title={t("Authorization")}
+        description={t("Edit access by account. A student's access is fixed by the account type.")}
+        actions={<RefreshButton loading={loading} onClick={requestRefresh} />}
+      />
 
-      {error ? <div className="mb-6 flex items-center justify-between rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert"><span>{t("Failed to load users")}</span><button type="button" onClick={requestRefresh} className="font-medium underline">{t("Retry")}</button></div> : null}
+      {error ? (
+        <InlineAlert tone="danger" className="mb-4" action={<RetryButton onClick={requestRefresh} />}>
+          {t("Failed to load users")}
+        </InlineAlert>
+      ) : null}
       {loading && users.length === 0 ? (
-        <div role="status" className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-6 py-12 text-center text-sm text-[var(--muted-foreground)]">{t("Loading users…")}</div>
+        <AccessSkeleton label={t("Loading users…")} />
       ) : users.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] px-6 py-16 text-center"><UserRound className="mx-auto mb-4 text-[var(--muted-foreground)]" size={28} /><p className="font-serif text-xl font-semibold">{t("No student users yet")}</p><p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("Create a student account before editing authorization.")}</p></div>
+        <EmptyState
+          icon={<UserRound size={20} strokeWidth={1.8} />}
+          title={t("No student users yet")}
+          description={t("Create a student account before editing authorization.")}
+          action={<Link href="/admin/users" className={HEADER_BUTTON}>{t("Open students")}</Link>}
+        />
       ) : (
         // 手机上名单在上、详情在下；从 md 起才是左 240px 名单、右详情，不然右栏被挤成一条缝。
         // 重读时整块留着、变淡，并且先不让操作：读完编辑器会换成新的，这时改的东西会丢。
-        <div inert={loading} aria-busy={loading || undefined} className={cn("grid grid-cols-1 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-opacity md:min-h-[560px] md:grid-cols-[240px_minmax(0,1fr)]", loading && "opacity-60")}>
-          <aside className="min-w-0 border-b border-[var(--border)] bg-[var(--background)]/40 p-3 md:border-b-0 md:border-r">
-            <h2 className="px-2 py-2 text-xs font-medium uppercase tracking-[0.12em] text-[var(--muted-foreground)]">{t("Student users")}</h2>
-            <div className="mt-2 flex gap-2 overflow-x-auto pb-1 md:block md:space-y-1 md:overflow-visible md:pb-0">
+        <div inert={loading} aria-busy={loading || undefined} className={cn("grid grid-cols-1 overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] transition-opacity md:min-h-[560px] md:grid-cols-[232px_minmax(0,1fr)]", loading && "opacity-60")}>
+          <aside className="min-w-0 border-b border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_18%,var(--background))] p-2.5 md:border-b-0 md:border-r">
+            <h2 className="px-2.5 pb-1.5 pt-1 text-[12px] font-medium text-[var(--muted-foreground)]">{t("Student users")}</h2>
+            <div className="flex gap-1 overflow-x-auto pb-1 md:block md:space-y-0.5 md:overflow-visible md:pb-0">
               {users.map((user) => (
                 <button
                   type="button"
                   key={user.id}
                   onClick={() => selectUser(user.id)}
                   aria-current={user.id === selectedId ? "true" : undefined}
-                  className={`shrink-0 rounded-lg px-3 py-2.5 text-left text-sm transition-colors md:w-full md:py-3 ${user.id === selectedId ? "bg-[var(--accent)] font-medium" : "text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"}`}
+                  className={cn(
+                    "shrink-0 rounded-lg px-2.5 py-2 text-left text-[13px] text-[var(--foreground)] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] md:w-full",
+                    user.id === selectedId ? "bg-[var(--accent)] font-medium" : "hover:bg-accent/60",
+                  )}
                 >
                   <span className="block max-w-[9rem] truncate md:max-w-none">{user.username}</span>
-                  <span className="mt-1 block text-xs">{presetLabel(t, user.preset)}</span>
+                  <span className="mt-0.5 block text-[12px] font-normal text-[var(--muted-foreground)]">{presetLabel(t, user.preset)}</span>
                 </button>
               ))}
             </div>
@@ -196,12 +223,14 @@ function AccessWorkspace() {
           <section className="min-w-0 overflow-y-auto p-4 md:p-6">
             {selected ? (
               <>
-                <div className="mb-6 flex items-start justify-between gap-4">
+                <div className="mb-4 flex items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <h2 className="truncate font-serif text-2xl font-semibold">{selected.username}</h2>
-                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">{presetLabel(t, selected.preset)}</p>
+                    <h2 className={cn(ROW_TITLE, "truncate")}>{selected.username}</h2>
+                    <p className={META_TEXT}>{presetLabel(t, selected.preset)}</p>
                   </div>
-                  <span className="shrink-0 rounded-full bg-[var(--accent)] px-2.5 py-1 text-xs">{selected.disabled ? t("Disabled") : t("Active")}</span>
+                  <StatusChip tone={selected.disabled ? "neutral" : "success"} className="shrink-0">
+                    {selected.disabled ? t("Disabled") : t("Active")}
+                  </StatusChip>
                 </div>
                 {selected.preset === "student" ? (
                   // 学生能用什么由账号类型在服务端定死，没有可分配的东西；这里只说清楚并给出去处。
@@ -216,7 +245,7 @@ function AccessWorkspace() {
                 )}
               </>
             ) : (
-              <p className="py-16 text-center text-sm text-[var(--muted-foreground)]">{t("User not found")}</p>
+              <EmptyState compact title={t("User not found")} />
             )}
           </section>
         </div>
@@ -231,5 +260,5 @@ function AccessWorkspace() {
 
 export default function AdminAccessPage() {
   const { t } = useTranslation();
-  return <Suspense fallback={<div className="py-16 text-center text-sm text-[var(--muted-foreground)]">{t("Loading authorization")}</div>}><AccessWorkspace /></Suspense>;
+  return <Suspense fallback={<AccessSkeleton label={t("Loading authorization")} />}><AccessWorkspace /></Suspense>;
 }
