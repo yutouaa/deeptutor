@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { BookMarked, ChevronsRight, History, type LucideIcon } from "lucide-react";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { AuthStatus } from "@/lib/auth";
-import { cn } from "@/shared/ui";
+import { cn } from "@/shared/ui/styles";
 import Tooltip from "@/shared/ui/Tooltip";
 import { QuotaMini } from "./QuotaCard";
 import type { StudentMode } from "./modes";

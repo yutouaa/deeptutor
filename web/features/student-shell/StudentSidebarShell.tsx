@@ -13,7 +13,7 @@ import { useAppShell } from "@/context/AppShellContext";
 import type { SidebarShellProps } from "@/features/ui-layout/types";
 import { useDevice } from "@/hooks/useDevice";
 import { fetchAuthStatus, type AuthStatus } from "@/lib/auth";
-import { cn } from "@/shared/ui";
+import { cn } from "@/shared/ui/styles";
 import Tooltip from "@/shared/ui/Tooltip";
 import { QuotaCard, QuotaProvider } from "./QuotaCard";
 import { StudentRail } from "./StudentRail";
