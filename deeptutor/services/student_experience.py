@@ -23,6 +23,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from deeptutor.services.student_memory.distill import SOURCE as NOTES_SOURCE
+
 logger = logging.getLogger(__name__)
 
 DAY_SECONDS = 24 * 60 * 60
@@ -122,8 +124,9 @@ def _read_calls(path: Path, since: float) -> _Calls:
                 "json_extract(usage_json, '$.ttft_seconds') AS ttft, "
                 "json_extract(usage_json, '$.prompt_tokens') AS prompt, "
                 "json_extract(usage_json, '$.cache_read_input_tokens') AS cached "
-                "FROM llm_calls WHERE started_at >= ?",
-                (since,),
+                # 后台整理学习笔记不是学生在等的提问，每次都是新内容，会把缓存比例拉低。
+                "FROM llm_calls WHERE started_at >= ? AND source <> ?",
+                (since, NOTES_SOURCE),
             ):
                 calls.add(row)
     except sqlite3.Error:

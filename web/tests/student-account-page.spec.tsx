@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountPanel } from "@/features/student-shell/AccountPanel";
 
-// 账号页的先后：资料、家长链接、微信各取各的，页面不能一段段往下跳，
+// 账号页的先后：资料、学习情况、家长链接、微信各取各的，页面不能一段段往下跳，
 // 「退出登录」不能在学生伸手去点的时候被顶走，也不能因为一个请求卡住就一直不出来。
 
 const mocks = vi.hoisted(() => ({
   getProfile: vi.fn(),
   parentLink: vi.fn(),
+  notes: vi.fn(),
   wechat: vi.fn(),
   logout: vi.fn(),
   replace: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/profile-api", () => ({
   getProfile: mocks.getProfile,
   getOwnParentLinkActive: mocks.parentLink,
+  getOwnLearningNotes: mocks.notes,
   setOwnGrade: vi.fn(),
   changeOwnPassword: vi.fn(),
 }));
@@ -74,6 +76,7 @@ beforeEach(() => {
   mocks.params.current = new URLSearchParams();
   mocks.getProfile.mockReset().mockResolvedValue(PROFILE);
   mocks.parentLink.mockReset().mockResolvedValue(true);
+  mocks.notes.mockReset().mockResolvedValue({ enabled: true, notes: [] });
   mocks.wechat.mockReset().mockResolvedValue(WECHAT);
   mocks.logout.mockReset().mockResolvedValue(undefined);
   mocks.replace.mockReset();
@@ -84,7 +87,7 @@ afterEach(() => {
 });
 
 describe("the cards above “Sign out”", () => {
-  it("come out together with it once both answers are in", async () => {
+  it("come out together with it once every answer is in", async () => {
     let answer: (overview: typeof WECHAT) => void = () => undefined;
     mocks.wechat.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await mount();
@@ -108,7 +111,8 @@ describe("the cards above “Sign out”", () => {
     expect(cards()).toBeVisible();
   });
 
-  it("do not hold anything back when both requests fail", async () => {
+  it("do not hold anything back when every request fails", async () => {
+    mocks.notes.mockRejectedValue(new Error("down"));
     mocks.parentLink.mockRejectedValue(new Error("down"));
     mocks.wechat.mockRejectedValue(new Error("down"));
     await mount();

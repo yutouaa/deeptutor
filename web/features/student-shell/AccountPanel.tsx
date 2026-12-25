@@ -18,13 +18,14 @@ import {
   markPasswordChanged,
 } from "./first-login";
 import { HomeScreenCard } from "./HomeScreenCard";
+import { LearningNotesCard } from "./LearningNotesCard";
 import { ParentLinkNotice } from "./ParentLinkNotice";
 import { STUDENT_HOME } from "./routes";
 
 const INPUT_CLASS =
   "mt-1 w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]";
 
-/** 家长链接、微信这两张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
+/** 学习情况、家长链接、微信这几张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
 const CARDS_WAIT_MS = 1_500;
 
 /**
@@ -54,9 +55,11 @@ export function AccountPanel() {
   const [signingOut, setSigningOut] = useState(false);
   const [parentLinkKnown, setParentLinkKnown] = useState(false);
   const [wechatKnown, setWechatKnown] = useState(false);
+  const [notesKnown, setNotesKnown] = useState(false);
   const [waitedEnough, setWaitedEnough] = useState(false);
   const onParentLinkKnown = useCallback(() => setParentLinkKnown(true), []);
   const onWechatKnown = useCallback(() => setWechatKnown(true), []);
+  const onNotesKnown = useCallback(() => setNotesKnown(true), []);
 
   useEffect(() => {
     let alive = true;
@@ -90,7 +93,7 @@ export function AccountPanel() {
   const canEnter = passwordDone && acknowledged;
   const profilePending = profile === null && !profileFailed;
   // 下面几张卡片各取各的数据：一起放出来，「退出登录」也等到那时，免得被一张张往下顶。
-  const cardsShown = firstLogin || waitedEnough || (parentLinkKnown && wechatKnown);
+  const cardsShown = firstLogin || waitedEnough || (notesKnown && parentLinkKnown && wechatKnown);
 
   const submit = useCallback(async () => {
     setError(null);
@@ -292,9 +295,10 @@ export function AccountPanel() {
       <AiNoticePanel />
 
       {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。
-          三张都没有内容时这一层是空的，`empty:hidden` 让它不占那道间距。 */}
+          几张都没有内容时这一层是空的，`empty:hidden` 让它不占那道间距。 */}
       {firstLogin ? null : (
         <div hidden={!cardsShown} className="space-y-4 empty:hidden">
+          <LearningNotesCard onSettled={onNotesKnown} />
           <ParentLinkNotice onSettled={onParentLinkKnown} />
           <StudentWechatCard onSettled={onWechatKnown} />
           <HomeScreenCard />

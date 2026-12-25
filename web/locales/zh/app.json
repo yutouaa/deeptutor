@@ -7835,5 +7835,21 @@
   "Switched to another relay; the student was not charged": "换到别家回答了，没扣学生的点数",
   "Your chats could not be loaded. They are still there.": "对话记录暂时没读出来，记录都还在。",
   "Back to the latest": "回到最新",
-  "Preparing the photo…": "正在处理照片…"
+  "Preparing the photo…": "正在处理照片…",
+  "What the AI remembers about your learning": "AI 记得的学习情况",
+  "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.": "AI 会从你的提问和练习里记下容易卡住的地方，下次讲题、出题时多留意。家长看不到这些内容。",
+  "Nothing noted yet. It fills in by itself after you ask and practise for a while.": "还没有记下什么。多问几道题、做几次练习，这里会自己多出来。",
+  "Each update uses a little of your quota. It waits when less than 20% of this week's is left.": "每次整理会用掉一点你的额度，本周额度剩不到两成时先不整理。",
+  "Where you get stuck": "容易卡住的地方",
+  "Question types you often miss": "常做错的题型",
+  "Getting better": "在进步",
+  "Forget": "删掉",
+  "Forget: {{what}}": "删掉：{{what}}",
+  "Forget everything": "全部删掉",
+  "Forget this one?": "让 AI 忘掉这一条？",
+  "Forget everything?": "让 AI 全部忘掉？",
+  "The AI will no longer use any of these when it teaches you.": "以后讲题、出题时，AI 不再参考这些内容。",
+  "The AI notes where you get stuck, from your questions and practice, to teach you better next time. This uses a little of your quota. You can see and delete these notes on the My account page.": "AI 会从你的提问和练习里记下容易卡住的地方，下次讲得更对路，整理时会用掉一点你的额度。这些内容可以在「我的账号」页查看和删除。",
+  "Student learning notes": "学生的学习情况",
+  "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default.": "从每个学生最近的提问和练习里，整理他的薄弱点和常错题型。扣学生自己的点数；选的模型不在他的套餐里时，用套餐的默认模型。"
 }

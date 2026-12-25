@@ -37,6 +37,9 @@ export function AiNoticePanel() {
         <li>
           {t("Use the answers to learn the method, not only to copy the result.")}
         </li>
+        <li>
+          {t("The AI notes where you get stuck, from your questions and practice, to teach you better next time. This uses a little of your quota. You can see and delete these notes on the My account page.")}
+        </li>
       </ul>
     </section>
   );

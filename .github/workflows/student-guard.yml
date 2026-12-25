@@ -87,6 +87,7 @@ jobs:
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
+            deeptutor/services/student_memory \
             deeptutor/services/study_summary.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
@@ -122,6 +123,7 @@ jobs:
             deeptutor/api/routers/plans.py \
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
+            deeptutor/services/student_memory \
             deeptutor/services/study_summary.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
@@ -189,6 +191,7 @@ jobs:
             tests/services/session \
             tests/app \
             tests/agents/chat/test_student_tutoring_policy.py \
+            tests/agents/question/test_pipeline.py \
             tests/runtime \
             tests/core \
             tests/architecture \

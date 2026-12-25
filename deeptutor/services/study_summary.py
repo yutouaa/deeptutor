@@ -59,7 +59,7 @@ _SELF_GRADED_TYPES = frozenset(
 )
 
 #: 学生从聊天里收进错题本的讲解（``web/features/student-shell/mistakes/model.ts``）。
-_CHAT_SAVED_TYPE = "chat_saved"
+CHAT_SAVED_TYPE = "chat_saved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,17 +79,23 @@ def _window(now: float) -> tuple[float, float]:
     return (today - timedelta(days=STUDY_DAYS - 1)).timestamp(), now
 
 
+def practice_result(row: Mapping[str, Any]) -> bool | None:
+    """这道练习题现在是对（``True``）还是错（``False``）；还没判、作废、不是练习题是 ``None``。"""
+    question_type = re.sub(r"\s+", "_", str(row["question_type"] or "").strip().lower())
+    result = str(row["result"] or "") or ("correct" if row["is_correct"] else "incorrect")
+    if question_type == CHAT_SAVED_TYPE or result in {"ungraded", "voided"}:
+        return None
+    right = result == "correct"
+    judged = question_type in _SELF_GRADED_TYPES or bool(row["ai_verdict_json"])
+    return right if right or judged else None
+
+
 def count_practice(rows: Iterable[Mapping[str, Any]]) -> tuple[int, int]:
     """``(批改出对错的题数, 第一次就答对的题数)``。"""
     answered = first_try = 0
     for row in rows:
-        question_type = re.sub(r"\s+", "_", str(row["question_type"] or "").strip().lower())
-        result = str(row["result"] or "") or ("correct" if row["is_correct"] else "incorrect")
-        if question_type == _CHAT_SAVED_TYPE or result in {"ungraded", "voided"}:
-            continue
-        right = result == "correct"
-        judged = question_type in _SELF_GRADED_TYPES or bool(row["ai_verdict_json"])
-        if not right and not judged:
+        right = practice_result(row)
+        if right is None:
             continue
         answered += 1
         if right and not row["answer_changed"]:
@@ -112,7 +118,7 @@ def count_full_solutions(history: Iterable[Mapping[str, Any]], now: float) -> in
     return count
 
 
-def _student_chat_db(student_id: str) -> Path:
+def student_chat_db(student_id: str) -> Path:
     from deeptutor.multi_user.paths import get_path_service_for_scope, scope_for_user
 
     scope = scope_for_user(student_id, is_admin=False)
@@ -137,7 +143,7 @@ def build_study_summary(
     student_id: str, history: Iterable[Mapping[str, Any]], now: float
 ) -> StudySummary | None:
     """``history`` 是 ``PlanStore.turn_history`` 的结果。聊天库读不了时是 ``None``：不报假的 0。"""
-    db_path = _student_chat_db(student_id)
+    db_path = student_chat_db(student_id)
     rows: list[sqlite3.Row] = []
     # 学生还没聊过天就没有聊天库，那就是真的 0。
     if db_path.exists():
@@ -155,10 +161,13 @@ def build_study_summary(
 
 
 __all__ = [
+    "CHAT_SAVED_TYPE",
     "FULL_SOLUTION_MODE",
     "STUDY_DAYS",
     "StudySummary",
     "build_study_summary",
     "count_full_solutions",
     "count_practice",
+    "practice_result",
+    "student_chat_db",
 ]
