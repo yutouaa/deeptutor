@@ -82,3 +82,37 @@ def test_sanitize_session_title_keeps_markers_that_belong_to_the_title(
 )
 def test_sanitize_session_title_still_strips_markdown_wrappers(raw: str, expected: str) -> None:
     assert _sanitize_session_title(raw) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_slow_title_never_replaces_one_set_meanwhile(tmp_path, monkeypatch) -> None:
+    """起标题的调用还没回来，学生已经改了名字（或者下一轮先起好了）：晚到的不覆盖。"""
+    from types import SimpleNamespace
+
+    from deeptutor.services import llm
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+    from deeptutor.services.session.turns.title_service import SessionTitleService
+
+    store = SQLiteSessionStore(tmp_path / "titles.db")
+    session = await store.create_session()
+    await store.add_message(session_id=session["id"], role="user", content="一加一等于几")
+    await store.add_message(session_id=session["id"], role="assistant", content="二")
+    published = []
+
+    class Titles(SessionTitleService):
+        def __init__(self) -> None:
+            self.store = store
+
+        async def _publish_live_event(self, execution, event):
+            published.append(event)
+
+    async def stream(**_kwargs):
+        await store.update_session_title(session["id"], "我的错题")
+        yield "晚到的标题"
+
+    monkeypatch.setattr(llm, "stream", stream)
+    await Titles()._maybe_generate_session_title(
+        execution=SimpleNamespace(), session_id=session["id"], ui_language="zh"
+    )
+    assert (await store.get_session(session["id"]))["title"] == "我的错题"
+    assert published == []

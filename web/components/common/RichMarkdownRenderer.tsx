@@ -128,6 +128,15 @@ type PluginBundle = {
   rehypeRaw?: unknown;
 };
 
+/** 取过一次就留着：后面的回答第一遍就能用上，不会先露出 `<br>` 再重排、高度变一次。 */
+let rehypeRaw: unknown;
+
+/** 现在手上有的插件里，这一段用得到的那些。 */
+const pluginsAtHand = (enableMath: boolean, allowHtml: boolean): PluginBundle => ({
+  ...(enableMath ? getMarkdownMathPlugins() : null),
+  ...(allowHtml ? { rehypeRaw } : null),
+});
+
 function sourceLineAttr(node: any): { "data-source-line"?: number } {
   const line = node?.position?.start?.line;
   if (typeof line === "number" && Number.isFinite(line)) {
@@ -191,7 +200,7 @@ export default function RichMarkdownRenderer({
     [content, trackSourceLines],
   );
   const [plugins, setPlugins] = useState<PluginBundle>(
-    () => getMarkdownMathPlugins() ?? {},
+    () => pluginsAtHand(enableMath, allowHtml),
   );
   const isTrace = variant === "trace";
   const gap = isTrace ? "my-1" : variant === "compact" ? "my-2" : "my-4";
@@ -207,33 +216,24 @@ export default function RichMarkdownRenderer({
     let cancelled = false;
 
     async function loadPlugins() {
-      const nextPlugins: PluginBundle = {};
-
-      if (enableMath) {
-        let math = getMarkdownMathPlugins();
-        if (!math) {
-          try {
-            await preloadMarkdownMath();
-            math = getMarkdownMathPlugins();
-          } catch {
-            resetMarkdownMathAfterFailure();
-          }
-        }
-        if (math) {
-          nextPlugins.remarkMath = math.remarkMath;
-          nextPlugins.rehypeMath = math.rehypeMath;
-          nextPlugins.mathNode = math.mathNode;
+      if (enableMath && !getMarkdownMathPlugins()) {
+        try {
+          await preloadMarkdownMath();
+        } catch {
+          resetMarkdownMathAfterFailure();
         }
       }
 
-      if (allowHtml) {
-        const rehypeRawModule = await import("rehype-raw");
-        nextPlugins.rehypeRaw = rehypeRawModule.default;
-      }
+      if (allowHtml) rehypeRaw ??= (await import("rehype-raw")).default;
 
-      if (!cancelled) {
-        setPlugins(nextPlugins);
-      }
+      if (cancelled) return;
+      const next = pluginsAtHand(enableMath, allowHtml);
+      // 第一遍就用上了的话到此为止，同一段文字不再解析、排版第二遍。
+      setPlugins((before) =>
+        before.remarkMath === next.remarkMath && before.rehypeRaw === next.rehypeRaw
+          ? before
+          : next,
+      );
     }
 
     void loadPlugins();

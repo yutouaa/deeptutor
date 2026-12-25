@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -38,6 +39,25 @@ async def test_only_owner_with_current_fence_can_renew_or_release() -> None:
     assert await coordinator.renew_turn(stale) is None
     assert await coordinator.release_turn(stale) is False
     assert await coordinator.get_lease("turn-a") == lease
+
+
+@pytest.mark.asyncio
+async def test_a_freed_session_takes_the_next_turn_while_the_first_keeps_its_lease() -> None:
+    coordinator = MemoryCoordinator(lease_ttl_seconds=30)
+    first = await coordinator.acquire_turn("turn-a", "session-1", "worker-a")
+    assert first is not None
+    assert await coordinator.free_session(replace(first, owner_id="worker-b")) is False
+    assert await coordinator.acquire_turn("turn-b", "session-1", "worker-a") is None
+
+    assert await coordinator.free_session(first) is True
+    second = await coordinator.acquire_turn("turn-b", "session-1", "worker-a")
+    assert second is not None
+    # The first one still renews and publishes, and its end does not free the second's session.
+    assert await coordinator.renew_turn(first) is not None
+    assert (await coordinator.publish_event("turn-a", {"type": "session_meta"}))["seq"] == 1
+    assert await coordinator.release_turn(first) is True
+    assert await coordinator.acquire_turn("turn-c", "session-1", "worker-a") is None
+    assert await coordinator.renew_turn(second) is not None
 
 
 @pytest.mark.asyncio

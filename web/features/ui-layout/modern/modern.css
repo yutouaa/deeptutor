@@ -796,26 +796,29 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 /* The row's own wrappers add no spacing of their own. */
 .dt-page-bar-actions > div { gap: 2px; }
 .dt-menu-item[aria-current="page"] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
-main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"] > :first-child {
+/* 本 fork：官方这几条写的是 `main:has(.dt-page-bar)`。那样写，页面里随便哪儿变一下（输入框打
+   一个字、回答来一段），浏览器都要把整页的样式重算一遍，长对话里每次几十毫秒。顶栏就是 main 的
+   直接孩子、内容在它后面，改成「顶栏后面的」，选中的东西和优先级都一样。合并官方更新时照这样改。 */
+main > .dt-page-bar[data-exact] ~ * [data-page-header][data-level="1"] > :first-child {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) { margin-bottom: 0; }
+main > .dt-page-bar[data-exact] ~ * [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) { margin-bottom: 0; }
 /* The bar replaces each section's "← back" link; detail pages without the
    bar keep theirs. */
 @media (min-width: 768px) {
-  main:has(.dt-page-bar) .dt-section-back,
+  main > .dt-page-bar ~ * .dt-section-back,
   /* …and the row that held nothing but that link, with its spacing. */
-  main:has(.dt-page-bar) :has(> .dt-section-back:only-child) { display: none; }
+  main > .dt-page-bar ~ * :has(> .dt-section-back:only-child) { display: none; }
 }
 /* With the bar above, pages need less air of their own: the bar is the
    title, so the content starts right under it. Scoped to the layout like the
    48/64px title air it replaces, which would otherwise win on specificity. */
-:root[data-ui-layout="modern"] main:has(.dt-page-bar) [data-feature-page] > .dt-page-container { padding-top: 8px; }
-:root[data-ui-layout="modern"] main:has(.dt-page-bar:not([data-exact])) [data-feature-page] > .dt-page-container { padding-top: 20px; }
+:root[data-ui-layout="modern"] main > .dt-page-bar ~ * [data-feature-page] > .dt-page-container { padding-top: 8px; }
+:root[data-ui-layout="modern"] main > .dt-page-bar:not([data-exact]) ~ * [data-feature-page] > .dt-page-container { padding-top: 20px; }
 /* The header has folded into the bar; the block after it starts the page,
    as does the first thing inside that block. */
-main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) + *,
-main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) + * > :first-child { margin-top: 0; }
+main > .dt-page-bar[data-exact] ~ * [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) + *,
+main > .dt-page-bar[data-exact] ~ * [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) + * > :first-child { margin-top: 0; }
 
 /* ---- Learning surfaces: panels without frames --------------------------
    Reading, mastery, books and writing shared one card: a 1px border, a grey

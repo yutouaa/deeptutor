@@ -50,14 +50,19 @@ local token = ARGV[4]
 local ttl_ms = tonumber(ARGV[5])
 if redis.call('HGET', turn_key, 'owner_id') ~= owner_id or
    redis.call('HGET', turn_key, 'fencing_token') ~= token or
-   redis.call('HGET', turn_key, 'session_id') ~= session_id or
-   redis.call('HGET', session_key, 'turn_id') ~= turn_id then
+   redis.call('HGET', turn_key, 'session_id') ~= session_id then
+  return nil
+end
+-- A turn that freed its conversation renews only itself: the session key now
+-- belongs to the next turn, or to nobody.
+local holds_session = redis.call('HGET', session_key, 'turn_id') == turn_id
+if not holds_session and redis.call('HGET', turn_key, 'session_freed') ~= '1' then
   return nil
 end
 local now = redis.call('TIME')
 local expires = (tonumber(now[1]) * 1000) + math.floor(tonumber(now[2]) / 1000) + ttl_ms
 redis.call('PEXPIRE', turn_key, ttl_ms)
-redis.call('PEXPIRE', session_key, ttl_ms)
+if holds_session then redis.call('PEXPIRE', session_key, ttl_ms) end
 redis.call('ZADD', leases_key, expires, turn_id)
 return expires
 """
@@ -78,6 +83,23 @@ if redis.call('HGET', session_key, 'turn_id') == turn_id then
 end
 redis.call('DEL', turn_key)
 redis.call('ZREM', leases_key, turn_id)
+return 1
+"""
+
+_FREE_SESSION_LUA = """
+local turn_key = KEYS[1]
+local session_key = KEYS[2]
+local turn_id = ARGV[1]
+local owner_id = ARGV[2]
+local token = ARGV[3]
+if redis.call('HGET', turn_key, 'owner_id') ~= owner_id or
+   redis.call('HGET', turn_key, 'fencing_token') ~= token then
+  return 0
+end
+redis.call('HSET', turn_key, 'session_freed', '1')
+if redis.call('HGET', session_key, 'turn_id') == turn_id then
+  redis.call('DEL', session_key)
+end
 return 1
 """
 
@@ -273,6 +295,21 @@ class RedisCoordinator:
             return bool(released)
         except Exception as exc:
             raise CoordinationUnavailableError("Redis turn lease release failed") from exc
+
+    async def free_session(self, lease: TurnLease) -> bool:
+        try:
+            freed = await self.client.eval(
+                _FREE_SESSION_LUA,
+                2,
+                self._key("lease", "turn", lease.turn_id),
+                self._key("lease", "session", lease.session_id),
+                lease.turn_id,
+                lease.owner_id,
+                lease.fencing_token,
+            )
+            return bool(freed)
+        except Exception as exc:
+            raise CoordinationUnavailableError("Redis session lease release failed") from exc
 
     async def get_lease(self, turn_id: str) -> TurnLease | None:
         key = self._key("lease", "turn", turn_id)

@@ -24,6 +24,7 @@ import { MountOnFirstOpen } from "@/components/common/MountOnFirstOpen";
 import Image from "next/image";
 import {
   Suspense,
+  startTransition,
   type KeyboardEvent,
   useCallback,
   useEffect,
@@ -66,6 +67,7 @@ import {
   preloadMarkdownMath,
 } from "@/components/common/markdown-math-loader";
 import { slideFrom } from "@/lib/slide-from";
+import { takeEarlySession } from "@/lib/session-early-fetch";
 import { whenIdle } from "@/lib/when-idle";
 import { JumpToLatestButton } from "@/features/chat/components/JumpToLatestButton";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
@@ -170,6 +172,7 @@ import { PlanAdmissionStatus, usePlanAdmission } from "@/features/plans/MyPlanSe
 import { announcePlanChanged } from "@/features/plans/plan-events";
 import { AiNoticeLine } from "@/features/student-shell/AiNotice";
 import { SaveMistakeButton } from "@/features/student-shell/mistakes/SaveMistakeButton";
+import { questionBefore } from "@/features/student-shell/mistakes/model";
 import { useShellFeatures } from "@/features/student-shell/features";
 import { compressImageForUpload, STUDENT_IMAGE_MAX_COUNT } from "@/features/student-shell/image-compress";
 import { imageIntakeMessage, planImageIntake } from "@/features/student-shell/image-intake";
@@ -925,13 +928,17 @@ export default function ChatWorkspace() {
   const hasMessages = entered && state.messages.length > 0;
   // 学生的每条回答下面多一个「收进错题本」的小书签；别的账号没有错题本，不传这个。
   const studentReplyActions = useCallback(
-    (message: MessageItem) => (
-      <SaveMistakeButton
-        sessionId={state.sessionId}
-        messages={state.messages}
-        answer={message}
-      />
-    ),
+    (message: MessageItem) => {
+      // 只给它用得到的两条：给整段对话的话，后面每来一段字，它都算是变了。
+      const asked = questionBefore(state.messages, message);
+      return (
+        <SaveMistakeButton
+          sessionId={state.sessionId}
+          messages={asked ? [asked, message] : [message]}
+          answer={message}
+        />
+      );
+    },
     [state.messages, state.sessionId],
   );
   const hasMathContent = useMemo(
@@ -1477,7 +1484,11 @@ export default function ChatWorkspace() {
         ctrl.abort();
       }, SESSION_LOAD_TIMEOUT_MS);
 
-      void loadSession(sid, { signal: ctrl.signal, revalidate: cached })
+      void loadSession(sid, {
+        signal: ctrl.signal,
+        revalidate: cached,
+        early: takeEarlySession(sid, ctrl.signal),
+      })
         .then(() => {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
@@ -1536,13 +1547,23 @@ export default function ChatWorkspace() {
     if (!sessionIdParam) {
       // The home screen needs none of this to paint, but the first question
       // needs all of it at once. Fetch it while the student is still typing.
-      return whenIdle(() => {
+      let left = false;
+      let cancel = whenIdle(() => {
         void Promise.all([
+          import("@/components/common/markdown-warm-up"),
           preloadChatMessageList(),
           preloadRichMarkdownRenderer(),
           preloadMarkdownMath(),
-        ]).catch(() => undefined);
+        ])
+          .then(([{ warmUpMarkdown }]) => {
+            if (!left) cancel = warmUpMarkdown();
+          })
+          .catch(() => undefined);
       });
+      return () => {
+        left = true;
+        cancel();
+      };
     }
     let alive = true;
     // Start both chunks with the fetch, not after it. The loading shell stays
@@ -1591,13 +1612,17 @@ export default function ChatWorkspace() {
       }
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      if (alive) setTranscriptSettled(true);
+      if (!alive) return;
+      // 换成对话要画一大块：放在 transition 里分成小段画，这时点什么都不用等它画完。正在出字的
+      // 对话除外，每来一段字都会让它从头画起，反而迟迟出不来。
+      if (state.isStreaming) setTranscriptSettled(true);
+      else startTransition(() => setTranscriptSettled(true));
     };
     void settle();
     return () => {
       alive = false;
     };
-  }, [hasMessages, transcriptOpen, transcriptReady]);
+  }, [hasMessages, state.isStreaming, transcriptOpen, transcriptReady]);
 
   // A conversation read a minute ago is still in memory. Select it before the
   // first paint, so going back to it does not flash the loading screen.
@@ -2844,6 +2869,36 @@ export default function ChatWorkspace() {
     });
   }, [composerRef, hasMessages, prepareSend, sessionLoading, sessionLoadFailed]);
 
+  // 传给消息列表的都要是同一个引用。写成当场的箭头函数，回答每来一段字，前面每一条写完的
+  // 回答都会跟着重画一遍，对话越长越卡。
+  const challengeMasteryQuestion = useCallback(
+    (questionId: string) =>
+      handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId })),
+    [handleSend, t],
+  );
+  const openConsultation = useCallback(
+    (events: StreamEvent[]) => {
+      const meta = events[0]?.metadata ?? {};
+      const key = String(meta.turn_id || meta.call_id || meta.trace_id || "");
+      if (key) viewerPanelRef.current?.openSubagentTab(
+        key, String(meta.subagent_name || t("Subagent")), events, true,
+      );
+    },
+    [t],
+  );
+  const traceSessionId = state.sessionId;
+  const loadTrace = useCallback(
+    (messageId: MessageId) =>
+      traceSessionId ? loadMessageTrace(traceSessionId, messageId) : Promise.resolve(),
+    [loadMessageTrace, traceSessionId],
+  );
+  const releaseTrace = useCallback(
+    (messageId: MessageId) => {
+      if (traceSessionId) releaseMessageTrace(traceSessionId, messageId);
+    },
+    [releaseMessageTrace, traceSessionId],
+  );
+
   const handleConfirmOutline = useCallback(
     (
       outline: OutlineItem[],
@@ -3420,13 +3475,7 @@ export default function ChatWorkspace() {
                         onRetryTurn={handleRetryTurn}
                         onConfirmOutline={handleConfirmOutline}
                         onPreviewAttachment={handlePreviewMessageAttachment}
-                        onOpenConsultation={(events) => {
-                          const meta = events[0]?.metadata ?? {};
-                          const key = String(meta.turn_id || meta.call_id || meta.trace_id || "");
-                          if (key) viewerPanelRef.current?.openSubagentTab(
-                            key, String(meta.subagent_name || t("Subagent")), events, true,
-                          );
-                        }}
+                        onOpenConsultation={openConsultation}
                         onDeleteTurn={handleDeleteTurn}
                         onDiscardFailedSubmission={discardFailedSubmission}
                         onRetryFailedSubmission={retryFailedSubmission}
@@ -3436,17 +3485,9 @@ export default function ChatWorkspace() {
                         onSubmitUserReply={submitUserReply}
                         onAnswerMasteryQuestion={answerMasteryQuestion}
                         onSkipMasteryQuestion={skipMasteryQuestion}
-                        onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
-                        onLoadMessageTrace={(messageId) =>
-                          state.sessionId
-                            ? loadMessageTrace(state.sessionId, messageId)
-                            : Promise.resolve()
-                        }
-                        onReleaseMessageTrace={(messageId) => {
-                          if (state.sessionId) {
-                            releaseMessageTrace(state.sessionId, messageId);
-                          }
-                        }}
+                        onChallengeMasteryQuestion={challengeMasteryQuestion}
+                        onLoadMessageTrace={loadTrace}
+                        onReleaseMessageTrace={releaseTrace}
                         availableKbNames={
                           knowledgeBasesLoaded ? availableKbNames : undefined
                         }

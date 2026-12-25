@@ -106,8 +106,13 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
         <div
           data-desktop-sidebar
           inert={isMobile && !drawerOpen ? true : undefined}
-          className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl max-md:transition-[transform,visibility] max-md:duration-200 max-md:ease-out ${
-            drawerOpen ? "max-md:translate-x-0" : "max-md:invisible max-md:-translate-x-full"
+          // Hidden only once it has slid away. As a switch after a delay, not a
+          // 200 ms transition: visibility is inherited, and animating it styles
+          // every node of the sidebar again on each frame of the slide.
+          className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl ${
+            drawerOpen
+              ? "max-md:translate-x-0 max-md:[transition:transform_200ms_ease-out]"
+              : "max-md:invisible max-md:-translate-x-full max-md:[transition:transform_200ms_ease-out,visibility_0s_200ms]"
           }`}
         >
           {sidebar}

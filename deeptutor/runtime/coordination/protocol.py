@@ -19,6 +19,13 @@ class RuntimeCoordinator(Protocol):
 
     async def release_turn(self, lease: TurnLease) -> bool: ...
 
+    async def free_session(self, lease: TurnLease) -> bool:
+        """Let the next turn of this conversation start; keep the turn's own lease.
+
+        For a turn that has its answer but still has work to finish.
+        """
+        ...
+
     async def get_lease(self, turn_id: str) -> TurnLease | None: ...
 
     async def list_expired_turn_ids(self) -> list[str]: ...

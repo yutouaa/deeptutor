@@ -1,9 +1,10 @@
 "use client";
 
-import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
+import { activeWorkspaceId, navigateTask, workspaceIdOf } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { LayoutSidebarShell } from "@/features/ui-layout/slots";
@@ -31,9 +32,11 @@ import {
 } from "@/lib/learning-api";
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
 import { readingCollectionRoute } from "@/lib/learning-routes";
+import { fetchSessionEarly } from "@/lib/session-early-fetch";
 import { subscribeSessionChanges } from "@/lib/session-events";
 import { notify } from "@/lib/notifications";
 import { useConfirm } from "@/components/ui/useConfirm";
+import { whenIdle } from "@/lib/when-idle";
 
 // 聊天状态每来一段字就变一次，这个组件会跟着重跑；侧栏本身只在给它的东西真的变了时才重画。
 const SidebarView = memo(LayoutSidebarShell);
@@ -203,10 +206,29 @@ export default function WorkspaceSidebar() {
   const handleSelectSession = useCallback(
     async (sessionId: string) => {
       const session = sessions.find((item) => item.session_id === sessionId);
-      navigateTask(session ? sessionRoute(session) : `/chat/${sessionId}`, router.push);
+      const route = session ? sessionRoute(session) : `/chat/${sessionId}`;
+      const { pathname, searchParams } = new URL(route, window.location.origin);
+      const workspace = workspaceIdOf(searchParams);
+      // 这个标签页正看着它出字的，不提前取：等页面打开时回答可能已经写完了，手里这份还是没写完的。
+      if (
+        pathname.startsWith("/chat/") &&
+        pathname !== window.location.pathname &&
+        !sessionStatuses[sessionId] &&
+        (workspace === null || workspace === activeWorkspaceId())
+      )
+        fetchSessionEarly(sessionId);
+      navigateTask(route, router.push);
     },
-    [router, sessions],
+    [router, sessionStatuses, sessions],
   );
+
+  // 空着没事时先把最近一次对话的页面取好：点开它少等一个来回，第一次打开别的对话也不用再等
+  // 页面代码。只取页面，不取对话内容。
+  const latestRoute = sessions.length ? sessionRoute(sessions[0]) : null;
+  useEffect(() => {
+    if (!latestRoute?.startsWith("/chat/")) return;
+    return whenIdle(() => router.prefetch(latestRoute, { kind: "full" as PrefetchKind }));
+  }, [latestRoute, router]);
 
   const handleRenameSession = useCallback(
     async (sessionId: string, title: string) => {
