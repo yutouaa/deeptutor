@@ -7,7 +7,7 @@ import { useDevice } from "@/hooks/useDevice";
 import { Tooltip } from "@/shared/ui/Tooltip";
 
 const BUTTON_CLASS =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--muted-foreground)] transition-[background-color,color,transform] duration-150 hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)] active:scale-90 disabled:opacity-40";
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--muted-foreground)] transition-[background-color,color,transform] duration-150 hover:bg-muted/55 hover:text-[var(--foreground)] active:scale-90 disabled:opacity-40";
 
 /**
  * Photograph a problem or pick an image: how most students talk to the tutor.

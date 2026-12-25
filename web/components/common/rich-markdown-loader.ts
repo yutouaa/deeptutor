@@ -18,9 +18,16 @@ let richRendererPromise: Promise<void> | null = null
  */
 export function preloadRichMarkdownRenderer(): Promise<void> {
   if (richRenderer) return Promise.resolve()
-  richRendererPromise ??= import('./RichMarkdownRenderer').then(module => {
-    richRenderer = module.default
-  })
+  richRendererPromise ??= import('./RichMarkdownRenderer').then(
+    module => {
+      richRenderer = module.default
+    },
+    (error: unknown) => {
+      // 首页空闲时就会先取一次；那次断网，不能让后面的回答也跟着失败。
+      richRendererPromise = null
+      throw error
+    }
+  )
   return richRendererPromise
 }
 

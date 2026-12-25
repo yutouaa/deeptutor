@@ -370,13 +370,14 @@ const ProcessBody = memo(
         // row's text is pulled back to. Wide enough to hold the dots.
         style={{ paddingLeft: ROW_GUTTER }}
       >
-        {segments.map((seg) =>
+        {segments.map((seg, index) =>
           seg.kind === "text" ? (
             <div key={seg.key} className="[&_.md-renderer>*:last-child]:mb-0">
               <AssistantResponse
                 content={seg.text}
                 language={language}
-                isStreaming={isStreaming}
+                // A later step means this passage is written.
+                isStreaming={isStreaming && index === segments.length - 1}
                 readingMaterialId={readingMaterialId}
                 readingMaterialRevision={readingMaterialRevision}
                 events={events}
@@ -1187,7 +1188,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         // steps it introduced) is one layer, folded once the turn settles; the
         // closing answer is the other and always stands plain. Pending cards
         // stay outside the process until the user answers them.
-        bodyBlocks.map((block) =>
+        bodyBlocks.map((block, index) =>
           block.kind === "process" ? (
             <ProcessFold
               key={block.key}
@@ -1218,7 +1219,9 @@ export const AssistantMessage = memo(function AssistantMessage({
               content={block.segment.text}
               language={turnLanguage}
               messageId={msg.id}
-              isStreaming={isStreaming}
+              // A card or a step below it means this passage is written, even
+              // while the turn stays open waiting for the student's answer.
+              isStreaming={isStreaming && index === bodyBlocks.length - 1}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
               events={events}
@@ -1867,7 +1870,7 @@ export const UserMessage = memo(function UserMessage({
               />
             )}
             {(onCopy || canEdit) && (
-              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                 {onCopy && (
                   <CopyActionButton content={msg.content} onCopy={onCopy} />
                 )}

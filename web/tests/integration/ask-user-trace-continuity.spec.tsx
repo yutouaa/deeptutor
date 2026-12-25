@@ -268,4 +268,21 @@ describe("ask_user trace continuity", () => {
     expect(screen.getByText(followup.trim()).closest(".grid")).toBe(trace);
     expect(screen.getByText("Current topics").closest(".grid")).toBe(trace);
   });
+
+  it("shows the whole passage above a card that is waiting, even one that ends like a half-written line", () => {
+    const lead = "Try this one first:\n\n18";
+    render(
+      conversation(
+        [
+          event("content", { call_id: "r1", call_kind: "agent_loop_round" }, lead),
+          asking("q1", lead.length),
+          question("q1", lead.length),
+        ],
+        lead,
+        true,
+      ),
+    );
+    expect(screen.getByText("Which goal (q1)?")).toBeVisible();
+    expect(screen.getByText("18")).toBeInTheDocument();
+  });
 });

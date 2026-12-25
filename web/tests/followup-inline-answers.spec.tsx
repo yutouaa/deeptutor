@@ -340,6 +340,8 @@ it('keeps a cancelled card read-only until its persisted ID is available and reo
     client.onEvent({ type: 'session', metadata: { session_id: 'session-b', turn_id: 't-1' } })
     client.onEvent({ type: 'content', content })
   })
+  // A tap this soon after Send would be the second half of a double tap.
+  await act(async () => { await new Promise((done) => setTimeout(done, 520)) })
   fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }))
   expect(client.send).toHaveBeenCalledWith({ type: 'cancel_turn', turn_id: 't-1' })
   expect(await screen.findByLabelText('Your answer')).toBeDisabled()

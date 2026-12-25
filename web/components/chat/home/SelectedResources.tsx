@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- Local attachment previews use object URLs. */
 import { useState } from "react";
 import { AnimatePresence, m as motion, useReducedMotion } from "framer-motion";
-import { Pin, X } from "lucide-react";
+import { Loader2, Pin, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useResourceReuse, ResourceReuseControl } from "./ResourceReuse";
 import type { ContextTreeItem } from "./ContextReferenceTree";
@@ -23,15 +23,18 @@ const kinds: Record<string, ResourceKind> = {
 };
 export default function SelectedResources({
   items,
+  preparing = 0,
 }: {
   items: ContextTreeItem[];
+  /** Photos picked but still being shrunk: each holds its place until it is ready. */
+  preparing?: number;
 }) {
   const { t } = useTranslation();
   const reuse = useResourceReuse();
   const reduced = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
   const [editFiles, setEditFiles] = useState(false);
-  if (!items.length) return null;
+  if (!items.length && !preparing) return null;
   const visible = expanded ? items : items.slice(0, 4);
   return (
     <div className="px-3 pt-2.5 pb-1" aria-label={t("Selected resources")}>
@@ -48,7 +51,7 @@ export default function SelectedResources({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: reduced ? 1 : 0.96 }}
                 transition={{ duration: reduced ? 0 : 0.14 }}
-                className="inline-flex max-w-[240px] items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--muted)]/35 px-2 py-1 text-[11px]"
+                className="inline-flex max-w-[240px] items-center gap-1 rounded-lg border border-[var(--border)] bg-muted/35 px-2 py-1 text-[11px]"
               >
                 <button
                   type="button"
@@ -100,6 +103,16 @@ export default function SelectedResources({
             );
           })}
         </AnimatePresence>
+        {Array.from({ length: preparing }, (_, index) => (
+          <div
+            key={`preparing-${index}`}
+            role="status"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-muted/35 px-2 py-1 text-[11px] text-[var(--muted-foreground)]"
+          >
+            <Loader2 size={12} className="shrink-0 animate-spin" aria-hidden="true" />
+            <span>{t("Preparing the photo…")}</span>
+          </div>
+        ))}
         {items.length > 4 && (
           <button
             type="button"

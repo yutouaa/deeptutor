@@ -794,7 +794,9 @@ export const ComposerInput = memo(
             className="w-full resize-none overflow-hidden bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
             style={{
               textIndent: indent || undefined,
-              transition: "height 0.15s ease-out, text-indent 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
+              // Not the height: the conversation above shares the column, so a
+              // height that eases is laid out again on every frame of it.
+              transition: "text-indent 0.18s cubic-bezier(0.16, 1, 0.3, 1)",
             }}
           />
           {showHintOverlay ? (

@@ -91,6 +91,79 @@ test.describe("学生聊天", () => {
     await expect(answerFor(page, second)).toBeVisible();
   });
 
+  test("问出第一题之后，问题一直在屏幕上，不会闪没再回来", async ({ page }) => {
+    // 第一次提问会把地址从 /chat 换成 /chat/<编号>，那是另一个页面；回答里第一个公式又要临时去下
+    // 排版代码。这两处都让整段对话消失过，所以逐帧盯着：出现过之后，哪一帧没有了都算。
+    const token = uniqueId("steady");
+    await page.addInitScript((mark) => {
+      const watch = window as unknown as { __seen: number; __lost: string[] };
+      watch.__seen = 0;
+      watch.__lost = [];
+      const frame = () => {
+        const text = document.querySelector("[data-chat-column]")?.textContent ?? "";
+        if (text.includes(mark)) watch.__seen += 1;
+        else if (watch.__seen) watch.__lost.push(location.pathname);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }, token);
+    await openChat(page);
+    await ask(page, `${token} 解方程 $x+1=3$`);
+    await expect(page).toHaveURL(/\/chat\/.+/);
+    await expect(answerFor(page, token)).toBeVisible();
+    await expect(stopButton(page)).toHaveCount(0);
+
+    const { seen, lost } = await page.evaluate(() => {
+      const watch = window as unknown as { __seen: number; __lost: string[] };
+      return { seen: watch.__seen, lost: watch.__lost };
+    });
+    expect(seen).toBeGreaterThan(10);
+    expect(lost, "问题出现之后又不见了的那些帧").toEqual([]);
+  });
+
+  test("往上翻之后，「回到最新」把页面带回最后一句", async ({ page }) => {
+    await openChat(page);
+    let last = "";
+    for (let turn = 0; turn < 4; turn += 1) {
+      last = uniqueId("scroll");
+      await ask(page, `${last} 再讲一遍`);
+      await expect(answerFor(page, last)).toBeVisible();
+      await expect(stopButton(page)).toHaveCount(0);
+    }
+    const jump = page.getByRole("button", { name: /^(回到最新|Back to the latest)$/ });
+    // 停在最后时它是收着的：看不见，也点不到。
+    await expect(jump).toHaveAttribute("inert");
+
+    const transcript = page.locator("[data-chat-scroll-root]");
+    await transcript.hover();
+    await page.mouse.wheel(0, -4000);
+    await expect(answerFor(page, last)).not.toBeInViewport();
+    await expect(jump).not.toHaveAttribute("inert");
+    await jump.click();
+    await expect(answerFor(page, last)).toBeInViewport();
+    await expect(jump).toHaveAttribute("inert");
+  });
+
+  test("删对话先在应用自己的弹窗里问一句，取消就什么都不动", async ({ page }) => {
+    await openChat(page);
+    const token = uniqueId("del");
+    await ask(page, `${token} 一加一`);
+    await expect(answerFor(page, token)).toBeVisible();
+    await expect(stopButton(page)).toHaveCount(0);
+
+    const askToDelete = async () => {
+      await page.getByRole("button", { name: /^(聊天操作|Conversation actions)$/ }).click();
+      await page.getByRole("menuitem", { name: /^(删除对话|Delete chat)$/ }).click();
+      return page.getByRole("alertdialog");
+    };
+    await (await askToDelete()).getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+    await expect(answerFor(page, token)).toBeVisible();
+
+    await (await askToDelete()).getByRole("button", { name: /^(删除|Delete)$/ }).click();
+    await expect(page).toHaveURL(/\/chat(\?|$)/);
+    await expect(page.getByText(token)).toHaveCount(0);
+  });
+
   test("拍的照片会跟着问题一起送到模型", async ({ page }, testInfo) => {
     await openChat(page);
     const token = uniqueId("photo");

@@ -1,7 +1,7 @@
 "use client";
 
 import type { MessageId } from "@/lib/message-branches";
-import { Fragment, memo, useMemo } from "react";
+import { Fragment, memo, useEffect, useMemo, useState } from "react";
 
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import ModelThinkingCard from "@/components/common/ModelThinkingCard";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/reading-citations";
 import { linkifyMediaTimestamps } from "@/lib/reading-media-citations";
 import { parseModelThinkingSegments } from "@/lib/think-segments";
+import { holdStreamTail } from "@/lib/stream-tail";
 import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
 import { AnswerCard } from "@/features/chat/inline-answers/AnswerCard";
 import {
@@ -66,6 +67,9 @@ interface AssistantResponseProps {
   messageId?: MessageId;
 }
 
+/** 多久没有新字，就不再压着末尾。比模型平常的停顿长，免得写到一半的公式漏出来。 */
+const TAIL_HOLD_MS = 1500;
+
 function AssistantResponseImpl({
   content,
   className = "text-[16px] leading-[1.75]",
@@ -77,7 +81,22 @@ function AssistantResponseImpl({
   language,
   messageId,
 }: AssistantResponseProps) {
-  const displayContent = useSmoothStreamText(content, isStreaming);
+  const smoothContent = useSmoothStreamText(content, isStreaming);
+  // 末尾没写完的公式、表格、加粗先压住，不让读者看到一截源码再跳成成品。但回合还开着
+  // 不等于这段还在写：可能在等学生选、在调工具。停了一会儿没有新字，就把压着的放出来；
+  // 放出来的不再收回去。
+  const [released, setReleased] = useState("");
+  useEffect(() => {
+    if (!isStreaming) return;
+    const timer = setTimeout(() => setReleased(content), TAIL_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [content, isStreaming]);
+  const unfinished = isStreaming || smoothContent.length < content.length;
+  const displayContent = useMemo(() => {
+    if (!unfinished || smoothContent === released) return smoothContent;
+    const held = holdStreamTail(smoothContent);
+    return held.length < released.length && smoothContent.startsWith(released) ? released : held;
+  }, [released, smoothContent, unfinished]);
   // A locator becomes interactive only when this turn's persisted reading-tool
   // events prove it belongs to the material that was open for the turn. The
   // currently open material is used only for an extra range check; it never
