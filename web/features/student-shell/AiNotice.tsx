@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
+import { LOGIN_CARD } from "./login-look";
 
 /**
  * The one-line reminder under the message box. The same words sit in the
@@ -48,7 +49,7 @@ export function AiNoticePanel() {
   return (
     <section
       aria-label={t("Before you start")}
-      className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
+      className={`${LOGIN_CARD} py-6`}
     >
       <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Before you start")}</h2>
       <AiNoticeList className="mt-2 text-sm leading-relaxed text-[var(--muted-foreground)]" />
@@ -74,7 +75,7 @@ export function AiNoticeConfirm({
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 shrink-0"
+        className="h-4 w-4 shrink-0 accent-[var(--primary)]"
       />
       <span>{t("I have read and understood the notice above")}</span>
     </label>

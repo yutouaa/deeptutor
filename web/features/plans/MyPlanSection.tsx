@@ -43,7 +43,7 @@ export function usePlanAdmission() {
 }
 
 /** Replies and associated calls settle separately from the turn's DONE event. */
-export function PlanAdmissionStatus({ operationId, refreshKey = 0, replyComplete = false }: { operationId?: string | null; refreshKey?: number; replyComplete?: boolean }) {
+export function PlanAdmissionStatus({ operationId, refreshKey = 0, replyComplete = false, className = "" }: { operationId?: string | null; refreshKey?: number; replyComplete?: boolean; /** 放在哪儿就和那儿的字对齐：左右留多少由外面给。 */ className?: string }) {
   const { t } = useTranslation();
   const auth = useAuthStatus();
   const admin = auth.statusAvailable && (!auth.enabled || auth.isAdmin);
@@ -69,7 +69,7 @@ export function PlanAdmissionStatus({ operationId, refreshKey = 0, replyComplete
     return () => clearTimeout(timer);
   }, [load, operationId, settlement, failed, admin, auth.loading, auth.statusAvailable]);
   if (admin) return null;
-  return <div className="space-y-1 text-xs text-muted-foreground" role="status" aria-live="polite">
+  return <div className={`space-y-1 text-[12.5px] leading-relaxed text-muted-foreground ${className}`} role="status" aria-live="polite">
     {!auth.loading && !auth.statusAvailable && <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>{t("Refresh")}</Button>}
     <p>{auth.loading || auth.statusAvailable && checking ? t("Confirming plan points…") : failed ? t("Plan information is temporarily unavailable. Please retry.") : snapshot?.status === "none" ? t("No active plan. Contact the administrator.") : snapshot?.status === "expired" ? t("Your plan has expired. Unused points expire with the period.") : snapshot && snapshot.totals.admission_available_units === "0" ? t("Admission points are unavailable. Reservations may still be under review.") : t("Current plan models")}</p>
     {settlement?.state === "running" && <p>{t(replyComplete ? "Reply complete; associated calls are settling…" : "Request and associated calls are running…")}</p>}

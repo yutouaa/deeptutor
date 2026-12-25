@@ -21,7 +21,7 @@ export function SentPhotos({ sources }: { sources: readonly string[] }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={src} alt="" className="h-28 w-28 object-cover sm:h-32 sm:w-32" />
         );
-        const frame = "block overflow-hidden rounded-xl border border-[var(--border)]/60";
+        const frame = "block overflow-hidden rounded-xl border border-border/60";
         return src.startsWith("data:") ? (
           <span key={`${index}-${src.slice(-16)}`} className={frame}>
             {picture}

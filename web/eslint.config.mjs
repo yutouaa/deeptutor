@@ -1,5 +1,7 @@
 import nextConfig from "eslint-config-next";
 import i18nPlugin from "./eslint/i18n-plugin.mjs";
+import { ADMIN_PAGES, NOT_YET, OWN_PAGES } from "./eslint/own-pages.mjs";
+import ownPagesPlugin from "./eslint/own-pages-plugin.mjs";
 
 const config = [
   ...nextConfig,
@@ -48,6 +50,24 @@ const config = [
         },
       ],
     },
+  },
+  {
+    // 本 fork 自己的界面和官方同一个样子，见 eslint/own-pages-plugin.mjs 和 components/ui/page-kit.tsx。
+    files: OWN_PAGES,
+    ignores: NOT_YET,
+    plugins: { "own-pages": ownPagesPlugin },
+    rules: {
+      "own-pages/inherited-font": "error",
+      "own-pages/text-size": "error",
+      "own-pages/theme-color": "error",
+      "own-pages/page-frame": "error",
+    },
+  },
+  {
+    files: ADMIN_PAGES,
+    ignores: [...NOT_YET, "**/*Dialog.tsx"],
+    plugins: { "own-pages": ownPagesPlugin },
+    rules: { "own-pages/shell-width": "error" },
   },
   {
     // Vendored upstream source — see `web/vendor/thinking-orbs/index.ts` for
