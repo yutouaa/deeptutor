@@ -28,6 +28,8 @@ export const LATE_ROW = "data-chat-row-late";
 const MEASURE_BUDGET_MS = 8;
 /** 人还在滚、或者甩出去还没停稳时不去量：量完要挪滚动位置，手机上的惯性会被它打断。 */
 const SCROLL_PAUSE_MS = 200;
+/** 刚画出来的回答，里面晚到的卡片、代码、图片还会让它长高：这么久以内的都补上滚动位置。 */
+const SETTLE_MS = 2000;
 /** 上下各留一屏，滚到之前就恢复正常。 */
 const NEAR_MARGIN = "100% 0px";
 /** 人在滚的时候，还差这么多屏就滚到的行马上接着画。 */
@@ -44,6 +46,8 @@ interface Row {
   near: boolean;
   /** 还没画：叫它就画出里面的内容。画过了是 null。 */
   draw: (() => void) | null;
+  /** 刚画出来、放开之后量到的高度；过了 `SETTLE_MS` 是 null。 */
+  settling: number | null;
 }
 
 /** 正文字号 16 像素、行高 28 像素；聊天那一栏最宽 960 像素。 */
@@ -133,6 +137,7 @@ class OffscreenRows {
   private near: IntersectionObserver | null = null;
   private width: ResizeObserver | null = null;
   private lastWidth = 0;
+  private heights: ResizeObserver | null = null;
   private cancelIdle: (() => void) | null = null;
   /** 等人停下来再量。 */
   private pause: ReturnType<typeof setTimeout> | undefined;
@@ -150,6 +155,7 @@ class OffscreenRows {
       message: messageOf(element),
       near: false,
       draw: element.hasAttribute(LATE_ROW) ? draw : null,
+      settling: null,
     });
     this.arrivals.push(element);
     this.near?.observe(element);
@@ -160,6 +166,7 @@ class OffscreenRows {
     if (row) release(element, row);
     this.rows.delete(element);
     this.near?.unobserve(element);
+    this.heights?.unobserve(element);
     if (this.drawing === element) {
       this.drawing = null;
       this.workLater();
@@ -205,8 +212,10 @@ class OffscreenRows {
     const row = this.rows.get(element);
     if (!row?.draw) return;
     row.draw = null;
-    if (row.near || !this.filled || this.onScreen(element))
+    if (row.near || !this.filled || this.onScreen(element)) {
       this.keepPosition(element, () => release(element, row));
+      this.settleLater(element, row);
+    }
     this.fillScreen();
     this.workLater();
   }
@@ -240,14 +249,50 @@ class OffscreenRows {
     return nearest;
   }
 
+  /** 放开之后再长高的那几步，在上屏之前补上滚动位置。 */
+  private settleLater(element: HTMLElement, row: Row) {
+    row.settling = element.getBoundingClientRect().height;
+    this.heights?.observe(element);
+    setTimeout(() => {
+      row.settling = null;
+      this.heights?.unobserve(element);
+    }, SETTLE_MS);
+  }
+
+  private onHeights = (entries: ResizeObserverEntry[]) => {
+    for (const { target } of entries) {
+      const element = target as HTMLElement;
+      const row = this.rows.get(element);
+      if (!row || row.settling === null || row.height !== null) continue;
+      const { top, height } = element.getBoundingClientRect();
+      const grown = height - row.settling;
+      row.settling = height;
+      const { root } = this;
+      if (!root || top >= root.getBoundingClientRect().top) continue;
+      // 变矮又正好停在最底下：浏览器在排版时已经往回收过了。
+      if (grown < 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 1) continue;
+      this.shift(root.scrollTop, grown);
+    }
+  };
+
   private onScreen = (element: HTMLElement) =>
     !!this.root &&
     distance(element.getBoundingClientRect(), this.root.getBoundingClientRect()) < 0;
 
-  /** 已经露在屏幕上、还空着的，当场画完再上屏；画好了还藏着等量高度的，当场放开。 */
+  /**
+   * 已经露在屏幕上、还空着的，当场画完再上屏；画好了还藏着等量高度的，当场放开。
+   * 比估计的矮，上面的就跟着露出来，所以画一条重新看一遍，直到没有露着的。
+   */
   private showOnScreen() {
-    for (const [element, row] of [...this.rows]) {
-      if (!(row.draw || row.stale) || !this.onScreen(element)) continue;
+    const seen = new Set<HTMLElement>();
+    const next = () =>
+      [...this.rows].find(
+        ([element, row]) =>
+          (row.draw || row.stale) && !seen.has(element) && this.onScreen(element),
+      );
+    for (let found = next(); found; found = next()) {
+      const [element, row] = found;
+      seen.add(element);
       // 滚得快时观察器还没来得及报，先记上：画完就要放开，不能还藏着。
       row.near = true;
       if (row.draw) flushSync(row.draw);
@@ -268,6 +313,7 @@ class OffscreenRows {
       this.remeasureAll();
     });
     this.width.observe(root);
+    this.heights = new ResizeObserver(this.onHeights);
     document.fonts?.addEventListener?.("loadingdone", this.remeasureAll);
     root.addEventListener("wheel", this.onGesture, { passive: true });
     root.addEventListener("touchmove", this.onGesture, { passive: true });
@@ -281,6 +327,7 @@ class OffscreenRows {
     this.cancelIdle = null;
     this.near?.disconnect();
     this.width?.disconnect();
+    this.heights?.disconnect();
     document.fonts?.removeEventListener?.("loadingdone", this.remeasureAll);
     this.root?.removeEventListener("wheel", this.onGesture);
     this.root?.removeEventListener("touchmove", this.onGesture);
@@ -288,6 +335,7 @@ class OffscreenRows {
     this.root?.removeAttribute(ROWS_UNSETTLED);
     this.near = null;
     this.width = null;
+    this.heights = null;
     this.root = null;
     for (const [element, row] of this.rows) release(element, row);
   }
@@ -335,13 +383,15 @@ class OffscreenRows {
     const above = before.top < root.getBoundingClientRect().top;
     const { scrollTop } = root;
     change();
-    if (!above) return;
-    const grown = element.getBoundingClientRect().height - before.height;
+    // 从改动之前的位置算起：行变矮时，浏览器在排版时已经把滚动位置往回收过一次，再减就减了两遍。
+    if (above) this.shift(scrollTop, element.getBoundingClientRect().height - before.height);
+  }
+
+  private shift(from: number, grown: number) {
     // 不到一个像素的是取整误差。写一次滚动位置就会打断正在进行的平滑滚动，没必要时不写。
-    if (Math.abs(grown) < 1) return;
-    // 要写成绝对位置：行变矮时，浏览器在排版时已经把滚动位置往回收过一次，再减就减了两遍。
-    root.scrollTop = scrollTop + grown;
-    root.dispatchEvent(new CustomEvent<number>(ROWS_SHIFTED, { detail: grown }));
+    if (!this.root || Math.abs(grown) < 1) return;
+    this.root.scrollTop = from + grown;
+    this.root.dispatchEvent(new CustomEvent<number>(ROWS_SHIFTED, { detail: grown }));
   }
 
   /** 字体到了或者宽度变了：远处的高度都要重新量。 */

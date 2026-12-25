@@ -13,6 +13,7 @@ let realHeight: number;
 let idle: Array<() => void>;
 let near: { callback: IntersectionObserverCallback; targets: Set<Element> } | null;
 let supported: boolean;
+let resized: Array<{ callback: ResizeObserverCallback; targets: Set<Element> }>;
 
 function heightOf(element: Element): number {
   const style = (element as HTMLElement).style;
@@ -27,14 +28,26 @@ beforeEach(() => {
   idle = [];
   near = null;
   supported = true;
+  resized = [];
   vi.stubGlobal("CSS", { supports: () => supported });
   vi.stubGlobal("requestIdleCallback", (run: () => void) => idle.push(run));
   vi.stubGlobal("cancelIdleCallback", vi.fn());
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
-      disconnect() {}
+      targets = new Set<Element>();
+      constructor(callback: ResizeObserverCallback) {
+        resized.push({ callback, targets: this.targets });
+      }
+      observe(element: Element) {
+        this.targets.add(element);
+      }
+      unobserve(element: Element) {
+        this.targets.delete(element);
+      }
+      disconnect() {
+        this.targets.clear();
+      }
     },
   );
   vi.stubGlobal(
@@ -148,6 +161,15 @@ function report(element: HTMLElement, isIntersecting: boolean) {
   );
 }
 
+/** 每一行里面的高度变了，浏览器在上屏之前告诉盯着它的那些。 */
+function grow(height: number) {
+  realHeight = height;
+  act(() => {
+    for (const { callback, targets } of resized)
+      callback([...targets].map((target) => ({ target })) as never, {} as ResizeObserver);
+  });
+}
+
 describe("useOffscreenRows", () => {
   it("打开旧对话时只画最后几条，前面的趁空闲从下往上画、量准，看着的内容不动", () => {
     const drawn: string[] = [];
@@ -227,6 +249,43 @@ describe("useOffscreenRows", () => {
     scroll(root);
     expect(visibilityOf(view.getByTestId("row-5"))).toBe("normal");
     expect(root.scrollTop).toBe(3400 + realHeight - 600);
+  });
+
+  it("画出来的比估计的矮很多，上面的跟着露出来：也当场画，一条都不空着", () => {
+    realHeight = 100;
+    const view = render(<Conversation ids={names(20)} late={10} />);
+    const root = view.getByTestId("root");
+    root.scrollTop = 5000; // 第 8 条的中间
+    scroll(root);
+    const shown = rowsOf(view).filter((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return bottom > 0 && top < VIEWPORT;
+    });
+    expect(shown.length).toBeGreaterThan(5);
+    expect(shown.every((row) => row.childElementCount && visibilityOf(row) === "normal")).toBe(true);
+  });
+
+  it("刚画出来的回答又长高一截（卡片、排版代码晚到）：下面正在看的不动；过一会儿就不管了", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = render(<Conversation ids={names(10)} late={6} />);
+      const root = view.getByTestId("root");
+      root.scrollTop = 3400;
+      scroll(root); // 第 5 条横在屏幕上沿，当场画
+      const row = view.getByTestId("row-5");
+      const below = row.getBoundingClientRect().bottom;
+      const { scrollTop } = root;
+      resized = resized.filter(({ targets }) => targets.has(row));
+      grow(1100);
+      expect(row.getBoundingClientRect().bottom).toBe(below);
+      expect(root.scrollTop).toBe(scrollTop + 200);
+
+      act(() => void vi.advanceTimersByTime(2000));
+      grow(1300); // 学生自己展开了什么
+      expect(root.scrollTop).toBe(scrollTop + 200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("人还在滚的时候只画不量，停下来再量，不打断惯性", () => {

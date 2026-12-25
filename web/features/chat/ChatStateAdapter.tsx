@@ -45,6 +45,7 @@ import {
 import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import { buildStartTurnInput } from "@/features/chat/controllers/buildStartTurnInput";
 import { notifySessionsChanged } from "@/lib/session-events";
+import { isPlaceholderSessionTitle } from "@/lib/session-title";
 import {
   getSession,
   replaceSubmission,
@@ -1466,8 +1467,10 @@ function reduce(state: ProviderState, action: Action): ProviderState {
             ...existing,
             key: action.key,
             sessionId: action.sessionId,
-            sessionTitle:
-              action.title !== undefined ? action.title : existing.sessionTitle,
+            // 取回来的这一份可能比刚起好的标题早一步：不拿「新对话」换掉真标题。
+            sessionTitle: isPlaceholderSessionTitle(action.title)
+              ? existing.sessionTitle || action.title || ""
+              : action.title!,
             enabledTools: action.tools ?? existing.enabledTools,
             activeCapability:
               action.capability !== undefined
