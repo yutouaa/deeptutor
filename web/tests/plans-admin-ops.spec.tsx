@@ -152,3 +152,64 @@ it("says which calls were dropped when switching relays, and that the student di
   expect(cells("silent").getByText("Unknown cost")).toBeInTheDocument();
   expect(cells("kept").queryByText(charged)).toBeNull();
 });
+
+// 操作没做成时必须看得见：以前重新读取会在同一瞬间把报错清掉，按钮灰一下就什么都没了。
+const refused = () => new ApiError({ code: "revision_conflict", message: "PRIVATE_SENTINEL", scope: "network", retryable: false, status: 409 });
+
+it("says so when a reconcile fails, and does not wipe the message by reading the list again", async () => {
+  mocks.reconcile.mockRejectedValue(refused());
+  render(<PendingPanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "Reconcile with receipt" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The saved version changed. Refresh and review it before confirming again.");
+  expect(screen.queryByText("PRIVATE_SENTINEL")).toBeNull();
+  expect(mocks.pending).toHaveBeenCalledTimes(1);
+  // 按钮恢复可用，可以再试；做成了报错就消失，换成结果。
+  mocks.reconcile.mockResolvedValue({ state: "settled" });
+  fireEvent.click(screen.getByRole("button", { name: "Reconcile with receipt" }));
+  await screen.findByText("Reconciled with the saved server receipt.");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(mocks.pending).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ["resolve", "Resolve manually", "Resolve pending attempt"],
+  ["restore", "Restore", "Restore meter"],
+] as const)("keeps the dialog open with the reason inside it when a %s fails", async (kind, button, title) => {
+  mocks[kind].mockRejectedValue(refused());
+  render(kind === "resolve" ? <PendingPanel /> : <MetersPanel />);
+  fireEvent.click(await screen.findByRole("button", { name: button }));
+  const dialog = await screen.findByRole("dialog", { name: title });
+  fireEvent.change(within(dialog).getByLabelText("Reason (required)"), { target: { value: "已核对" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  // 弹窗挡着页面，报错要写在弹窗里，而且只写这一处；填好的原因还在，可以直接再试。
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The saved version changed.");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(within(dialog).getByLabelText("Reason (required)")).toHaveValue("已核对");
+  expect(within(dialog).getByRole("button", { name: "Confirm" })).toBeEnabled();
+  // 关掉弹窗，这条报错跟着走，不留到页面上。
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("can read the disabled meters again after the first read failed", async () => {
+  mocks.meters.mockRejectedValueOnce(new Error("offline"));
+  render(<MetersPanel />);
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByRole("button", { name: "Restore" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the old figures on screen, marked as being read again, while a filter loads", async () => {
+  render(<UsagePanel />);
+  await screen.findByText("Calls", { selector: "p" });
+  const table = () => screen.getAllByRole("table")[0].parentElement!;
+  expect(table()).not.toHaveAttribute("aria-busy");
+  let answer: (value: unknown) => void = () => undefined;
+  mocks.attempts.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  fireEvent.change(screen.getByLabelText("Group by"), { target: { value: "model" } });
+  await waitFor(() => expect(table()).toHaveAttribute("aria-busy", "true"));
+  expect(screen.getByText("Calls", { selector: "p" })).toBeInTheDocument();
+  answer({ total: 0, currency: "CNY", items: [] });
+  await waitFor(() => expect(table()).not.toHaveAttribute("aria-busy"));
+});

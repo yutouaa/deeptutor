@@ -44,7 +44,12 @@ export default function SessionLoadingView({
   }, [failed]);
 
   return (
-    <div className="relative flex h-full flex-col items-center justify-center gap-4 px-6">
+    // Most loads finish before a spinner would help, and one that shows for
+    // three frames is only a flash: wait a moment before drawing it.
+    <div
+      className="relative flex h-full flex-col items-center justify-center gap-4 px-6"
+      style={failed ? undefined : { animation: "dt-overlay-in 160ms ease-out 200ms both" }}
+    >
       {/* Cancel button — top-right */}
       {onCancel ? (
         <button

@@ -20,6 +20,7 @@ import {
   SessionMenuDivider,
   SessionMenuItem,
 } from "@/components/sessions/SessionActionsMenu";
+import { useConfirm } from "@/components/ui/useConfirm";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
 import { placeMenuBelow, type FloatingMenuPosition } from "@/lib/floating-menu";
 import { notify } from "@/lib/notifications";
@@ -82,6 +83,7 @@ export default function ChatSessionMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<FloatingMenuPosition | null>(null);
   const [moving, setMoving] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
   const open = position !== null;
 
   const close = useCallback(() => setPosition(null), []);
@@ -104,8 +106,13 @@ export default function ChatSessionMenu({
       anchorRef.current?.focus();
     };
     const onScroll = (event: Event) => {
-      if (event.target instanceof Node && menuRef.current?.contains(event.target)) {
-        return;
+      const scrolled = event.target;
+      if (scrolled instanceof Node) {
+        if (menuRef.current?.contains(scrolled)) return;
+        // Only a scroll that moves the button leaves the menu in the wrong
+        // place. A streaming answer scrolls the transcript on every line, and
+        // that used to close the menu before anything in it could be tapped.
+        if (!scrolled.contains(anchorRef.current)) return;
       }
       close();
     };
@@ -162,15 +169,15 @@ export default function ChatSessionMenu({
       .finally(() => setMoving(false));
   };
 
-  const remove = () => {
+  const remove = async () => {
     if (!sessionId) return;
-    if (
-      !window.confirm(
-        t("Permanently delete this chat and its tutor threads? This cannot be undone."),
-      )
-    ) {
-      return;
-    }
+    const confirmed = await confirm({
+      title: t("Delete chat"),
+      body: t("Permanently delete this chat and its tutor threads? This cannot be undone."),
+      confirmLabel: t("Delete"),
+      tone: "danger",
+    });
+    if (!confirmed) return;
     void deleteSession(sessionId, workspaceId)
       .then(() => onDeleted(sessionId))
       .catch((error: unknown) =>
@@ -214,7 +221,7 @@ export default function ChatSessionMenu({
                 maxHeight: position.maxHeight,
                 transformOrigin: "top right",
               }}
-              className={SESSION_MENU_SURFACE}
+              className={`${SESSION_MENU_SURFACE} animate-pop-in`}
             >
               <SessionActionsMenuItems
                 session={session}
@@ -224,7 +231,7 @@ export default function ChatSessionMenu({
                 onRename={onRename}
                 onOrganize={organize}
                 onMoveWorkspace={moveToWorkspace}
-                onDelete={remove}
+                onDelete={() => void remove()}
                 onDone={close}
                 extra={minimal ? undefined : (
                   <>
@@ -272,6 +279,7 @@ export default function ChatSessionMenu({
             document.body,
           )
         : null}
+      {confirmDialog}
     </>
   );
 }

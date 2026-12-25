@@ -77,7 +77,7 @@ export function HomeScreenCard() {
   return (
     <section
       aria-label={t("Add to home screen")}
-      className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
+      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
     >
       <div className="flex items-start gap-3">
         <Smartphone size={18} strokeWidth={1.7} className="mt-0.5 shrink-0 text-[var(--muted-foreground)]" />

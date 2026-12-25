@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Tooltip } from "@/shared/ui";
+import { Loader2 } from "lucide-react";
+import { cn, Tooltip } from "@/shared/ui";
 
 const BASE =
   "rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors disabled:cursor-not-allowed disabled:opacity-30 " +
@@ -24,6 +25,7 @@ export function RowAction({
   href,
   onClick,
   disabled,
+  busy = false,
   tone = "default",
 }: {
   /** Tooltip and accessible name. */
@@ -34,12 +36,14 @@ export function RowAction({
   href?: string;
   onClick?: () => void;
   disabled?: boolean;
+  /** The action is running: no second press, and a spinner in place of the icon. */
+  busy?: boolean;
   tone?: keyof typeof TONE;
 }) {
-  const className = `${BASE} ${TONE[tone]}`;
+  const className = cn(BASE, TONE[tone], busy && "disabled:opacity-70");
   const content = (
     <>
-      {icon}
+      {busy ? <Loader2 aria-hidden size={15} className="animate-spin" /> : icon}
       <span className="md:hidden">{text}</span>
     </>
   );
@@ -50,7 +54,7 @@ export function RowAction({
           {content}
         </Link>
       ) : (
-        <button type="button" onClick={onClick} disabled={disabled} aria-label={label} className={className}>
+        <button type="button" onClick={onClick} disabled={disabled || busy} aria-busy={busy || undefined} aria-label={label} className={className}>
           {content}
         </button>
       )}

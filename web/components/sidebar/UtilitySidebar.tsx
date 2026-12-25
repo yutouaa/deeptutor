@@ -28,6 +28,8 @@ import {
 } from "@/lib/learning-api";
 import { sessionRoute } from "@/lib/mastery-session";
 import { subscribeSessionChanges } from "@/lib/session-events";
+import { notify } from "@/lib/notifications";
+import { useConfirm } from "@/components/ui/useConfirm";
 
 export default function UtilitySidebar() {
   const { t } = useTranslation();
@@ -38,7 +40,9 @@ export default function UtilitySidebar() {
   const [readingCollections, setReadingCollections] = useState<
     ReadingCollectionLabel[]
   >([]);
-  const [loadingSessions, setLoadingSessions] = useState(false);
+  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
 
@@ -60,8 +64,12 @@ export default function UtilitySidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      setSessionsFailed(false);
     } catch (error) {
       console.error("Failed to load sessions", error);
+      if (request === refreshRequestRef.current) {
+        setSessionsFailed(!hasLoadedSessionsRef.current);
+      }
     } finally {
       if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
@@ -110,8 +118,19 @@ export default function UtilitySidebar() {
 
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
-      if (!window.confirm(t("Permanently delete this chat and its tutor threads? This cannot be undone."))) return;
-      await deleteSession(sessionId, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
+      const confirmed = await confirm({
+        title: t("Delete chat"),
+        body: t("Permanently delete this chat and its tutor threads? This cannot be undone."),
+        confirmLabel: t("Delete"),
+        tone: "danger",
+      });
+      if (!confirmed) return;
+      try {
+        await deleteSession(sessionId, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
+      } catch (error) {
+        notify(error instanceof Error ? error.message : t("Couldn't delete this chat"), { tone: "error" });
+        return;
+      }
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
@@ -119,7 +138,7 @@ export default function UtilitySidebar() {
         setActiveSessionId(null);
       }
     },
-    [activeSessionId, setActiveSessionId, t, sessions],
+    [activeSessionId, confirm, setActiveSessionId, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
@@ -142,6 +161,7 @@ export default function UtilitySidebar() {
   );
 
   return (
+    <>
     <LayoutSidebarShell
       showSessions
       sessions={sessions}
@@ -149,6 +169,8 @@ export default function UtilitySidebar() {
       readingCollections={readingCollections}
       activeSessionId={activeSessionId}
       loadingSessions={loadingSessions}
+      sessionsFailed={sessionsFailed}
+      onRetrySessions={refreshSessions}
       onNewChat={() => setActiveSessionId(null)}
       onSelectSession={handleSelectSession}
       onRenameSession={handleRenameSession}
@@ -162,5 +184,7 @@ export default function UtilitySidebar() {
         </>
       )}
     />
+    {confirmDialog}
+    </>
   );
 }

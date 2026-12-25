@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminOverviewPage from "@/app/(admin)/admin/page";
@@ -221,6 +221,36 @@ describe("the admin overview", () => {
     await mount();
 
     expect(screen.getByRole("alert").textContent).toContain("Failed to load users");
+  });
+
+  it("keeps the numbers and the students on screen while it reads them again", async () => {
+    await mount();
+    let answer: (users: unknown) => void = () => undefined;
+    mocks.listUsers.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveProperty("disabled", true);
+    expect(screen.queryByText("Loading users…")).toBeNull();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+
+    await act(async () => answer(USERS.slice(0, 2)));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveProperty("disabled", false);
+  });
+
+  it("says the numbers are from last time when reading them again fails, and recovers on retry", async () => {
+    await mount();
+    mocks.listUsers.mockRejectedValueOnce(new Error("nope"));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Refresh" })));
+
+    expect(screen.getByRole("alert").textContent).toContain("Failed to load users");
+    // The students are not replaced by an empty list that would read as "nobody signed up".
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByText("Last confirmed snapshot")).toBeTruthy();
+
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Retry" })));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Last confirmed snapshot")).toBeNull();
   });
 
   it("shows no getting-started checklist once the setup is done", async () => {

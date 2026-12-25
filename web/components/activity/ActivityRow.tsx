@@ -162,7 +162,7 @@ export function ActivityRow({
         {expandable ? (
           <ChevronDown
             size={13}
-            className={`mt-1 shrink-0 text-[var(--muted-foreground)]/40 opacity-0 transition-[transform,opacity] duration-150 group-hover/row:opacity-100 ${
+            className={`mt-1 shrink-0 text-muted-foreground/40 opacity-0 transition-[transform,opacity] duration-150 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100 ${
               open ? "" : "-rotate-90"
             }`}
           />

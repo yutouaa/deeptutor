@@ -61,7 +61,8 @@ export interface StartFailure {
  */
 export function useBindingFlow(onConnected: (bot?: WechatBot) => Promise<void> | void) {
   const [flow, setFlow] = useState<BindingFlow | null>(null);
-  const [starting, setStarting] = useState(false);
+  // 正在要二维码的那一次；按钮靠它认出「点的是我」，不会几个一起转圈。
+  const [startingArgs, setStartingArgs] = useState<BindArgs | null>(null);
   const [startFailure, setStartFailure] = useState<StartFailure | null>(null);
   const [codeProblem, setCodeProblem] = useState("");
   // 填完验证码后让轮询重新跑起来。
@@ -164,7 +165,7 @@ export function useBindingFlow(onConnected: (bot?: WechatBot) => Promise<void> |
   }, [sessionId, resume]);
 
   const start = useCallback(async (args: BindArgs) => {
-    setStarting(true);
+    setStartingArgs(args);
     setStartFailure(null);
     setCodeProblem("");
     const previous = sessionRef.current;
@@ -183,7 +184,7 @@ export function useBindingFlow(onConnected: (bot?: WechatBot) => Promise<void> |
         code: error instanceof WechatApiError ? error.code : "unknown",
       });
     } finally {
-      setStarting(false);
+      setStartingArgs(null);
     }
   }, []);
 
@@ -220,5 +221,15 @@ export function useBindingFlow(onConnected: (bot?: WechatBot) => Promise<void> |
     if (flow) void start(flow.args);
   }, [flow, start]);
 
-  return { flow, starting, startFailure, codeProblem, start, submitCode, cancel, retry };
+  return {
+    flow,
+    starting: startingArgs !== null,
+    startingArgs,
+    startFailure,
+    codeProblem,
+    start,
+    submitCode,
+    cancel,
+    retry,
+  };
 }

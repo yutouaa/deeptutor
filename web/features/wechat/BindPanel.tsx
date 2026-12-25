@@ -58,9 +58,9 @@ export function BindPanel({
   const canRetry = ended && flow.status !== "blocked" && flow.status !== "already_bound";
 
   return (
-    <div className={cn(subPanelClass, "mt-4 p-4")} data-testid="wechat-bind-panel" aria-live="polite">
+    <div className={cn(subPanelClass, "dt-detail-in mt-4 p-4")} data-testid="wechat-bind-panel" aria-live="polite">
       {showCode ? (
-        <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+        <div className="dt-detail-in flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           {svg ? (
             <div
               className="h-40 w-40 shrink-0 rounded-md bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
@@ -88,10 +88,13 @@ export function BindPanel({
                 {t("On the same phone? Take a screenshot, then in WeChat choose Scan and pick it from the album.")}
               </p>
             ) : null}
-            <p className={cn(META_TEXT, "flex items-center justify-center gap-1.5 sm:justify-start")}>
-              <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
-              {t("Waiting for a scan…")}
-            </p>
+            {/* 扫过之后就不再说「等待扫码」，不然学生会再扫一遍。 */}
+            {flow.status === "waiting" ? (
+              <p className={cn(META_TEXT, "flex items-center justify-center gap-1.5 sm:justify-start")}>
+                <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
+                {t("Waiting for a scan…")}
+              </p>
+            ) : null}
             {/* 取消放在文字下面，不单独占一行：窄屏居中，宽屏对齐到文字的左边。 */}
             <div>
               <Button variant="ghost" onClick={onCancel} className={cn(BUTTON_SIZE, "sm:-ml-3.5")}>
@@ -104,7 +107,7 @@ export function BindPanel({
 
       {flow.status === "need_verifycode" ? (
         <form
-          className="space-y-3"
+          className="dt-detail-in space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
@@ -148,13 +151,13 @@ export function BindPanel({
       ) : null}
 
       {flow.status === "connected" ? (
-        <p role="status" className={cn(BODY, "font-medium")}>
+        <p role="status" className={cn(BODY, "dt-detail-in font-medium")}>
           {t("Connected")}
         </p>
       ) : null}
 
       {ended ? (
-        <p role="alert" className={WARN}>
+        <p role="alert" className={cn(WARN, "dt-detail-in")}>
           {flow.status === "expired"
             ? t("This QR code has expired.")
             : flow.status === "blocked"
@@ -168,12 +171,12 @@ export function BindPanel({
       ) : null}
 
       {ended ? (
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <div className="dt-detail-in mt-4 flex flex-wrap items-center justify-end gap-2">
           {canRetry ? (
             <Button
               variant="secondary"
               onClick={onRetry}
-              disabled={busy}
+              loading={busy}
               icon={<RefreshCw aria-hidden className="h-3.5 w-3.5" />}
               className={BUTTON_SIZE}
             >

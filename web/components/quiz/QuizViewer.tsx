@@ -1271,13 +1271,13 @@ export default function QuizViewer({
                         {image.filename}
                       </div>
                       {!ans.submitted && (
-                        <span className="absolute right-1 top-1 opacity-0 transition-opacity group-hover:opacity-100">
+                        <span className="absolute right-1 top-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                           <Tooltip label={t("Remove image")}>
                             <button
                               type="button"
                               onClick={() => handleRemoveImage(image.id)}
                               aria-label={t("Remove image")}
-                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white"
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white [@media(hover:none)]:h-8 [@media(hover:none)]:w-8"
                             >
                               <X size={11} />
                             </button>

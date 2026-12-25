@@ -127,7 +127,9 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--overlay)] p-4 backdrop-blur-[2px]"
+      // No blur on phones: it would be recomputed for the whole screen on every
+      // frame of the fade.
+      className="animate-overlay-in fixed inset-0 z-[100] flex items-center justify-center bg-[var(--overlay)] p-4 md:backdrop-blur-[2px]"
       onMouseDown={handleBackdrop}
     >
       <div
@@ -140,7 +142,7 @@ export function Dialog({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          "surface-raised flex max-h-[min(90vh,52rem)] w-full flex-col overflow-hidden rounded-2xl border border-border text-foreground",
+          "surface-raised animate-pop-in flex max-h-[min(90vh,52rem)] w-full flex-col overflow-hidden rounded-2xl border border-border text-foreground",
           widths[size],
           className,
         )}

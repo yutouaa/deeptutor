@@ -26,6 +26,15 @@ function isNestedControl(target: EventTarget): boolean {
     Boolean(target.closest("button, a, input, select, textarea"));
 }
 
+/** A finger on a working button wants the button, not its label: the label only
+ *  covered the text above and stayed for seconds after every tap. Something
+ *  that cannot be pressed still explains itself. */
+function tapDoesSomething(target: EventTarget): boolean {
+  if (!(target instanceof Element)) return false;
+  const control = target.closest("button, a, input, select, textarea");
+  return control !== null && !control.matches(":disabled, [aria-disabled='true']");
+}
+
 export interface TooltipProps {
   label: string;
   description?: string;
@@ -62,6 +71,7 @@ export function Tooltip({
   const keyboardFocusRef = useRef(false);
   const pointerFocusRef = useRef(false);
   const touchRef = useRef(false);
+  const tappedRef = useRef(false);
   const [visible, setVisible] = useState(false);
   const [layerMounted, setLayerMounted] = useState(false);
   // The description must live outside wrappers that enforce a role's allowed
@@ -150,6 +160,11 @@ export function Tooltip({
           return;
         }
         if (event.pointerType !== "touch") return;
+        if (Wrapper !== "li" && tapDoesSomething(event.target)) {
+          tappedRef.current = true;
+          hide();
+          return;
+        }
         touchRef.current = true;
         if (renderedVisible) hide();
         else {
@@ -167,16 +182,21 @@ export function Tooltip({
           hide();
           return;
         }
-        if (pointerFocusRef.current) return;
+        // On Android the focus a tap causes arrives after pointerup.
+        if (pointerFocusRef.current || tappedRef.current) return;
         keyboardFocusRef.current = true;
         show(true);
       }}
       onBlurCapture={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
         keyboardFocusRef.current = false;
+        // The camera and the photo picker take the focus away from the whole
+        // page and hand it back to the same button: still the same tap.
+        if (document.hasFocus()) tappedRef.current = false;
         if (!hoverRef.current) hide();
       }}
       onKeyDown={(event) => {
+        tappedRef.current = false;
         if (event.key === "Escape") hide();
       }}
     >

@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogOut } from "lucide-react";
+import { Loader2, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
 import { changeOwnPassword, getProfile, setOwnGrade, type ProfileInfo } from "@/lib/profile-api";
 import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
+import { cn, Skeleton } from "@/shared/ui";
 import { AiNoticeConfirm, AiNoticePanel } from "./AiNotice";
 import { GradeSelect } from "./GradeSelect";
 import {
@@ -23,6 +24,9 @@ import { STUDENT_HOME } from "./routes";
 const INPUT_CLASS =
   "mt-1 w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]";
 
+/** 家长链接、微信这两张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
+const CARDS_WAIT_MS = 1_500;
+
 /**
  * A student's account page: who they are, a password form, the AI content
  * notice and sign out. At first sign-in (`?change=1`, or the server still
@@ -35,6 +39,7 @@ export function AccountPanel() {
   const params = useSearchParams();
   const { userId } = useAuthStatus();
   const [profile, setProfile] = useState<ProfileInfo | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -46,6 +51,12 @@ export function AccountPanel() {
   // Remembered once seen, so the entry gate stays up after the password changes.
   const [assignedPassword, setAssignedPassword] = useState(false);
   const [gradeStatus, setGradeStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [signingOut, setSigningOut] = useState(false);
+  const [parentLinkKnown, setParentLinkKnown] = useState(false);
+  const [wechatKnown, setWechatKnown] = useState(false);
+  const [waitedEnough, setWaitedEnough] = useState(false);
+  const onParentLinkKnown = useCallback(() => setParentLinkKnown(true), []);
+  const onWechatKnown = useCallback(() => setWechatKnown(true), []);
 
   useEffect(() => {
     let alive = true;
@@ -55,10 +66,17 @@ export function AccountPanel() {
         setProfile(next);
         if (next.must_change_password) setAssignedPassword(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setProfileFailed(true);
+      });
     return () => {
       alive = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setWaitedEnough(true), CARDS_WAIT_MS);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -70,6 +88,9 @@ export function AccountPanel() {
   // Nothing left to do when the password was never the assigned one.
   const passwordDone = passwordSet || (profile !== null && !profile.must_change_password);
   const canEnter = passwordDone && acknowledged;
+  const profilePending = profile === null && !profileFailed;
+  // 下面几张卡片各取各的数据：一起放出来，「退出登录」也等到那时，免得被一张张往下顶。
+  const cardsShown = firstLogin || waitedEnough || (parentLinkKnown && wechatKnown);
 
   const submit = useCallback(async () => {
     setError(null);
@@ -126,8 +147,14 @@ export function AccountPanel() {
   }, [router, userId]);
 
   const signOut = useCallback(async () => {
-    await logout();
-    router.replace("/login");
+    setSigningOut(true);
+    try {
+      await logout();
+      router.replace("/login");
+    } catch {
+      // 断网也算退出（logout 自己接住了）；到这里是真出了岔子，把按钮还给学生再点一次。
+      setSigningOut(false);
+    }
   }, [router]);
 
   return (
@@ -142,11 +169,18 @@ export function AccountPanel() {
             size={40}
             suppressTitle
           />
+        ) : profilePending ? (
+          <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
         ) : null}
         <div className="min-w-0">
           <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">{t("My account")}</h1>
           {profile?.username ? (
             <p className="truncate text-sm text-[var(--muted-foreground)]">{profile.username}</p>
+          ) : profilePending ? (
+            // 和用户名那一行一样高（text-sm 的行高 20px），名字来了下面不动。
+            <div className="flex h-5 items-center">
+              <Skeleton className="h-3.5 w-24" />
+            </div>
           ) : null}
         </div>
       </header>
@@ -173,7 +207,12 @@ export function AccountPanel() {
             value={profile?.grade}
             onChange={changeGrade}
             disabled={profile === null || gradeStatus === "saving"}
-            className={`${INPUT_CLASS} mt-0 max-w-[12rem] bg-[var(--card)]`}
+            // 还不知道年级时只留空框，不先写「没选」再跳成真的年级。
+            className={cn(
+              INPUT_CLASS,
+              "mt-0 max-w-[12rem] bg-[var(--card)]",
+              profilePending && "text-transparent",
+            )}
           />
           <span role="status" className="text-xs text-[var(--muted-foreground)]">
             {gradeStatus === "saved" ? t("Saved") : gradeStatus === "failed" ? t("Could not save. Please try again.") : ""}
@@ -239,8 +278,10 @@ export function AccountPanel() {
               <button
                 type="submit"
                 disabled={busy || !currentPassword || !newPassword || !confirmPassword}
-                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] transition-colors hover:bg-[var(--background)]/60 disabled:opacity-50"
+                aria-busy={busy || undefined}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:min-h-10"
               >
+                {busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : null}
                 {t("Update password")}
               </button>
             </div>
@@ -250,14 +291,14 @@ export function AccountPanel() {
 
       <AiNoticePanel />
 
-      {firstLogin ? null : <ParentLinkNotice />}
-
-      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。 */}
+      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。
+          三张都没有内容时这一层是空的，`empty:hidden` 让它不占那道间距。 */}
       {firstLogin ? null : (
-        <>
-          <StudentWechatCard />
+        <div hidden={!cardsShown} className="space-y-4 empty:hidden">
+          <ParentLinkNotice onSettled={onParentLinkKnown} />
+          <StudentWechatCard onSettled={onWechatKnown} />
           <HomeScreenCard />
-        </>
+        </div>
       )}
 
       {firstLogin ? (
@@ -277,7 +318,12 @@ export function AccountPanel() {
         </section>
       ) : null}
 
-      <section className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      <section
+        className={cn(
+          "flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm",
+          cardsShown ? "dt-detail-in" : "invisible",
+        )}
+      >
         <div>
           <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Sign out")}</h2>
           <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{t("End your session on this device")}</p>
@@ -285,9 +331,15 @@ export function AccountPanel() {
         <button
           type="button"
           onClick={() => void signOut()}
-          className="flex items-center gap-1.5 rounded-lg border border-red-500/40 px-3 py-1.5 text-sm text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400"
+          disabled={signingOut}
+          aria-busy={signingOut || undefined}
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-sm text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 sm:min-h-10"
         >
-          <LogOut size={14} />
+          {signingOut ? (
+            <Loader2 size={14} aria-hidden className="animate-spin" />
+          ) : (
+            <LogOut size={14} aria-hidden />
+          )}
           {t("Sign out")}
         </button>
       </section>

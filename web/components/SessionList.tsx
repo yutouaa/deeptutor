@@ -23,6 +23,8 @@ interface SessionListProps {
   activeSessionId: string | null;
   loading?: boolean;
   compact?: boolean;
+  /** Tapped, its page not here yet: lit up at once so the tap reads as taken. */
+  openingSessionId?: string | null;
   onSelect: (sessionId: string) => void | Promise<void>;
   onRename: (sessionId: string, title: string) => void | Promise<void>;
   onDelete: (sessionId: string) => void | Promise<void>;
@@ -33,6 +35,7 @@ export default function SessionList({
   activeSessionId,
   loading = false,
   compact = false,
+  openingSessionId = null,
   onSelect,
   onRename,
   onDelete,
@@ -137,7 +140,8 @@ export default function SessionList({
     return (
       <div className="py-0.5">
         {sessions.map((session) => {
-          const active = activeSessionId === session.session_id;
+          const opening = openingSessionId === session.session_id;
+          const active = openingSessionId ? opening : activeSessionId === session.session_id;
           const isEditing = editingId === session.session_id;
           return (
             <div
@@ -151,7 +155,7 @@ export default function SessionList({
               }}
               role="button"
               tabIndex={0}
-              className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
+              className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors [@media(hover:none)]:min-h-11 ${
                 active
                   ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--foreground)]"
                   : "text-[var(--foreground)] hover:bg-background/40"
@@ -193,12 +197,16 @@ export default function SessionList({
                 </span>
               ) : (
                 <span
-                  className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium" : ""}`}
+                  className={`min-w-0 flex-1 truncate text-[13px] ${active ? "font-medium" : ""} ${
+                    opening ? "dt-breathing-text" : ""
+                  }`}
                 >
                   {session.title}
                 </span>
               )}
-              <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity group-hover:opacity-100">
+              {/* No hover, no way to see these: on a phone they only caught taps
+                  meant for the row. Rename and delete live in the chat's menu. */}
+              <div className="flex shrink-0 items-center gap-px opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden">
                 {isEditing ? (
                   <button
                     onClick={(event) => {

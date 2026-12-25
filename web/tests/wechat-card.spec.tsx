@@ -215,11 +215,13 @@ describe("connecting the student's own WeChat", () => {
     await connectAsStudent();
 
     expect(screen.getByRole("img", { name: "WeChat QR code" })).toBeInTheDocument();
+    expect(screen.getByText("Waiting for a scan…")).toBeInTheDocument();
     expect(screen.getByText("Scan this QR code with your own WeChat. It works for a few minutes.")).toBeInTheDocument();
     expect(screen.getByText("On the same phone? Take a screenshot, then in WeChat choose Scan and pick it from the album.")).toBeInTheDocument();
 
     await flush(1000);
     expect(screen.getByText("Scanned — confirm on your phone.")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting for a scan…")).toBeNull();
 
     await flush(1000);
     expect(screen.queryByTestId("wechat-bind-panel")).toBeNull();
@@ -493,6 +495,41 @@ describe("the parents' bots", () => {
         "The bot stops sending reports to this parent. They can connect again at any time with a new scan. WeChat may still list it until they remove it there.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("asking for a code", () => {
+  /** 正在转圈的按钮（`Button` 的 loading 会带上 aria-busy）。 */
+  const spinning = () =>
+    screen
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-busy") === "true")
+      .map((button) => button.textContent);
+
+  async function mountSlow(bots: WechatBot[] = []) {
+    const world = newWorld({ overview: overview({ guardian_confirmation_needed: false, bots }) });
+    await mount(world);
+    const normal = mocks.fetch.getMockImplementation()!;
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "POST" ? new Promise(() => undefined) : normal(url, init),
+    );
+  }
+
+  it.each(["Connect my WeChat", "Add a parent"])("spins only the button that was tapped (%s)", async (name) => {
+    await mountSlow();
+    fireEvent.click(screen.getByRole("button", { name }));
+    await flush();
+    expect(spinning()).toEqual([name]);
+    // 另一个先不能点：同一时间只有一次扫码。
+    expect(connectButton()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a parent" })).toBeDisabled();
+  });
+
+  it("does not spin “Add a parent” when one parent scans again", async () => {
+    await mountSlow([bot({ id: "p1", role: "parent", label: "Mom", state: "needs_rescan" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Scan again" }));
+    await flush();
+    expect(spinning()).toEqual(["Scan again"]);
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
-import { listLLMOptions } from "@/lib/llm-options";
+import { listLLMOptions, peekLLMOptions } from "@/lib/llm-options";
 import {
   INITIAL_LLM_OPTIONS_STATE,
   reduceLLMOptionsState,
@@ -17,10 +17,20 @@ interface RefreshOptions {
 
 /** Owns model-catalog loading independently from the chat page lifecycle. */
 export function useLLMOptions(loader = listLLMOptions) {
+  // The page remounts on every conversation change, the first question of a new
+  // one included. Starting from the last known catalog keeps the composer's
+  // photo buttons and mode row in place instead of dropping and re-adding them.
   const [state, dispatch] = useReducer(
     reduceLLMOptionsState,
     INITIAL_LLM_OPTIONS_STATE,
+    (initial) => {
+      const known = loader === listLLMOptions ? peekLLMOptions() : undefined;
+      return known
+        ? reduceLLMOptionsState(initial, { type: "refresh-succeeded", payload: known })
+        : initial;
+    },
   );
+  const seededRef = useRef(state.status === "ready");
   const latestRequestRef = useRef(0);
   const [loadOptions] = useState(() => createSingleFlight(loader));
   const mountedRef = useRef(true);
@@ -58,7 +68,7 @@ export function useLLMOptions(loader = listLLMOptions) {
   );
 
   useEffect(() => {
-    void refresh();
+    void refresh({ background: seededRef.current });
   }, [refresh]);
 
   return {

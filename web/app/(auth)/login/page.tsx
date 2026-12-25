@@ -19,6 +19,7 @@ import {
   inheritLoginHash,
   normalizeInternalReturnPath,
 } from "@/shared/auth/return-url";
+import { cn } from "@/shared/ui";
 
 function LoginPageContent() {
   const { t } = useTranslation();
@@ -39,9 +40,11 @@ function LoginPageContent() {
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  // `attempt` tells two refusals with the same words apart.
+  const [error, setError] = useState<{ text: string; attempt: number } | null>(null);
   const [loading, setLoading] = useState(false);
-  const [signupMode, setSignupMode] = useState<SignupMode>("closed");
+  // null until the server has said: guessing "closed" showed every visitor the wrong line first.
+  const [signupMode, setSignupMode] = useState<SignupMode | null>(null);
 
   function readableLoginError(result: LoginResult) {
     const message = result.error;
@@ -78,7 +81,6 @@ function LoginPageContent() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError("");
     setLoading(true);
 
     const result = await login(username, password);
@@ -99,7 +101,8 @@ function LoginPageContent() {
           : resolvedNext(),
       );
     } else {
-      setError(readableLoginError(result));
+      const text = readableLoginError(result);
+      setError((previous) => ({ text, attempt: (previous?.attempt ?? 0) + 1 }));
       setLoading(false);
     }
   }
@@ -177,13 +180,19 @@ function LoginPageContent() {
             />
           </div>
 
-          {/* Error message */}
+          {/* Error message. While another try is on its way it only turns invisible, so the
+              button stays under the finger; the key makes a repeated refusal be announced again. */}
           {error && (
             <p
+              key={error.attempt}
               role="alert"
-              className="text-sm text-red-700 dark:text-red-300 bg-red-500/10 rounded-lg px-3 py-2"
+              aria-hidden={loading || undefined}
+              className={cn(
+                "dt-detail-in rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 transition-opacity dark:text-red-300",
+                loading && "opacity-0",
+              )}
             >
-              {error}
+              {error.text}
             </p>
           )}
 
@@ -203,19 +212,22 @@ function LoginPageContent() {
       </div>
 
       {/* Accounts are handed out by the administrator unless they switched on
-          student sign-up; the first-administrator setup redirects on its own above. */}
-      {signupMode === "closed" ? (
-        <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-          {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
-        </p>
-      ) : (
-        <p className="mt-6 text-center text-sm text-[var(--muted-foreground)]">
-          {t("No account yet?")}{" "}
-          <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
-            {t("Create account")}
-          </Link>
-        </p>
-      )}
+          student sign-up; the first-administrator setup redirects on its own above.
+          Two lines are reserved, so the form does not move when the answer arrives. */}
+      <div className="mt-6 min-h-10 text-center text-sm text-[var(--muted-foreground)]">
+        {signupMode === null ? null : signupMode === "closed" ? (
+          <p className="dt-detail-in">
+            {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
+          </p>
+        ) : (
+          <p className="dt-detail-in">
+            {t("No account yet?")}{" "}
+            <Link href="/register" className="font-medium text-[var(--primary)] hover:underline">
+              {t("Create account")}
+            </Link>
+          </p>
+        )}
+      </div>
 
       <p className="mt-3 text-center text-xs text-[var(--muted-foreground)]">
         {t("DeepTutor · Agent-Native Learning")}

@@ -51,7 +51,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          "inline-flex items-center justify-center gap-2 font-medium transition-[background-color,color,box-shadow,filter] duration-[var(--motion-fast)]",
+          "relative inline-flex items-center justify-center gap-2 font-medium transition-[background-color,color,box-shadow,filter] duration-[var(--motion-fast)]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
           variants[variant],
@@ -62,12 +62,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={loading || undefined}
         {...props}
       >
-        {loading ? (
+        {loading && icon ? (
           <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
         ) : (
           icon
         )}
-        {children}
+        {/* Without an icon to replace, the spinner sits over the label: making
+            room for it would widen the button and push the one beside it. */}
+        {loading && !icon ? (
+          <>
+            <Loader2 aria-hidden className="absolute h-4 w-4 animate-spin" />
+            <span className="inline-flex items-center gap-2 opacity-0">{children}</span>
+          </>
+        ) : (
+          children
+        )}
       </button>
     );
   },

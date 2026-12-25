@@ -24,7 +24,6 @@ import { MountOnFirstOpen } from "@/components/common/MountOnFirstOpen";
 import Image from "next/image";
 import {
   Suspense,
-  lazy,
   type KeyboardEvent,
   useCallback,
   useEffect,
@@ -53,8 +52,22 @@ import ChatComposer from "@/components/chat/home/ChatComposer";
 import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
-import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
-import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
+import {
+  chatMessageListLoaded,
+  LazyChatMessageList,
+  preloadChatMessageList,
+} from "@/features/chat/messages/lazy-message-list";
+import {
+  getRichMarkdownRenderer,
+  preloadRichMarkdownRenderer,
+} from "@/components/common/rich-markdown-loader";
+import {
+  getMarkdownMathPlugins,
+  preloadMarkdownMath,
+} from "@/components/common/markdown-math-loader";
+import { slideFrom } from "@/lib/slide-from";
+import { whenIdle } from "@/lib/when-idle";
+import { JumpToLatestButton } from "@/features/chat/components/JumpToLatestButton";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -299,15 +312,10 @@ const ResearchConfigPanel = dynamic(
   },
 );
 
-// The transcript and its markdown stack are only needed once a session has
-// messages. Keeping this dynamic removes ~211 KB raw / 63 KB gzip from the
-// empty `/chat` route; a session starts the import while its fetch is in
-// flight, behind the loading shell.
-const ChatMessageList = lazy(() =>
-  import("@/features/chat/messages").then((module) => ({
-    default: module.ChatMessageList,
-  })),
-);
+/** Code a transcript needs before it can paint once, at full height. */
+function transcriptChunksLoaded(): boolean {
+  return chatMessageListLoaded() && getRichMarkdownRenderer() !== null;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Type & data definitions                                           */
@@ -710,21 +718,48 @@ export default function ChatWorkspace() {
   const spaceMenuRef = useRef<HTMLDivElement>(null);
   const spaceBtnRef = useRef<HTMLButtonElement>(null);
   const initialLoadRef = useRef(false);
+  // `/chat` always starts a new conversation, but for its first render the
+  // shared adapter still holds the one being left. Mounting that transcript
+  // only to drop it a moment later is a visible hitch on a slow phone.
+  const [entered, setEntered] = useState(
+    () => Boolean(sessionIdParam) || state.messages.length === 0,
+  );
+  const [heldAtEntry] = useState(
+    () =>
+      Boolean(sessionIdParam) &&
+      state.sessionId === sessionIdParam &&
+      state.messages.length > 0,
+  );
   // Session-loading overlay: shown while navigating from chat-history →
   // session detail. Holds an AbortController so the user can cancel. A
   // session URL starts in this state so the first client paint is the session
   // shell, not the empty-chat home screen (that swap was the CLS source).
-  const [sessionLoading, setSessionLoading] = useState(Boolean(sessionIdParam));
+  //
+  // Except when this page mounts onto the conversation already in memory: the
+  // first question moves the address from `/chat` to `/chat/<id>`, a different
+  // page, and the exchange the student is watching has to stay on screen.
+  const [sessionLoading, setSessionLoading] = useState(
+    () => Boolean(sessionIdParam) && !heldAtEntry,
+  );
   // The transcript and rich-markdown chunks start loading with the session
   // fetch. Keep the loading shell up until both are resident so the message
   // list paints once at full height, instead of growing after the shell drops.
-  const [transcriptReady, setTranscriptReady] = useState(!sessionIdParam);
+  const [transcriptReady, setTranscriptReady] = useState(transcriptChunksLoaded);
   // Fonts change line metrics. Wait for them before the transcript's first
   // mount so the initial paint and the first auto-scroll pin happen together.
-  const [transcriptSettled, setTranscriptSettled] = useState(!sessionIdParam);
+  const [transcriptSettled, setTranscriptSettled] = useState(false);
   // KaTeX is a separate chunk too. A transcript containing maths must wait
   // for it, or the raw `$...$` line boxes are replaced after the first paint.
-  const [mathReady, setMathReady] = useState(false);
+  const [mathReady, setMathReady] = useState(() => getMarkdownMathPlugins() !== null);
+  // The three gates above only hold back the first paint of a session that is
+  // being opened from the server. Once a transcript is on screen, or when it
+  // starts here with the student's own question, it is never taken away again:
+  // the first formula of an answer used to remove the whole conversation while
+  // the maths chunk downloaded.
+  const [transcriptOpen, setTranscriptOpen] = useState(!sessionIdParam || heldAtEntry);
+  // What arrives from the server or starts here fades in; what was on screen a
+  // moment ago is simply there.
+  const [fadeTranscriptIn, setFadeTranscriptIn] = useState(!heldAtEntry);
   // A load that ended without a session: terminal, and retryable. Kept
   // separate from `sessionLoading` so the overlay can tell "still
   // arriving" apart from "never arrived".
@@ -887,7 +922,7 @@ export default function ChatWorkspace() {
   // otherwise keeps serving its own cached language/theme and the user is told
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
-  const hasMessages = state.messages.length > 0;
+  const hasMessages = entered && state.messages.length > 0;
   // 学生的每条回答下面多一个「收进错题本」的小书签；别的账号没有错题本，不传这个。
   const studentReplyActions = useCallback(
     (message: MessageItem) => (
@@ -907,8 +942,12 @@ export default function ChatWorkspace() {
   // Otherwise the message count changes while the transcript chunk is still
   // loading, the hook runs with no container, and the first paint is at the
   // top until a later ResizeObserver frame snaps to the bottom.
-  const transcriptVisible =
-    hasMessages && transcriptReady && (!hasMathContent || mathReady) && transcriptSettled;
+  const transcriptPainted =
+    transcriptReady && (!hasMathContent || mathReady) && transcriptSettled;
+  const transcriptVisible = hasMessages && (transcriptOpen || transcriptPainted);
+  if (transcriptPainted && hasMessages && !sessionLoading && !transcriptOpen) {
+    setTranscriptOpen(true);
+  }
   const attachmentProcessing = useMemo(
     () => selectAttachmentProcessing(state.messages, state.isStreaming),
     [state.isStreaming, state.messages],
@@ -1223,6 +1262,15 @@ export default function ChatWorkspace() {
   );
   const { ref: composerRef, height: composerHeight } =
     useMeasuredHeight<HTMLDivElement>();
+  // The first question moves the message box from the middle of the screen to
+  // the bottom. Where it was is noted when the question is sent, and it slides
+  // from there instead of jumping.
+  const composerTopAtSendRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const top = composerTopAtSendRef.current;
+    composerTopAtSendRef.current = null;
+    if (hasMessages && top !== null) slideFrom(composerRef.current, top);
+  }, [composerRef, hasMessages]);
   const researchValidation = useMemo(
     () => validateResearchConfig(researchConfig),
     [researchConfig],
@@ -1310,7 +1358,9 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages: transcriptVisible,
+    // Only while the list is really mounted: the previous conversation stays in
+    // memory until the next one arrives, and observers need a container.
+    hasMessages: transcriptVisible && !sessionLoading && !sessionLoadFailed,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
@@ -1415,6 +1465,7 @@ export default function ChatWorkspace() {
       loadAbortRef.current = ctrl;
       const cached = showCachedSession(sid);
       setSessionLoading(!cached);
+      setTranscriptOpen(cached);
       setSessionLoadFailed(false);
 
       // Aborting is how the timeout stops waiting, so it has to be
@@ -1483,16 +1534,22 @@ export default function ChatWorkspace() {
   // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
     if (!sessionIdParam) {
-      setTranscriptReady(true);
-      return;
+      // The home screen needs none of this to paint, but the first question
+      // needs all of it at once. Fetch it while the student is still typing.
+      return whenIdle(() => {
+        void Promise.all([
+          preloadChatMessageList(),
+          preloadRichMarkdownRenderer(),
+          preloadMarkdownMath(),
+        ]).catch(() => undefined);
+      });
     }
     let alive = true;
-    setTranscriptReady(false);
     // Start both chunks with the fetch, not after it. The loading shell stays
     // up until they resolve, so the transcript cannot paint empty rows and
     // grow its code/markdown blocks into the viewport afterwards.
     void Promise.all([
-      import("@/features/chat/messages"),
+      preloadChatMessageList(),
       preloadRichMarkdownRenderer(),
     ])
       .then(() => {
@@ -1509,12 +1566,8 @@ export default function ChatWorkspace() {
   }, [sessionIdParam]);
 
   useEffect(() => {
-    if (!hasMathContent) {
-      setMathReady(true);
-      return;
-    }
+    if (!hasMathContent) return;
     let alive = true;
-    setMathReady(false);
     void preloadMarkdownMath()
       .then(() => {
         if (alive) setMathReady(true);
@@ -1528,9 +1581,8 @@ export default function ChatWorkspace() {
   }, [hasMathContent]);
 
   useEffect(() => {
-    if (!hasMessages || !transcriptReady) return;
+    if (!hasMessages || !transcriptReady || transcriptOpen) return;
     let alive = true;
-    setTranscriptSettled(false);
     const settle = async () => {
       try {
         await document.fonts?.ready;
@@ -1545,7 +1597,17 @@ export default function ChatWorkspace() {
     return () => {
       alive = false;
     };
-  }, [hasMessages, transcriptReady]);
+  }, [hasMessages, transcriptOpen, transcriptReady]);
+
+  // A conversation read a minute ago is still in memory. Select it before the
+  // first paint, so going back to it does not flash the loading screen.
+  useLayoutEffect(() => {
+    if (!sessionIdParam || heldAtEntry) return;
+    if (!showCachedSession(sessionIdParam)) return;
+    setSessionLoading(false);
+    setTranscriptOpen(true);
+    setFadeTranscriptIn(false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (initialLoadRef.current) return;
@@ -1554,6 +1616,7 @@ export default function ChatWorkspace() {
       startSessionLoad(sessionIdParam);
     } else {
       newSession({ workspaceId: requestedWorkspaceId });
+      setEntered(true);
     }
     return () => {
       initialLoadRef.current = false;
@@ -1913,6 +1976,7 @@ export default function ChatWorkspace() {
   const studentVision =
     shell.student &&
     (llmOptionsLoading || modelReadsImages(llmOptions, state.llmSelection));
+  const [preparingImages, setPreparingImages] = useState(0);
   const addStudentImages = useCallback(
     async (files: File[]) => {
       const intake = planImageIntake({
@@ -1922,15 +1986,23 @@ export default function ChatWorkspace() {
       });
       if (intake.problem) showAttachmentError(imageIntakeMessage(intake.problem, t));
       if (!intake.accepted.length) return;
-      const shrunk = await Promise.all(intake.accepted.map(compressImageForUpload));
-      const accepted = filterAndReportFiles(shrunk);
-      if (!accepted.length) return;
-      const next = await Promise.all(accepted.map(fileToAttachment));
-      setAttachments((prev) => {
-        const room =
-          STUDENT_IMAGE_MAX_COUNT - prev.filter((item) => item.type === "image").length;
-        return room > 0 ? [...prev, ...next.slice(0, room)] : prev;
-      });
+      // 手机压缩一张照片要一会儿：先给它占个位，发送也等它，
+      // 不然学生以为没拍上，或者题目发出去了照片还没跟上。
+      const count = intake.accepted.length;
+      setPreparingImages((current) => current + count);
+      try {
+        const shrunk = await Promise.all(intake.accepted.map(compressImageForUpload));
+        const accepted = filterAndReportFiles(shrunk);
+        if (!accepted.length) return;
+        const next = await Promise.all(accepted.map(fileToAttachment));
+        setAttachments((prev) => {
+          const room =
+            STUDENT_IMAGE_MAX_COUNT - prev.filter((item) => item.type === "image").length;
+          return room > 0 ? [...prev, ...next.slice(0, room)] : prev;
+        });
+      } finally {
+        setPreparingImages((current) => current - count);
+      }
     },
     [attachments, fileToAttachment, filterAndReportFiles, showAttachmentError, studentVision, t],
   );
@@ -2762,12 +2834,15 @@ export default function ChatWorkspace() {
   const handleSend = useCallback((content: string) => {
     if (sessionLoading || sessionLoadFailed || sendInFlightRef.current) return false;
     sendInFlightRef.current = true;
+    composerTopAtSendRef.current = hasMessages
+      ? null
+      : (composerRef.current?.getBoundingClientRect().top ?? null);
     setSendPreflight(true);
     return prepareSend(content).finally(() => {
       sendInFlightRef.current = false;
       setSendPreflight(false);
     });
-  }, [prepareSend, sessionLoading, sessionLoadFailed]);
+  }, [composerRef, hasMessages, prepareSend, sessionLoading, sessionLoadFailed]);
 
   const handleConfirmOutline = useCallback(
     (
@@ -3327,11 +3402,13 @@ export default function ChatWorkspace() {
                   >
                     <div
                       data-chat-column="true"
-                      className="mx-auto w-full max-w-[960px] space-y-9 px-6"
+                      className={`mx-auto w-full max-w-[960px] space-y-9 px-6 ${
+                        fadeTranscriptIn ? "animate-overlay-in" : ""
+                      }`}
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
                       <Suspense fallback={<ChatMessageListSkeleton />}>
-                        <ChatMessageList
+                        <LazyChatMessageList
                         messages={state.messages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}
@@ -3413,6 +3490,12 @@ export default function ChatWorkspace() {
                     scrollRootRef={messagesContainerRef}
                     onJump={jumpToTurn}
                     onJumpToBottom={resumeFollowingLatest}
+                  />
+                  <JumpToLatestButton
+                    scrollRootRef={messagesContainerRef}
+                    followingRef={shouldAutoScrollRef}
+                    revision={state.messages}
+                    onJump={resumeFollowingLatest}
                   />
                 </div>
               )}
@@ -3496,6 +3579,7 @@ export default function ChatWorkspace() {
                 hasMessages={hasMessages}
                 conversationShell={Boolean(sessionIdParam)}
                 attachments={attachments}
+                preparingImages={preparingImages}
                 attachmentError={attachmentError}
                 attachmentProcessing={attachmentProcessing}
                 activeCap={activeCap}

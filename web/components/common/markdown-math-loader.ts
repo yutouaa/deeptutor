@@ -28,6 +28,11 @@ export function preloadMarkdownMath(): Promise<void> {
         rehypeMath: mathModule.rehypeMathNode,
         mathNode: mathModule.MathNode,
       }
+    },
+    (error: unknown) => {
+      // 首页空闲时就会先取一次；那次断网，不能让后面的公式也跟着失败。
+      pluginsPromise = null
+      throw error
     }
   )
   return pluginsPromise

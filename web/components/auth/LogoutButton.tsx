@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Tooltip from "@/shared/ui/Tooltip";
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -15,10 +16,12 @@ export function LogoutButton({ collapsed = false }: LogoutButtonProps) {
   const router = useRouter();
   const { t } = useTranslation();
   const { enabled } = useAuthStatus();
+  const [leaving, setLeaving] = useState(false);
 
   if (!enabled) return null;
 
   async function handleLogout() {
+    setLeaving(true);
     await logout();
     router.replace("/login");
   }
@@ -28,7 +31,8 @@ export function LogoutButton({ collapsed = false }: LogoutButtonProps) {
       <Tooltip label={t("Sign out")} side="top">
         <button
           onClick={handleLogout}
-          className="rounded-lg p-2 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--background)]/50 hover:text-red-500"
+          disabled={leaving}
+          className="rounded-lg p-2 text-[var(--muted-foreground)] transition-colors hover:bg-background/50 hover:text-red-500 active:bg-background/50 disabled:opacity-50"
           aria-label={t("Sign out")}
         >
           <LogOut size={16} strokeWidth={1.5} />
@@ -40,7 +44,8 @@ export function LogoutButton({ collapsed = false }: LogoutButtonProps) {
   return (
     <button
       onClick={handleLogout}
-      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--background)]/50 hover:text-red-500"
+      disabled={leaving}
+      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] text-[var(--muted-foreground)] transition-colors hover:bg-background/50 hover:text-red-500 active:bg-background/50 disabled:opacity-50"
     >
       <LogOut size={16} strokeWidth={1.5} />
       <span>{t("Sign out")}</span>

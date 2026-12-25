@@ -78,6 +78,7 @@ const fixture = vi.hoisted(() => ({
     onDeleteTurn?: (messageId: number) => void | Promise<void>
   } | null,
   setActiveSessionId: vi.fn(),
+  preloadMath: vi.fn(async () => undefined),
   extraCapabilities: [] as Array<Record<string, unknown>>,
   /** Called with the viewer panel's props on every render. */
   viewerRender: vi.fn((_props: { open?: boolean; configSection?: unknown }) => {}),
@@ -248,6 +249,12 @@ vi.mock('@/components/chat/home/ChatComposer', () => ({
   },
 }))
 
+vi.mock('@/components/common/markdown-math-loader', () => ({
+  getMarkdownMathPlugins: () => null,
+  preloadMarkdownMath: fixture.preloadMath,
+  resetMarkdownMathAfterFailure: vi.fn(),
+}))
+
 vi.mock('@/features/chat/messages', () => ({
   RoughActionButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <button type="button" onClick={onClick}>{label}</button>
@@ -391,7 +398,6 @@ describe('ChatWorkspace smoke', () => {
   it('ignores a header delete that resolves after its page unmounted', async () => {
     let finish!: () => void
     vi.mocked(deleteSession).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
-    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
     fixture.routeSessionId = 'A'
     applyState({ sessionId: 'A', sessionKey: 'A' })
     const first = await SessionPage({ params: Promise.resolve({ sessionId: 'A' }) })
@@ -400,6 +406,7 @@ describe('ChatWorkspace smoke', () => {
     await act(async () => {})
     fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete chat' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })) })
     expect(deleteSession).toHaveBeenCalledTimes(1)
 
     fixture.routeSessionId = 'B'
@@ -794,6 +801,113 @@ describe('ChatWorkspace smoke', () => {
     // No error banner while the turn is healthy.
     expect(screen.queryByRole('alert')).toBeNull()
     view.unmount()
+  })
+
+  it('keeps the exchange on screen while the first formula loads its code', async () => {
+    fixture.preloadMath.mockReturnValue(new Promise(() => {}))
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalled())
+    const turn = (content: string) => ({
+      sessionId: 's-1',
+      isStreaming: true,
+      messages: [
+        { id: 1, role: 'user' as const, content: 'What is a derivative?' },
+        { id: 2, role: 'assistant' as const, content, events: [] },
+      ],
+    })
+    applyState(turn(''))
+    view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
+
+    applyState(turn('The slope, $f\'(x)$'))
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(within(screen.getByTestId('message-list')).getByText(/The slope/)).toBeInTheDocument()
+
+    // The address then changes to the new conversation, which is another page.
+    view.unmount()
+    fixture.routeSessionId = 's-1'
+    fixture.adapter.showCachedSession.mockReturnValueOnce(true)
+    renderWorkspace()
+    expect(screen.getByTestId('message-list')).toBeInTheDocument()
+    await act(async () => {})
+    expect(screen.getByTestId('message-list')).toBeInTheDocument()
+  })
+
+  it('goes back to a conversation still in memory without the loading screen', async () => {
+    const messages = [
+      { id: 1, role: 'user' as const, content: 'What is a derivative?' },
+      { id: 2, role: 'assistant' as const, content: 'The slope.', events: [] },
+    ]
+    fixture.routeSessionId = 's-1'
+    fixture.adapter.showCachedSession.mockImplementation(() => {
+      applyState({ sessionId: 's-1', messages })
+      return true
+    })
+    try {
+      const view = renderWorkspace()
+      expect(view.container.querySelector('[data-chat-loading]')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+      await act(async () => {})
+      view.rerender(<ChatWorkspace />)
+      expect(await screen.findByTestId('message-list')).toBeInTheDocument()
+    } finally {
+      fixture.adapter.showCachedSession.mockReset().mockReturnValue(false)
+    }
+  })
+
+  it('keeps following the end after going straight from one conversation to another', async () => {
+    const chat = (sessionId: string) => ({
+      sessionId,
+      sessionKey: sessionId,
+      messages: [{ id: 1, role: 'user' as const, content: `Question ${sessionId}` }],
+    })
+    const heard = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+    const watched = () => heard.mock.calls.flatMap(([type], call) =>
+      type === 'touchmove' ? [heard.mock.instances[call] as unknown as HTMLElement] : [])
+    let arrive!: () => void
+    fixture.adapter.loadSession.mockImplementation((id: string) => new Promise((resolve) => {
+      arrive = () => { applyState(chat(id)); resolve([]) }
+    }))
+    try {
+      fixture.routeSessionId = 'A'
+      const view = render(<ChatWorkspace key="A" />)
+      await act(async () => arrive())
+      view.rerender(<ChatWorkspace key="A" />)
+      await screen.findByTestId('message-list')
+
+      // The next page mounts while the first conversation is still in memory.
+      fixture.routeSessionId = 'B'
+      view.rerender(<ChatWorkspace key="B" />)
+      await act(async () => { await new Promise((done) => setTimeout(done, 80)) })
+      expect(screen.queryByTestId('message-list')).toBeNull()
+      await act(async () => arrive())
+      view.rerender(<ChatWorkspace key="B" />)
+      const list = await screen.findByTestId('message-list')
+      expect(watched()).toContain(list.closest('[data-chat-scroll-root]'))
+    } finally {
+      heard.mockRestore()
+      fixture.adapter.loadSession.mockReset().mockImplementation(async () => [])
+    }
+  })
+
+  it('starts a new conversation without first showing the one being left', async () => {
+    applyState({
+      sessionId: 'old',
+      messages: [
+        { id: 1, role: 'user', content: 'An old question' },
+        { id: 2, role: 'assistant', content: 'An old answer', events: [] },
+      ],
+    })
+    fixture.adapter.newSession.mockImplementationOnce(() => {
+      applyState({ sessionId: null, messages: [] })
+      return 'draft:general'
+    })
+    renderWorkspace()
+    await act(async () => {})
+    // The transcript was not even mounted, so there was nothing to take away.
+    expect(fixture.listProps).toBeNull()
+    expect(screen.getByTestId('starter-suggestions')).toBeInTheDocument()
   })
 
   it('shows the submission-failure banner and resends from it', async () => {

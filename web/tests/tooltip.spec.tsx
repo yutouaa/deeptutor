@@ -67,6 +67,36 @@ it("shows on touch and on hover over a disabled trigger", async () => {
   expect(visualTooltip()).toHaveTextContent("Unavailable because setup is incomplete");
 });
 
+it("does not put its label over what a tap on a working button just did", async () => {
+  render(
+    <Tooltip label="Copy the answer">
+      <button type="button">Copy</button>
+    </Tooltip>,
+  );
+  const button = screen.getByRole("button", { name: "Copy" });
+  fireEvent.pointerDown(button, { pointerType: "touch" });
+  fireEvent.pointerUp(button, { pointerType: "touch" });
+  // Android moves the focus after the finger is up.
+  fireEvent.focus(button);
+  await act(async () => {
+    await import("@/shared/ui/TooltipLayer");
+  });
+  expect(visualTooltip()).toBeNull();
+
+  // The photo picker opened by the tap takes the page's focus and gives it back.
+  const pageFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  fireEvent.blur(button);
+  fireEvent.focus(button);
+  expect(visualTooltip()).toBeNull();
+
+  // Coming back to it from the keyboard is a different matter.
+  pageFocus.mockReturnValue(true);
+  fireEvent.blur(button);
+  fireEvent.focus(button);
+  await waitFor(() => expect(visualTooltip()).toHaveTextContent("Copy the answer"));
+  pageFocus.mockRestore();
+});
+
 it("keeps list cards as list items while exposing focus and touch hints", async () => {
   render(
     <ul>

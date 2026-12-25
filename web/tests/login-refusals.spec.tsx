@@ -151,4 +151,28 @@ describe("the login page words each refusal", () => {
     await waitFor(() => expect(screen.getByText("Login failed")).toBeInTheDocument());
     expect(mocks.replace).not.toHaveBeenCalled();
   });
+
+  it("keeps the message's place while the next try is on its way, and announces the same words again", async () => {
+    refuse(401, "Incorrect username or password");
+    await submit();
+    const first = await screen.findByRole("alert");
+
+    // 第二次点下去、服务器还没答：那块还占着位置（按钮不动），只是看不见、也不念。
+    const server = mocks.fetch.getMockImplementation()!;
+    let answer: () => void = () => undefined;
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/auth/login") await new Promise<void>((resolve) => (answer = resolve));
+      return server(url);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("button", { name: "Signing in…" })).toBeDisabled();
+    expect(first).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // 又错了，话一样：换成一个新的提示，读屏才会再念一遍。
+    answer();
+    const second = await screen.findByRole("alert");
+    expect(second).toHaveTextContent("Login failed");
+    expect(second).not.toBe(first);
+  });
 });

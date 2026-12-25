@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -198,6 +199,9 @@ function CapMenuItem({
  * turn — send, working, stop — rather than two buttons that swap places at
  * the moment of the click. These are its four states; only the skin changes.
  */
+/** Two taps closer than this are one gesture. */
+const DOUBLE_TAP_MS = 500;
+
 type SendState = "idle" | "blocked" | "ready" | "streaming";
 
 /**
@@ -335,6 +339,7 @@ export default memo(function ChatComposer({
   focusInputRef,
   queueWhileStreaming = false,
   inputDisabled = false,
+  preparingImages = 0,
   inputFooter,
   inputPlaceholder,
   inputPlaceholderCompletion,
@@ -510,6 +515,8 @@ export default memo(function ChatComposer({
   queueWhileStreaming?: boolean;
   /** Block admission while the target session is loading or failed to load. */
   inputDisabled?: boolean;
+  /** Photos picked but not attached yet. Sending waits; typing does not. */
+  preparingImages?: number;
   /** Shown just above the input, under any attachments (the queue). */
   inputFooter?: ReactNode;
   /** Override the composer placeholder (e.g. quiz follow-up). */
@@ -1027,7 +1034,7 @@ export default memo(function ChatComposer({
     async (content: string) => {
       // Keyboard and button submissions share the same admission checks.
       // A refused submission must leave the draft in the input.
-      if (admissionBlocked || inputDisabled) return false;
+      if (admissionBlocked || inputDisabled || preparingImages > 0) return false;
       // A surface that queues accepts a message mid-turn.
       if (isStreaming && !awaitingUserReply && !queueWhileStreaming) return false;
       if (capabilityNeedsConfig && !capabilityConfigConfirmed) {
@@ -1064,12 +1071,18 @@ export default memo(function ChatComposer({
       // Sending can move focus to the button or rerender the empty-state
       // composer into the conversation layout. Restore it after that update
       // so the user can keep typing, including after switching back to the tab.
-      focusTextarea();
+      // On a phone the caret brings the keyboard with it, and the answer would
+      // be written in the strip left above it.
+      if (window.matchMedia?.("(pointer: coarse) and (max-width: 767px)").matches) {
+        textareaRef.current?.blur();
+      } else {
+        focusTextarea();
+      }
       return true;
     },
     [admissionBlocked, awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
       cancelDraftSave, draftPersistence, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
-      inputDisabled, queueWhileStreaming],
+      inputDisabled, preparingImages, queueWhileStreaming],
   );
 
   const { board: taskBoard } = useTaskBoard();
@@ -1103,6 +1116,7 @@ export default memo(function ChatComposer({
   // (via `onRequestConfigConfirm`) instead of silently doing nothing.
   const isConfigBlocked = capabilityNeedsConfig && !capabilityConfigConfirmed;
   const hasIntent = hasContent || hasReferences;
+  const sendHeld = inputDisabled || preparingImages > 0;
   // A turn paused on a question is technically still streaming, but the only
   // thing that can move it forward is the user's answer. Locking the composer
   // there made the interactive card the ONLY way to answer — and left the
@@ -1110,9 +1124,13 @@ export default memo(function ChatComposer({
   // Where the surface can hold messages for a running turn, a message typed
   // mid-turn is sent (queued) and Stop moves to a button of its own.
   const queuing = Boolean(queueWhileStreaming) && isStreaming && !awaitingUserReply;
-  const streamingBlocksSend = isStreaming && !awaitingUserReply && !(queuing && hasIntent);
+  // While the message just sent is still being handed over, its words are still
+  // in the box. That is not a next message: the button goes straight from the
+  // arrow to Stop instead of greying out beside a second one for a moment.
+  const holdsNextMessage = queuing && hasIntent && !inputDisabled;
+  const streamingBlocksSend = isStreaming && !awaitingUserReply && !holdsNextMessage;
   const canSend =
-    hasIntent && !streamingBlocksSend && !isConfigBlocked && !admissionBlocked && !inputDisabled;
+    hasIntent && !streamingBlocksSend && !isConfigBlocked && !admissionBlocked && !sendHeld;
 
   // `blocked` only exists once there is intent: without it the button stays
   // `idle` so an empty composer doesn't present a live send affordance. That
@@ -1120,7 +1138,7 @@ export default memo(function ChatComposer({
   // the `blocked` state can stay clickable and surface the config card.
   const sendState: SendState = streamingBlocksSend
     ? "streaming"
-    : !hasIntent || admissionBlocked || inputDisabled
+    : !hasIntent || admissionBlocked || sendHeld
       ? "idle"
       : isConfigBlocked
         ? "blocked"
@@ -1363,15 +1381,32 @@ export default memo(function ChatComposer({
     void doSend(content);
   }, [canSend, doSend, isConfigBlocked, onRequestConfigConfirm]);
 
+  // Stop is answered by the server. Until it is, the button says it heard.
+  const [stopping, setStopping] = useState(false);
+  if (stopping && !isStreaming) setStopping(false);
+  useEffect(() => {
+    if (!stopping) return;
+    // A stop that never got through must not leave the button dead.
+    const timer = setTimeout(() => setStopping(false), 6000);
+    return () => clearTimeout(timer);
+  }, [stopping]);
+  const handleStop = useCallback(() => {
+    setStopping(true);
+    onCancelStreaming();
+  }, [onCancelStreaming]);
+
   // One button, so one handler: mid-turn the same control cancels — except
   // while the turn is waiting on the user, where sending IS how it continues.
-  const handleSendButtonClick = useCallback(() => {
+  // The second tap of a double tap on Send lands on Stop; it is not a stop.
+  const sentAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const handleSendButtonClick = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     if (streamingBlocksSend) {
-      onCancelStreaming();
+      if (event.timeStamp - sentAtRef.current >= DOUBLE_TAP_MS) handleStop();
       return;
     }
+    sentAtRef.current = event.timeStamp;
     handleManualSend();
-  }, [handleManualSend, streamingBlocksSend, onCancelStreaming]);
+  }, [handleManualSend, handleStop, streamingBlocksSend]);
 
   const sendLabel =
     sendState === "streaming"
@@ -1571,7 +1606,7 @@ export default memo(function ChatComposer({
               />
             ) : null,
           )}
-          <SelectedResources items={contextChips}/>
+          <SelectedResources items={contextChips} preparing={preparingImages} />
           <AttachmentProcessingStatus items={attachmentProcessing} />
           {shell.student ? (
             <>
@@ -1674,7 +1709,7 @@ export default memo(function ChatComposer({
             <div className={styles.toolbar}>
               <div className={styles.context}>
                 {shell.student ? (
-                  studentVision ? <StudentAttachButtons onPick={onAddFiles} /> : null
+                  studentVision ? <StudentAttachButtons onPick={onAddFiles} disabled={preparingImages > 0} /> : null
                 ) : (
                   <ComposerResources
                     selectedCount={contextTreeItems.length}
@@ -1914,13 +1949,14 @@ export default memo(function ChatComposer({
                     place (both stacked in the same grid cell) and the progress
                     ring moves to the perimeter, where it can spin without
                     fighting the square for the same space. */}
-                {queuing && hasIntent ? (
+                {holdsNextMessage ? (
                   <Tooltip label={t("Stop generating")} side="top">
                     <button
                       type="button"
-                      onClick={onCancelStreaming}
+                      onClick={handleStop}
+                      disabled={stopping}
                       aria-label={t("Stop generating")}
-                      className="relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--muted-foreground)] ring-1 ring-inset ring-[var(--border)] transition-colors hover:text-[var(--foreground)] active:scale-95"
+                      className="relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full text-[var(--muted-foreground)] ring-1 ring-inset ring-[var(--border)] transition-colors hover:text-[var(--foreground)] active:scale-95 disabled:opacity-60"
                     >
                       <span className="pointer-events-none absolute -inset-[3px] rounded-full border-2 border-[color-mix(in_srgb,var(--primary)_15%,transparent)] border-t-[var(--primary)] animate-spin" />
                       <Square size={10} strokeWidth={2.6} className="fill-current" />
@@ -1931,8 +1967,10 @@ export default memo(function ChatComposer({
                   <button
                     type="button"
                     onClick={handleSendButtonClick}
-                    disabled={sendState === "idle"}
-                    className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform] duration-200 active:scale-95 ${SEND_STATE_CLASS[sendState]}`}
+                    disabled={sendState === "idle" || (sendState === "streaming" && stopping)}
+                    className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform,opacity] duration-200 active:scale-95 ${SEND_STATE_CLASS[sendState]} ${
+                      sendState === "streaming" && stopping ? "opacity-60" : ""
+                    }`}
                     aria-label={sendLabel}
                   >
                     {sendState === "streaming" && (

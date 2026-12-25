@@ -43,18 +43,22 @@ export function ConfirmDialog({
 
   useEffect(() => {
     if (!open) return;
+    // Capture, and the key stops here: a panel behind the dialog that listens
+    // for Escape too would otherwise close first, with the question still up.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onCancel();
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      if (!busy) onCancel();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open, busy, onCancel]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] px-4"
+      className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] px-4"
       role="alertdialog"
       aria-modal="true"
       aria-label={title}
@@ -64,7 +68,7 @@ export function ConfirmDialog({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
+        className="animate-pop-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-semibold text-[var(--foreground)]">

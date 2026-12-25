@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -79,7 +79,6 @@ beforeEach(() => {
   mocks.selectedSessionId.value = "A";
   mocks.shellProps = null;
   mocks.listAllSessions.mockResolvedValue([rowA]);
-  vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
 it("deleting an old selection does not cancel the conversation opened meanwhile", async () => {
@@ -95,6 +94,10 @@ it("deleting an old selection does not cancel the conversation opened meanwhile"
   act(() => {
     deleting = Promise.resolve(mocks.shellProps!.onDeleteSession!("A"));
   });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  });
+  expect(mocks.deleteSession).toHaveBeenCalled();
   mocks.selectedSessionId.value = "B";
   rerender(<WorkspaceSidebar />);
 

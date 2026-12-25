@@ -22,7 +22,11 @@ export interface UsersTableProps extends RowHandlers {
   rows: UserRecord[];
   currentUser: string | null;
   selected: ReadonlySet<string>;
+  /** Accounts being switched back on right now. */
+  enabling: readonly string[];
   expandedUserId: string | null;
+  /** Goes up when the open editors have to read their data again. */
+  editorRound: number;
   allSelected: boolean;
   /** Nothing in the list can be selected (only the signed-in account is left). */
   selectionDisabled: boolean;
@@ -35,7 +39,9 @@ export function UsersTable({
   rows,
   currentUser,
   selected,
+  enabling,
   expandedUserId,
+  editorRound,
   allSelected,
   selectionDisabled,
   onToggleAll,
@@ -72,10 +78,11 @@ export function UsersTable({
                 user={user}
                 isSelf={user.username === currentUser}
                 selected={selected.has(user.username)}
+                enabling={enabling.includes(user.username)}
                 {...handlers}
               />
               {Boolean(user.id) && user.preset !== "student" && expandedUserId === user.id && (
-                <tr className="max-md:block">
+                <tr key={editorRound} className="max-md:block">
                   <td colSpan={7} className="p-0 max-md:block">
                     <GrantEditor key={user.id} userId={user.id} lockLearningPolicy={user.preset === "learner"} />
                     <BookPermissionEditor userId={user.id} />

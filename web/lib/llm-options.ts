@@ -1,5 +1,9 @@
 import { apiFetch, apiUrl } from "@/lib/api";
-import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
+import {
+  invalidateClientCache,
+  readClientCache,
+  withClientCache,
+} from "@/lib/client-cache";
 import type { LLMSelection } from "@/features/chat/model/protocol";
 
 const LLM_OPTIONS_CACHE_KEY = "llm-options:list";
@@ -84,7 +88,10 @@ export async function listLLMOptions(options?: {
           signal: controller.signal,
         });
         if (!response.ok) {
-          throw new Error(`Failed to load LLM options: ${response.status}`);
+          // The status tells a refusal apart from a request that never got through.
+          throw Object.assign(new Error(`Failed to load LLM options: ${response.status}`), {
+            status: response.status,
+          });
         }
         const data = (await response.json()) as LLMOptionsResponse;
         lastKnownOptions = Array.isArray(data.options) ? data.options : [];
@@ -98,6 +105,12 @@ export async function listLLMOptions(options?: {
     },
     { force: options?.force },
   );
+}
+
+/** What the last load answered, if it is still in memory: lets a remounted
+ *  composer paint its model right away and refresh behind it. */
+export function peekLLMOptions(): LLMOptionsResponse | undefined {
+  return readClientCache<LLMOptionsResponse>(LLM_OPTIONS_CACHE_KEY, { stale: true });
 }
 
 export function invalidateLLMOptionsCache(): void {

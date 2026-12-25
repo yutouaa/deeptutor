@@ -170,6 +170,9 @@ describe("the parent page", () => {
     const { container } = await act(async () => render(<ParentView token="t" />));
     expect(container.querySelector("[aria-busy='true']")).toBeTruthy();
     expect(screen.queryByText(/study record/i)).toBeNull();
+    // 但也不是一片空白：和取数时同一副占位，家长不会以为链接坏了。
+    expect(screen.getByText("DeepTutor")).toBeTruthy();
+    expect(container.querySelectorAll(".animate-pulse")).toHaveLength(3);
   });
 
   it("puts nothing about chats, photos, models or points on the page", async () => {

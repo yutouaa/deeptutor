@@ -92,20 +92,38 @@ it("acts on the open conversation like its sidebar row, plus save and export", a
   expect(props.onRename).toHaveBeenCalled();
 });
 
+it("stays open while the answer scrolls, and closes when its button moves", () => {
+  show();
+  const transcript = document.body.appendChild(document.createElement("div"));
+  fireEvent.click(trigger());
+
+  fireEvent.scroll(transcript);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+
+  fireEvent.scroll(document);
+  expect(screen.queryByRole("menu")).toBeNull();
+  transcript.remove();
+});
+
 it("asks before deleting, then leaves the conversation", async () => {
   api.deleteSession.mockResolvedValue(undefined);
-  const confirm = vi.spyOn(window, "confirm");
   const props = show();
 
-  confirm.mockReturnValueOnce(false);
   fireEvent.click(trigger());
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
+  expect(screen.getByRole("alertdialog", { name: "Delete chat" })).toHaveTextContent(
+    "This cannot be undone.",
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(api.deleteSession).not.toHaveBeenCalled();
 
-  confirm.mockReturnValueOnce(true);
   fireEvent.click(trigger());
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
   await act(async () => {
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   });
   expect(api.deleteSession).toHaveBeenCalledWith("chat-1", "algebra");
   expect(props.onDeleted).toHaveBeenCalled();

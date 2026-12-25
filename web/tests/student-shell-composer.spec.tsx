@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BrainCircuit, MessageSquare, PenLine } from "lucide-react";
 
@@ -93,9 +93,19 @@ function expiredSnapshot() {
 function Harness({
   llm = [planModel(true)],
   onSelectCapability = () => {},
+  onSend = () => {},
+  onCancelStreaming = () => {},
+  isStreaming = false,
+  inputDisabled = false,
+  preparingImages = 0,
 }: {
   llm?: LLMOption[];
   onSelectCapability?: (value: string) => void;
+  onSend?: (content: string) => void;
+  onCancelStreaming?: () => void;
+  isStreaming?: boolean;
+  inputDisabled?: boolean;
+  preparingImages?: number;
 }) {
   const composerRef = useRef<HTMLDivElement>(null);
   const capMenuRef = useRef<HTMLDivElement>(null);
@@ -134,7 +144,10 @@ function Harness({
       selectedPersona={null}
       selectedMemoryFiles={[]}
       selectedKnowledgeBases={[]}
-      isStreaming={false}
+      isStreaming={isStreaming}
+      inputDisabled={inputDisabled}
+      preparingImages={preparingImages}
+      queueWhileStreaming
       isVisualizeMode={false}
       capabilityNeedsConfig={false}
       capabilityConfigConfirmed={false}
@@ -153,7 +166,7 @@ function Harness({
       onSelectMemoryPicker={() => {}}
       onClearPersona={() => {}}
       onToggleMemoryFile={() => {}}
-      onSend={() => {}}
+      onSend={onSend}
       onRemoveAttachment={() => {}}
       onRemoveHistory={() => {}}
       onRemoveAgent={() => {}}
@@ -167,7 +180,7 @@ function Harness({
       onPaste={() => {}}
       onAddFiles={() => {}}
       onSelectCapability={onSelectCapability}
-      onCancelStreaming={() => {}}
+      onCancelStreaming={onCancelStreaming}
     />
   );
 }
@@ -247,4 +260,82 @@ it("does not open the @ list for a student", () => {
   fireEvent.change(box, { target: { value: "@", selectionStart: 1 } });
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.queryByText("Chat History")).toBeNull();
+});
+
+it("holds sending until a picked photo is ready, but not typing", async () => {
+  signInAsStudent();
+  const onSend = vi.fn();
+  const { rerender } = render(<Harness onSend={onSend} preparingImages={1} />);
+  expect(screen.getByText("Preparing the photo…")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add an image" })).toBeDisabled();
+
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "第 3 题怎么做" } });
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(onSend).not.toHaveBeenCalled();
+  expect(box).toHaveValue("第 3 题怎么做");
+
+  rerender(<Harness onSend={onSend} />);
+  expect(screen.queryByText("Preparing the photo…")).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  });
+  expect(onSend).toHaveBeenCalledTimes(1);
+});
+
+it("turns the arrow straight into Stop while a sent question is handed over", () => {
+  signInAsStudent();
+  const { rerender } = render(<Harness />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "什么是导数" } });
+
+  // Handed over, not yet accepted: the words are still in the box.
+  rerender(<Harness isStreaming inputDisabled />);
+  expect(screen.queryByRole("button", { name: "Queue message" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Stop generating" })).toHaveLength(1);
+
+  // Words typed during an answer are a next message, and Stop gets its own button.
+  rerender(<Harness isStreaming />);
+  expect(screen.getByRole("button", { name: "Queue message" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Stop generating" })).toBeEnabled();
+});
+
+it("does not take the second tap of a double tap on Send for a stop", async () => {
+  signInAsStudent();
+  const onSend = vi.fn();
+  const onCancelStreaming = vi.fn();
+  const props = { onSend, onCancelStreaming };
+  const { rerender } = render(<Harness {...props} />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "什么是导数" } });
+  const tap = (name: string, at: number) => {
+    const event = createEvent.click(screen.getByRole("button", { name }));
+    Object.defineProperty(event, "timeStamp", { value: at });
+    return act(async () => {
+      fireEvent(screen.getByRole("button", { name }), event);
+    });
+  };
+  await tap("Send", 1000);
+  expect(onSend).toHaveBeenCalledTimes(1);
+  rerender(<Harness {...props} isStreaming />);
+  await tap("Stop generating", 1200);
+  expect(onCancelStreaming).not.toHaveBeenCalled();
+  await tap("Stop generating", 1700);
+  expect(onCancelStreaming).toHaveBeenCalledTimes(1);
+});
+
+it("shows that Stop was heard, and gives it back if nothing stopped", () => {
+  vi.useFakeTimers();
+  try {
+    signInAsStudent();
+    const onCancelStreaming = vi.fn();
+    render(<Harness isStreaming onCancelStreaming={onCancelStreaming} />);
+    const stop = () => screen.getByRole("button", { name: "Stop generating" });
+    fireEvent.click(stop());
+    expect(onCancelStreaming).toHaveBeenCalledTimes(1);
+    expect(stop()).toBeDisabled();
+    act(() => vi.advanceTimersByTime(6000));
+    expect(stop()).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

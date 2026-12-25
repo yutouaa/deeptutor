@@ -1,21 +1,30 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
+import Link, { useLinkStatus } from "next/link";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCheck, MessageSquare, Repeat, RotateCcw, Trash2 } from "lucide-react";
+import { CheckCheck, Loader2, MessageSquare, Repeat, RotateCcw, Trash2 } from "lucide-react";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { NotebookEntry } from "@/lib/notebook-api";
 import { practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer, questionResult } from "@/lib/question-bank-answers";
+import { cn } from "@/shared/ui";
 import { isChatSaved, readableExplanation } from "./model";
+
+/**
+ * 标掉、移回或删除走到哪一步：`busy` 在等服务器答应；`leaving` 答应了，正在淡出，
+ * 淡完就从列表里拿掉；`failed` 上一次没成。
+ */
+export type CardPhase = "busy" | "leaving" | "failed";
 
 interface MistakeCardProps {
   entry: NotebookEntry;
-  busy: boolean;
-  onToggleMastered: () => void;
-  onDelete: () => void;
-  onPracticeAgain: () => void;
+  phase?: CardPhase;
+  /** 点了「再练一道」，聊天页还在打开。 */
+  opening: boolean;
+  onToggleMastered: (entry: NotebookEntry) => void;
+  onDelete: (entry: NotebookEntry) => void;
+  onPracticeAgain: (entry: NotebookEntry) => void;
 }
 
 const CHIP = "rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]";
@@ -64,13 +73,27 @@ function AnswerBox({
 const ACTION =
   "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:min-h-10";
 
+/** 「回到那次对话」的图标：点下去到对话打开之间换成转圈。只能放在 `<Link>` 里面。 */
+function BackIcon() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+  ) : (
+    <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+  );
+}
+
 /**
  * 错题本里的一道题：题目、选项（选错的标红、对的标绿）、答案和讲解，下面三个动作——
  * 再练一道、标成已掌握、删掉。长的讲解默认收起，不让一页长文把后面的题挤到屏幕外。
+ *
+ * 一栏最多 200 道，每道都要排 Markdown 和公式：包了 `memo`，点其中一道时别的不重画，
+ * 所以传进来的回调必须是稳定的，题目由卡片自己带上。
  */
-export function MistakeCard({
+export const MistakeCard = memo(function MistakeCard({
   entry,
-  busy,
+  phase,
+  opening,
   onToggleMastered,
   onDelete,
   onPracticeAgain,
@@ -83,13 +106,19 @@ export function MistakeCard({
   const explanation = readableExplanation(entry.explanation);
   const result = questionResult(entry);
   const hasSession = Boolean(entry.session_id);
+  const leaving = phase === "leaving";
+  const busy = phase === "busy" || leaving;
 
   return (
     <li
       data-testid="mistake-card"
-      className={`rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5 ${
-        busy ? "pointer-events-none opacity-60" : ""
-      }`}
+      data-entry-id={entry.id}
+      className={cn(
+        "rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3.5",
+        "transition-opacity duration-[var(--motion-base)]",
+        busy && "pointer-events-none",
+        leaving ? "opacity-0" : busy && "opacity-60",
+      )}
     >
       <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <span className={CHIP}>{saved ? t("Saved from a chat") : t("From practice questions")}</span>
@@ -199,11 +228,26 @@ export function MistakeCard({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onPracticeAgain} className={ACTION}>
-          <Repeat className="h-3.5 w-3.5" aria-hidden />
+        <button
+          type="button"
+          onClick={() => onPracticeAgain(entry)}
+          disabled={opening}
+          aria-busy={opening || undefined}
+          className={ACTION}
+        >
+          {opening ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Repeat className="h-3.5 w-3.5" aria-hidden />
+          )}
           {t("Practice a similar one")}
         </button>
-        <button type="button" onClick={onToggleMastered} disabled={busy} className={ACTION}>
+        <button
+          type="button"
+          onClick={() => onToggleMastered(entry)}
+          disabled={busy}
+          className={ACTION}
+        >
           {entry.resolved ? (
             <RotateCcw className="h-3.5 w-3.5" aria-hidden />
           ) : (
@@ -217,7 +261,7 @@ export function MistakeCard({
             prefetch={false}
             className={ACTION}
           >
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+            <BackIcon />
             {t("Back to that chat")}
           </Link>
         ) : null}
@@ -231,7 +275,7 @@ export function MistakeCard({
                 type="button"
                 onClick={() => {
                   setConfirmDelete(false);
-                  onDelete();
+                  onDelete(entry);
                 }}
                 disabled={busy}
                 className="min-h-11 rounded-lg border border-red-300 px-3.5 text-[12.5px] text-red-600 sm:min-h-10 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
@@ -255,6 +299,13 @@ export function MistakeCard({
           )}
         </span>
       </div>
+
+      {/* 写在这张卡上而不是页面顶上：学生多半已经滚到下面，顶上的提示看不见。 */}
+      {phase === "failed" ? (
+        <p role="alert" className="dt-detail-in mt-2 text-[12.5px] text-red-600 dark:text-red-400">
+          {t("That did not go through. Please try again.")}
+        </p>
+      ) : null}
     </li>
   );
-}
+});

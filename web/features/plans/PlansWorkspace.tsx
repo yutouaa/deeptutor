@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
+import { Button, Dialog, Field, InlineAlert, Skeleton } from "@/shared/ui";
 import { inputClass, selectClass, SettingsPageHeader } from "@/components/settings/shared";
 import { fetchAuthStatus } from "@/lib/auth";
 import { browserStorage } from "@/shared/storage";
@@ -18,6 +18,8 @@ import { UnsellableModels } from "./UnsellableModels";
 import type { ActionPreview, AdminPlans, PlanAction, PricingIndex, RatesPreview, TemplateVersion } from "./types";
 
 type Pending = { kind: "save" | PlanAction; body: Record<string, unknown> };
+/** 正在跑的是哪一件事：全页的按钮都停用，转圈只出现在按下去的那个上。 */
+type Step = "save" | "confirm" | "resend" | "query" | "rates" | "preview";
 
 export default function PlansWorkspace() {
   const { t } = useTranslation();
@@ -33,7 +35,7 @@ export default function PlansWorkspace() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [canResend, setCanResend] = useState(false);
   const [restoreFailed, setRestoreFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Step | null>(null);
   const [preview, setPreview] = useState<ActionPreview | null>(null);
   const [source, setSource] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -54,9 +56,14 @@ export default function PlansWorkspace() {
   // 报错、结果提示、「待确认」面板都在页面顶部，而管理员常常停在下面的「学生套餐操作」：
   // 它们一出现就滚到能看见的位置，不然点了按钮像什么都没发生。
   const messagesRef = useRef<HTMLDivElement>(null);
+  const pricingButtonRef = useRef<HTMLButtonElement>(null);
+  const pricingWasOpen = useRef(false);
   const templateDirty = savedDraft !== JSON.stringify(draft);
   const dirty = templateDirty || !!source.trim() || pricingState.dirty || !!pending || restoreFailed;
-  const disabled = loading || loadFailed || !data || busy || pending !== null || pricingState.pending || restoreFailed;
+  const disabled = loading || loadFailed || !data || busy !== null || pending !== null || pricingState.pending || restoreFailed;
+  // 头一次发送还在路上时，挂起快照已经存好、按钮都停用，但「待确认」面板先不出：
+  // 正常几百毫秒就有结果，闪一下只会吓人。结果不明（或本来就是恢复出来的）才显示。
+  const unconfirmed = pending !== null && busy !== "save" && busy !== "confirm";
   const pricingRef = draft.pricing_ref;
   // 价格只认「当前就绪版本」：之后存的草稿不改任何费率，不会让已审过的费率过期。
   const ratesCurrent = !!pricingRef?.rate_preview_digest && pricingRef.price_version === pricing?.current_price_version && pricingRef.conversion_version === pricing?.current_conversion_version && pricingRef.expected_conversion_revision === pricing?.conversion_revision;
@@ -80,8 +87,13 @@ export default function PlansWorkspace() {
     } catch (cause) { setLoadFailed(true); setError(t(planErrorKey(cause, "Failed to load plans"))); } finally { setLoading(false); }
   }, [t]);
   useEffect(() => {
-    if (error || notice || pending) messagesRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [error, notice, pending]);
+    if (error || notice || unconfirmed) messagesRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error, notice, unconfirmed]);
+  // 从价格页回来，回到刚才离开的那个按钮（打开时由价格页自己滚到开头）。
+  useLayoutEffect(() => {
+    if (pricingWasOpen.current && !pricingOpen) pricingButtonRef.current?.scrollIntoView?.({ block: "center" });
+    pricingWasOpen.current = pricingOpen;
+  }, [pricingOpen]);
   useEffect(() => {
     if (!data || !scrollToOperations.current) return;
     scrollToOperations.current = false;
@@ -130,7 +142,7 @@ export default function PlansWorkspace() {
     const recovering = pending !== null;
     if (recovering && (!canResend || pending.body.operation_id !== value.body.operation_id)) return;
     setCanResend(false);
-    setBusy(true); setError(""); setNotice("");
+    setBusy(recovering ? "resend" : value.kind === "save" ? "save" : "confirm"); setError(""); setNotice("");
     let sent = false;
     try {
       // An earlier send may already have committed; its durable snapshot stays unchanged.
@@ -146,11 +158,11 @@ export default function PlansWorkspace() {
         if (recovering) setError(t(planErrorKey(cause, "Unable to confirm operation")));
         setNotice(t(value.kind === "save" ? "Confirming save result…" : value.kind === "upgrade" ? "Confirming upgrade result…" : value.kind === "addon" ? "Confirming add-on result…" : "Confirming activation result…"));
       }
-    } finally { setBusy(false); }
+    } finally { setBusy(null); }
   };
   const confirmPending = async () => {
     if (!pending) return;
-    setBusy(true);
+    setBusy("query");
     try {
       const operation = await fetchPlanOperation(String(pending.body.operation_id));
       if (operation.operation_id === pending.body.operation_id && operation.status === "complete") await finish(pending.kind, operation.result);
@@ -159,7 +171,7 @@ export default function PlansWorkspace() {
         setNotice(t("The result is still being confirmed. Query the original operation."));
       }
     } catch (cause) { setError(t(planErrorKey(cause, "Unable to confirm operation"))); }
-    finally { setBusy(false); }
+    finally { setBusy(null); }
   };
   const navigate = useCallback((next: () => void) => { if (dirty) setLeave(() => next); else next(); }, [dirty]);
   useEffect(() => {
@@ -217,7 +229,7 @@ export default function PlansWorkspace() {
   };
   const getRates = async () => {
     if (!pricingRef?.price_version || !pricingRef.conversion_version || !draft.models.length) return;
-    setBusy(true); setError(""); setRates(null);
+    setBusy("rates"); setError("");
     try {
       const result = await previewModelRates({
         price_version: pricingRef.price_version, conversion_version: pricingRef.conversion_version,
@@ -226,15 +238,15 @@ export default function PlansWorkspace() {
       });
       setRates(result);
       set("pricing_ref", { ...pricingRef, rate_preview_digest: result.blockers.length ? "" : result.rate_preview_digest });
-    } catch (cause) { setError(t(planErrorKey(cause))); set("pricing_ref", { ...pricingRef, rate_preview_digest: "" }); }
-    finally { setBusy(false); }
+    } catch (cause) { setError(t(planErrorKey(cause))); setRates(null); set("pricing_ref", { ...pricingRef, rate_preview_digest: "" }); }
+    finally { setBusy(null); }
   };
   const getPreview = async () => {
     if (!targetTemplate) return;
-    setBusy(true); setError("");
+    setBusy("preview"); setError("");
     try { setPreview(await previewPlanAction({ action, account_id: accountId, template_id: targetTemplate.template_id, version: targetTemplate.version })); }
     catch (cause) { setError(t(previewErrorKey(cause))); }
-    finally { setBusy(false); }
+    finally { setBusy(null); }
   };
   const confirmAction = () => {
     if (!preview || !source.trim()) return;
@@ -250,16 +262,16 @@ export default function PlansWorkspace() {
     <SettingsPageHeader title={t("Plans and add-ons")} description={t("Manage saved templates and record approved offline activations.")} />
     <div ref={messagesRef} className="scroll-mt-4 space-y-6 empty:hidden">
       {restoreFailed && <InlineAlert tone="danger">{t("The pending operation could not be restored. Check the original operation before trying again.")}</InlineAlert>}
-      {error && <InlineAlert tone="danger">{error}</InlineAlert>}
-      {notice && <p role="status" aria-live="polite">{notice}</p>}
-      {loading && <p role="status">{t("Loading plan information…")}</p>}
-      {(!data || error) && <Button variant="secondary" disabled={busy || !!pending} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
-      {pending && <div className="space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy || !canResend} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
+      {error && <InlineAlert tone="danger" className="dt-detail-in">{error}</InlineAlert>}
+      {notice && <p role="status" aria-live="polite" className="dt-detail-in">{notice}</p>}
+      {(loadFailed || error) && <Button variant="secondary" disabled={busy !== null || !!pending} loading={loading} onClick={() => navigate(() => void load())}>{t("Refresh")}</Button>}
+      {pending && unconfirmed && <div className="dt-detail-in space-y-3 rounded-xl border border-border p-4"><p>{t("The result is still being confirmed. Query the original operation.")}</p><p className="break-all font-mono text-xs">{String(pending.body.operation_id)}</p><Button disabled={busy !== null} loading={busy === "query"} onClick={() => void confirmPending()}>{t("Confirm original result")}</Button><Button variant="secondary" disabled={busy !== null || !canResend} loading={busy === "resend"} onClick={() => void submitPending(pending)}>{t("Resend the same operation")}</Button></div>}
     </div>
+    {loading && !data && <p role="status" className="sr-only">{t("Loading plan information…")}</p>}
     <PricingWorkspace catalog={pricing} storageKey={storageKey.current} active={pricingOpen} blocked={!!pending || loading || loadFailed || restoreFailed} refreshCatalog={refreshPricing} onBack={() => navigate(() => setPricingOpen(false))} onStateChange={pricingStateChanged} />
     <div hidden={pricingOpen} className="space-y-6">
     <div className="grid min-w-0 gap-6 xl:grid-cols-[240px_minmax(0,1fr)]">
-      <aside className="space-y-2"><Button variant="secondary" disabled={disabled} onClick={() => choose(null, "plan")}>{t("New plan template")}</Button><Button variant="secondary" disabled={disabled} onClick={() => choose(null, "addon")}>{t("New add-on template")}</Button>{latest.map(template => <button key={template.template_id} type="button" disabled={disabled} className="block w-full rounded-lg border border-border p-3 text-left text-sm disabled:opacity-50" onClick={() => choose(template)}>{template.name}{" · v"}{template.version}<span className="mt-1 block text-xs text-muted-foreground">{t(template.kind === "plan" ? "Subscription plan" : "Add-on")} · {t(template.enabled ? "Enabled" : "Disabled")}</span></button>)}</aside>
+      <aside className="space-y-2"><Button variant="secondary" disabled={disabled} onClick={() => choose(null, "plan")}>{t("New plan template")}</Button><Button variant="secondary" disabled={disabled} onClick={() => choose(null, "addon")}>{t("New add-on template")}</Button>{loading && !data && [0, 1, 2].map(index => <Skeleton key={index} className="h-[66px]" />)}{latest.map(template => <button key={template.template_id} type="button" disabled={disabled} className="block w-full rounded-lg border border-border p-3 text-left text-sm disabled:opacity-50" onClick={() => choose(template)}>{template.name}{" · v"}{template.version}<span className="mt-1 block text-xs text-muted-foreground">{t(template.kind === "plan" ? "Subscription plan" : "Add-on")} · {t(template.enabled ? "Enabled" : "Disabled")}</span></button>)}</aside>
       <form onSubmit={event => { event.preventDefault(); save(); }} className="space-y-4">
         <fieldset disabled={disabled} className="space-y-4">
           <h2 className="text-lg font-semibold">{t(draft.kind === "plan" ? "Plan template" : "Standard add-on template")} {selected && `· v${selected.version}`}</h2>
@@ -270,19 +282,20 @@ export default function PlansWorkspace() {
           </div>
           <p className="text-xs text-muted-foreground">{t("An unset price does not mean free or paid. No online payment is provided.")}</p>
         </fieldset>
-          {draft.kind === "plan" && <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-medium">{t("Models and trusted meters")}</h3><Button variant="secondary" disabled={loading || loadFailed || busy || !!pending || restoreFailed} onClick={() => setPricingOpen(true)}>{t("Set CNY cost prices")}</Button></div><fieldset disabled={disabled} className="space-y-3">
+          {draft.kind === "plan" && <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-medium">{t("Models and trusted meters")}</h3><Button ref={pricingButtonRef} variant="secondary" disabled={loading || loadFailed || busy !== null || !!pending || restoreFailed} onClick={() => setPricingOpen(true)}>{t("Set CNY cost prices")}</Button></div><fieldset disabled={disabled} className="space-y-3">
             <div className="grid min-w-0 gap-4 lg:grid-cols-2"><Field label={t("Saved price version")}><select className={selectClass} value={pricingRef?.price_version ?? ""} onChange={event => setPricingVersion("price", event.target.value)}><option value="">{t("Select current ready price version")}</option>{pricing?.price_versions.filter(version => version.status === "ready").map(version => <option key={version.version} value={version.version}>{version.version}{version.version !== pricing.current_price_version ? ` · ${t("Historical version")}` : ""}</option>)}</select></Field><Field label={t("Saved conversion version")}><select className={selectClass} value={pricingRef?.conversion_version ?? ""} onChange={event => setPricingVersion("conversion", event.target.value)}><option value="">{t("Select current conversion version")}</option>{pricing?.conversion_versions.map(version => <option key={version.version} value={version.version}>{version.version} · {t("Points per CNY yuan (N)")}: {version.points_per_cny}{version.version !== pricing.current_conversion_version ? ` · ${t("Historical version")}` : ""}</option>)}</select></Field></div>
-            {!pricing?.current_conversion_version && <p className="text-sm">{t("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")}</p>}
+            {pricing && !pricing.current_conversion_version && <p className="text-sm">{t("No conversion rule is set. Prices can be saved; plan rates cannot be generated.")}</p>}
             {!ratesCurrent && <p className="text-sm text-muted-foreground">{t("Select current saved price and conversion versions, then review server-generated rates.")}</p>}
             <UnsellableModels models={data?.unavailable_models ?? []} anySellable={!!data?.models.length} />
+            {loading && !data && [0, 1].map(index => <Skeleton key={index} className="h-[46px]" />)}
             {data?.models.map(option => {
             const selectedModel = draft.models.find(model => model.profile_id === option.profile_id && model.model_id === option.model_id);
             return <div key={`${option.profile_id}:${option.model_id}`} className="space-y-3 rounded-lg border border-border p-3">
               <label className="flex min-w-0 items-start gap-2 text-sm [overflow-wrap:anywhere]"><input type="checkbox" disabled={!option.available_meter_ids.length} checked={!!selectedModel} onChange={event => { set("models", event.target.checked ? [...draft.models, { profile_id: option.profile_id, model_id: option.model_id }] : draft.models.filter(model => model !== selectedModel)); if (pricingRef) set("pricing_ref", { ...pricingRef, rate_preview_digest: "" }); setRates(null); }} />{option.model_name || option.model || option.model_id}</label>
               {selectedModel && <div className="space-y-1 text-sm [overflow-wrap:anywhere]" aria-label={t("Read-only model rates")}>{(rates?.models ?? (pricingRef?.rate_preview_digest ? selected?.models : []) ?? []).filter(model => model.profile_id === option.profile_id && model.model_id === option.model_id).map(model => <p key={model.model_id}>{Object.entries(model.rates_units).map(([category, value]) => `${t(`Rate: ${category}`)}: ${formatPoints(value)}`).join(" / ")} {t("points per million tokens")}</p>)}</div>}
             </div>;
-          })}<Button variant="secondary" disabled={!pricingRef?.price_version || !pricingRef.conversion_version || !draft.models.length} onClick={() => void getRates()}>{t("Review server-generated rates")}</Button>{rates?.blockers.length ? <ul className="space-y-1 text-sm">{rates.blockers.map((blocker, index) => <li className="[overflow-wrap:anywhere]" key={index}>{blocker.path}: {blocker.reason}</li>)}</ul> : null}<p className="text-xs text-muted-foreground">{t("Rates are derived by the server. Saving prices or N does not save or activate this plan.")}</p></fieldset></div>}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs" role="status">{templateDirty ? t("Unsaved changes") : t("No unsaved changes")}</p><Button type="submit" disabled={disabled || !templateDirty} loading={busy}>{t("Save template")}</Button></div>
+          })}<Button variant="secondary" disabled={!pricingRef?.price_version || !pricingRef.conversion_version || !draft.models.length} loading={busy === "rates"} onClick={() => void getRates()}>{t("Review server-generated rates")}</Button>{rates?.blockers.length ? <ul className="space-y-1 text-sm">{rates.blockers.map((blocker, index) => <li className="[overflow-wrap:anywhere]" key={index}>{blocker.path}: {blocker.reason}</li>)}</ul> : null}<p className="text-xs text-muted-foreground">{t("Rates are derived by the server. Saving prices or N does not save or activate this plan.")}</p></fieldset></div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4"><p className="text-xs" role="status">{templateDirty ? t("Unsaved changes") : t("No unsaved changes")}</p><Button type="submit" disabled={disabled || !templateDirty} loading={busy === "save"}>{t("Save template")}</Button></div>
       </form>
     </div>
     <section ref={operationsRef} className="scroll-mt-4 space-y-4 border-t border-border pt-6"><h2 className="text-lg font-semibold">{t("Student plan operations")}</h2><fieldset disabled={disabled} className="grid gap-4 lg:grid-cols-2">
@@ -290,9 +303,11 @@ export default function PlansWorkspace() {
       <Field label={t("Operation")}><select className={selectClass} value={action} onChange={event => { setAction(event.target.value as PlanAction); setTarget(""); setPreview(null); }}><option value="activate">{t("Activate plan")}</option><option value="upgrade">{t("Upgrade plan")}</option><option value="addon">{t("Activate standard add-on")}</option></select></Field>
       <Field label={t("Saved enabled version")}><select className={selectClass} value={target} onChange={event => { setTarget(event.target.value); setPreview(null); }}><option value="">{t("Select template version")}</option>{options.map(template => <option key={template.template_id} value={`${template.template_id}:${template.version}`}>{template.name}{" · v"}{template.version}</option>)}</select></Field>
       <Field label={t("Actual purchase or approval source")}><textarea required className={inputClass} value={source} onChange={event => setSource(event.target.value)} /></Field>
-    </fieldset>{account && <PlanBalances snapshot={account.snapshot} />}<Button disabled={disabled || !accountId || !targetTemplate || !source.trim()} onClick={() => void getPreview()}>{t("Review server preview")}</Button></section>
+    </fieldset>{account && <PlanBalances snapshot={account.snapshot} />}<Button disabled={disabled || !accountId || !targetTemplate || !source.trim()} loading={busy === "preview"} onClick={() => void getPreview()}>{t("Review server preview")}</Button></section>
     </div>
-    <Dialog open={!!preview} title={t(action === "upgrade" ? "Confirm plan upgrade" : action === "addon" ? "Confirm add-on activation" : "Confirm plan activation")} onClose={() => setPreview(null)} busy={busy} closeLabel={t("Close")} size="lg" footer={<><Button data-autofocus variant="secondary" disabled={busy} onClick={() => setPreview(null)}>{t("Return to review")}</Button><Button disabled={busy || !!pending || !source.trim()} loading={busy} onClick={confirmAction}>{t("Confirm")}</Button></>}>
+    <Dialog open={!!preview} title={t(action === "upgrade" ? "Confirm plan upgrade" : action === "addon" ? "Confirm add-on activation" : "Confirm plan activation")} onClose={() => setPreview(null)} busy={busy !== null} closeLabel={t("Close")} size="lg" footer={<><Button data-autofocus variant="secondary" disabled={busy !== null} onClick={() => setPreview(null)}>{t("Return to review")}</Button><Button disabled={busy !== null || !!pending || !source.trim()} loading={busy === "confirm"} onClick={confirmAction}>{t("Confirm")}</Button></>}>
+      {/* 弹窗挡着页面，没做成或结果不明也得在弹窗里说一声；「待确认」面板在「返回核对」后面。 */}
+      {(error || unconfirmed) && <InlineAlert tone={unconfirmed ? "warning" : "danger"} className="dt-detail-in mb-4">{unconfirmed ? t("The result is still being confirmed. Query the original operation.") : error}</InlineAlert>}
       {preview && <div className="space-y-4 text-sm"><p>{account?.username} · {preview.template.name} · {t("Plan level")} {preview.template.level ?? "—"}{" · v"}{preview.template.version}</p><p className="tabular-nums">{t("Points issued by this operation")}: {formatPoints(preview.delta_units ?? preview.template.grant_units ?? preview.template.total_units)}</p><PlanBalances snapshot={preview.snapshot} />{preview.action === "upgrade" && <p>{t("Plan total")}: {formatPoints(preview.snapshot.plan?.total_units)}</p>}{preview.action !== "addon" && <p>{t("New total points")}: {formatPoints(preview.template.total_units)} · {t("New weekly limit")}: {formatPoints(preview.template.weekly_units)} · {t("New weekly remaining")}: {formatPoints(preview.new_week_remaining_units)}</p>}<p className="break-all">{t("Period")}: {preview.period_id ?? t("New period")} · {t("Starts")}: {new Date(preview.started_at).toLocaleString()}{" (UTC "}{preview.started_at}) · {t("Expires")}: {new Date(preview.expires_at).toLocaleString()}{" (UTC "}{preview.expires_at})</p><p>{t(preview.action === "upgrade" ? "Only the difference from the current frozen total is issued. The original start, expiry, week anchor, consumption, reservations and add-ons are retained. New attempts use the new models and rates; existing attempts retain their snapshot." : preview.action === "addon" ? "This fixed add-on expires with the original period. It does not change model access, the weekly limit or expiry." : "This starts one new period from the server confirmation time.")}</p>{preview.action !== "addon" && <div><p>{t("Plan models and rates")}</p>{preview.template.models.map(model => <p key={`${model.profile_id}:${model.model_id}`} className="break-all">{model.model_id} · {model.meter_id} · {Object.entries(model.rates_units).map(([key, value]) => `${t(`Rate: ${key}`)} ${formatPoints(value)}`).join(" / ")} {t("points per million tokens")}</p>)}</div>}<p>{t("Actual purchase or approval source")}: {source}</p></div>}
     </Dialog>
     <Dialog open={!!leave} title={t("Unsaved changes")} onClose={() => setLeave(null)} closeLabel={t("Close")} size="sm" footer={<><Button data-autofocus variant="secondary" onClick={() => setLeave(null)}>{t("Keep editing")}</Button><Button variant="danger" onClick={() => { const next = leave; setLeave(null); next?.(); }}>{t("Discard")}</Button></>}><p>{t("Leave without saving these changes? Pending operation IDs are retained.")}</p></Dialog>
