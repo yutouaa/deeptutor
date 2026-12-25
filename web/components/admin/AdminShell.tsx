@@ -36,7 +36,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const navSettledRef = useRef(false);
 
   // 手机上导航是横向滑动的一行：切页后把当前页的标签滑到中间，
-  // 否则最右边的「套餐与加包」只露出半个字。平板以上不滚动，这里什么也不做。
+  // 否则最右边的「套餐与加包」只露出半个字。放得下的时候（平板、电脑）这里什么也不做。
   useEffect(() => {
     const nav = navRef.current;
     const current = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
@@ -91,34 +91,35 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  // 手机上侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是可横向滑动的导航；
-  // 平板及以上还是左侧固定栏。DOM 只有一套，靠 grid / flex 在两种宽度间换位置。
-  // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚，平板以上由
-  // 右边的 main 滚。少了这一层，长页面用滚轮和手指都到不了底。
+  // 手机和竖着拿的平板（1024 以下）侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是
+  // 导航，手机上可横向滑动，平板上七个标签正好排满一行。平板竖屏留 232px 给侧栏的话，
+  // 表格就只剩 500 多。1024 起还是左侧固定栏。DOM 只有一套，靠 grid / flex 换位置。
+  // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚（顶部跟着滚走，
+  // 屏幕矮），平板以上由 main 滚（导航一直在）。少了这一层，长页面用滚轮和手指都到不了底。
   return (
-    <div className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:flex-row md:overflow-hidden">
-      <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:flex md:w-[232px] md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:overflow-y-auto md:px-3 md:py-4">
-        <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 md:mb-8" aria-label="DeepTutor">
+    <div className="flex h-dvh min-w-0 flex-col overflow-y-auto overscroll-contain bg-[var(--background)] text-[var(--foreground)] md:overflow-hidden lg:flex-row">
+      <aside className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 pb-2 pt-3 md:px-7 lg:flex lg:w-[232px] lg:flex-col lg:items-stretch lg:gap-0 lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-3 lg:py-4">
+        <Link href="/admin" className="col-start-1 row-start-1 flex items-center gap-2 px-2 lg:mb-8" aria-label="DeepTutor">
           <Wordmark height={22} priority />
         </Link>
-        <p className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)] md:block">{t("Administrator")}</p>
-        <nav ref={navRef} className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 md:mx-0 md:block md:space-y-1 md:overflow-visible md:p-0" aria-label={t("Admin navigation")}>
+        <p className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)] lg:block">{t("Administrator")}</p>
+        <nav ref={navRef} className="col-span-2 row-start-2 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:max-lg:gap-0.5 lg:mx-0 lg:block lg:space-y-1 lg:overflow-visible lg:p-0" aria-label={t("Admin navigation")}>
           {nav.map(({ href, key, icon: Icon }) => {
             const active = href === "/admin" ? pathname === href : pathname.startsWith(href);
             return (
-              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors md:gap-3 md:py-2.5 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-background/70 hover:text-[var(--foreground)] active:bg-background/70"}`}>
+              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors sm:max-lg:gap-1.5 sm:max-lg:px-2.5 sm:max-lg:text-[13px] lg:gap-3 lg:py-2.5 [@media(hover:none)]:min-h-11 ${active ? "bg-[var(--accent)] font-medium text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:bg-background/70 hover:text-[var(--foreground)] active:bg-background/70"}`}>
                 <Icon size={17} strokeWidth={active ? 2 : 1.7} />
                 <span>{t(key)}</span>
               </Link>
             );
           })}
         </nav>
-        <div className="col-start-2 row-start-1 px-2 md:mt-auto md:border-t md:border-[var(--border)] md:pt-3">
-          <Link href="/" className="whitespace-nowrap text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]">{t("Back to learning")}</Link>
+        <div className="col-start-2 row-start-1 px-2 lg:mt-auto lg:border-t lg:border-[var(--border)] lg:pt-3">
+          <Link href="/" className="-my-2 inline-flex items-center whitespace-nowrap py-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] [@media(hover:none)]:min-h-11">{t("Back to learning")}</Link>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 max-md:flex-none md:overflow-y-auto md:overscroll-contain">
-        <div className="mx-auto w-full max-w-[1280px] px-4 py-5 md:px-8 md:py-8">{children}</div>
+      <main className="min-h-0 min-w-0 flex-1 max-md:flex-none md:overflow-y-auto md:overscroll-contain">
+        <div className="mx-auto w-full max-w-[1280px] px-4 py-5 md:px-8 md:py-8 md:max-lg:py-6">{children}</div>
       </main>
     </div>
   );

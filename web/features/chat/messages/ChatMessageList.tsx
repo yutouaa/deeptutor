@@ -97,7 +97,7 @@ import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingIn
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
 import { useOffscreenRows } from "./useOffscreenRows";
-import { RoughActionButton } from "./RoughActionButton";
+import { RoughActionButton, TOUCH_HIT_AREA, TOUCH_ROW_GAP } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
@@ -1330,7 +1330,7 @@ export function CopyActionButton({
         onClick={handleClick}
         aria-live="polite"
         aria-label={label}
-        className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-1 transition-colors ${
+        className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-1 transition-colors ${TOUCH_HIT_AREA} ${
           outcome === "copied"
             ? "text-[var(--primary)]"
             : outcome === "failed"
@@ -1870,7 +1870,7 @@ export const UserMessage = memo(function UserMessage({
               />
             )}
             {(onCopy || canEdit) && (
-              <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+              <div className={`flex items-center ${TOUCH_ROW_GAP} opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100`}>
                 {onCopy && (
                   <CopyActionButton content={msg.content} onCopy={onCopy} />
                 )}
@@ -2465,7 +2465,7 @@ export const ChatMessageList = memo(function ChatMessageList({
             {(showActions || costSummary || showDelete) && (
               <div className="mt-3 flex flex-wrap items-center gap-y-1">
                 {(showActions || showDelete) && (
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className={`flex shrink-0 items-center ${TOUCH_ROW_GAP}`}>
                     {showActions && (
                       <CopyActionButton
                         content={msg.content}

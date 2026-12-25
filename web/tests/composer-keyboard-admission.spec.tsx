@@ -1,6 +1,6 @@
 import { createRef, type ComponentProps } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { MessageSquare } from "lucide-react";
 
 import ChatComposer from "@/components/chat/home/ChatComposer";
@@ -144,4 +144,44 @@ it("does not clear text typed during a delayed admission", async () => {
   fireEvent.change(input, { target: { value: "Second draft" } });
   await act(async () => { accept(true); });
   expect(input).toHaveValue("Second draft");
+});
+
+/** 820x1106 的平板：点进输入框以后可视区矮了 `lost` 像素，然后发送。 */
+async function sendOnTablet(lost: number, { closesWhileSending = false } = {}) {
+  const viewport = Object.assign(new EventTarget(), { width: 820, height: 1106, scale: 1 });
+  vi.stubGlobal("visualViewport", viewport);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)",
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const resize = (height: number) => {
+    viewport.height = height;
+    viewport.dispatchEvent(new Event("resize"));
+  };
+  const onSend = vi.fn(async () => {
+    if (closesWhileSending) resize(1106);
+  });
+  const { input } = composer({ onSend });
+  input.focus();
+  resize(1106 - lost);
+  await act(async () => { fireEvent.keyDown(input, { key: "Enter" }); });
+  expect(onSend).toHaveBeenCalledOnce();
+  // 发送后把光标放回来是下一帧的事。
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  return input;
+}
+afterEach(() => vi.unstubAllGlobals());
+
+it("puts the keyboard away after sending on a tablet, so the answer has the whole screen", async () => {
+  expect(await sendOnTablet(380)).not.toHaveFocus();
+});
+
+it("does not bring the keyboard back when it closed while the question was being accepted", async () => {
+  // 点「发送」的那一下焦点就离开了输入框，等服务端答应时键盘往往已经收好了。
+  expect(await sendOnTablet(380, { closesWhileSending: true })).not.toHaveFocus();
+});
+
+it("keeps the caret when the tablet has a real keyboard", async () => {
+  expect(await sendOnTablet(60)).toHaveFocus();
 });

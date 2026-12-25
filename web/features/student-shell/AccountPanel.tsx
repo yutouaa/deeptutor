@@ -279,7 +279,7 @@ export function AccountPanel() {
                 type="submit"
                 disabled={busy || !currentPassword || !newPassword || !confirmPassword}
                 aria-busy={busy || undefined}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:min-h-10"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:[@media(hover:hover)]:min-h-10"
               >
                 {busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : null}
                 {t("Update password")}
@@ -333,7 +333,7 @@ export function AccountPanel() {
           onClick={() => void signOut()}
           disabled={signingOut}
           aria-busy={signingOut || undefined}
-          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-sm text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 sm:min-h-10"
+          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-sm text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 sm:[@media(hover:hover)]:min-h-10"
         >
           {signingOut ? (
             <Loader2 size={14} aria-hidden className="animate-spin" />

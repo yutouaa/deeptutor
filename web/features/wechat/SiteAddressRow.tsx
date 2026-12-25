@@ -77,7 +77,7 @@ export function SiteAddressRow({
             placeholder={EXAMPLE_ADDRESS}
             aria-label={t("Site address for parent links")}
             data-testid="wechat-site-address"
-            className={cn(inputClass, "min-h-11 w-full text-base sm:min-h-10 sm:text-[13px]")}
+            className={cn(inputClass, "min-h-11 w-full text-base sm:[@media(hover:hover)]:min-h-10 sm:text-[13px]")}
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button

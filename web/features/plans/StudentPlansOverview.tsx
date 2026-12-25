@@ -114,7 +114,7 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
   const points = (units: string | null | undefined) => formatPoints(units, locale);
 
   return (
-    <ul className="grid gap-3 md:grid-cols-2">
+    <ul className="grid gap-3 sm:grid-cols-2">
       {rows.map((row) => {
         const summary = row.summary;
         const chip = row.disabled
@@ -135,7 +135,12 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
                 <p className="text-[var(--muted-foreground)]">
                   {summary.planName ?? "—"}
                   {summary.level !== null && ` · ${t("Plan level")} ${summary.level}`}
-                  {summary.expiresAt && ` · ${t("Expires {{date}}", { date: date(summary.expiresAt) })}`}
+                  {summary.expiresAt && (
+                    <>
+                      {" · "}
+                      <span className="whitespace-nowrap">{t("Expires {{date}}", { date: date(summary.expiresAt) })}</span>
+                    </>
+                  )}
                   {summary.state !== "expired" && summary.daysLeft !== null && (
                     <span className="whitespace-nowrap">
                       {" "}
@@ -164,7 +169,7 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
             )}
 
             {!row.disabled && (
-              <Link href={studentPlanPath(row.id)} className="mt-3 inline-flex text-sm font-medium text-[var(--primary)] hover:underline">
+              <Link href={studentPlanPath(row.id)} className="mt-3 inline-flex items-center text-sm font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:-mb-3 [@media(hover:none)]:mt-0 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11">
                 {t(planLinkLabel(summary?.state))}
               </Link>
             )}

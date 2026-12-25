@@ -316,20 +316,20 @@ export default function AdminUsersPage() {
         )}
 
         {/* Fixed to the bottom: in the flow it pushed every row down as the first box was ticked,
-            and the next tap landed on the wrong account. From md up it clears the 232px side nav. */}
+            and the next tap landed on the wrong account. From lg up it clears the 232px side nav. */}
         {!firstLoad && !error && selection.selected.length > 0 && (
-          <div className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md animate-pop-in flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-lg md:left-[248px]">
+          <div className="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md animate-pop-in flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-lg lg:left-[248px]">
             <span className="text-sm text-[var(--muted-foreground)]">
               {t("{{count}} users selected", { count: selection.selected.length })}
             </span>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={selection.clear}>
+              <Button variant="ghost" size="sm" className="min-h-11 sm:[@media(hover:hover)]:min-h-8" onClick={selection.clear}>
                 {t("Clear selection")}
               </Button>
               <Button
                 variant="danger"
                 size="sm"
-                className="min-h-11 sm:min-h-8"
+                className="min-h-11 sm:[@media(hover:hover)]:min-h-8"
                 disabled={loading}
                 icon={<Trash2 aria-hidden size={14} />}
                 onClick={() => setShowBatchDeleteConfirm(true)}
