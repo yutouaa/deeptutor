@@ -220,9 +220,15 @@ test.describe("学生聊天", () => {
 
   test("聊天页上有额度卡和 AI 内容提示", async ({ page }) => {
     await openChat(page);
-    await expect(page.getByText("E2E 学生套餐")).toBeVisible();
-    await expect(page.getByText("额度充足")).toBeVisible();
     await expect(page.getByText(/AI 生成的回答可能有错误/)).toBeVisible();
+    // 手机上额度卡在抽屉里，收着的时候看不见，也点不到。
+    const menu = page.getByRole("button", { name: /^(打开导航|Open navigation)$/ });
+    if (await menu.isVisible()) {
+      await expect(page.getByText("E2E 学生套餐")).toBeHidden();
+      await menu.click();
+    }
+    await expect(page.getByText("E2E 学生套餐")).toBeInViewport();
+    await expect(page.getByText("额度充足")).toBeInViewport();
   });
 
   test("学生手输其他页面的地址，会被送回聊天页", async ({ page }) => {
