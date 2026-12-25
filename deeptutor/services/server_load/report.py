@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 import logging
+import math
 import time
 from typing import Any, Literal
 
@@ -15,7 +16,7 @@ from pydantic import BaseModel
 
 from deeptutor.services.wechat.messages import LOCAL_TZ
 
-from .recorder import STALL_SECONDS, recording_enabled, summarize
+from .recorder import STALL_SECONDS, summarize
 from .stacks import own_line
 from .store import (
     DETAIL_DAYS,
@@ -121,6 +122,9 @@ class ServerSample(BaseModel):
     turns: int
     requests: int
     slowest: WaitingRequest | None
+    #: 还没得到应答的请求有几个、其中等得最久的。
+    waiting: int
+    longest: WaitingRequest | None
     #: 开着的网页连接数，大约是有几个人开着聊天页。
     sockets: int
     programs: list[ProgramLoad]
@@ -155,6 +159,9 @@ class QuestionThen(BaseModel):
 
 class ServerMoment(BaseModel):
     at: str
+    #: ``sample`` 盖住多少秒：明细是 ``at`` 之前的 10 秒；明细过期了，就是从 ``at`` 起
+    #: 5 分钟的汇总。
+    seconds: int
     #: 那时候没有记录是空。
     sample: ServerSample | None
     #: 账本读不出来是空。
@@ -168,7 +175,7 @@ class ServerLoad(BaseModel):
     start_at: str
     end_at: str
     step_seconds: int
-    #: 现在有没有在记；关掉了、或者记录线程没起来都是假。
+    #: 现在有没有在记：最近半分钟里有没有新的一条。
     recording: bool
     #: 最早的一条记录；从没记过是空。
     recording_since: str | None
@@ -209,21 +216,45 @@ def _share(part: float | None, whole: float | None) -> float | None:
     return round(part / whole * 100, 1) if part is not None and whole else None
 
 
-#: 几个后端进程各记各的：同一台机器的数取大的，各自的活加起来。
-_ADDED = ("turns", "requests", "sockets")
+#: 每个后端进程从什么时候跑到什么时候。
+Spans = Mapping[str, tuple[float, float]]
+_ALWAYS = (-math.inf, math.inf)
 
 
-def _together(samples: Iterable[Sample]) -> dict[str, Any] | None:
+def _together(samples: Iterable[Sample], spans: Spans) -> dict[str, Any] | None:
+    """同一时刻几个后端进程各记的那一条合成一条。
+
+    整台机器的数是一样的；各自在答的提问要加起来，但只加真的同时在跑的：重启前后是两个
+    进程、同一格里都有记录，加起来就成了双份。
+    """
     by_worker: dict[str, list[dict[str, Any]]] = {}
     for sample in samples:
         by_worker.setdefault(sample.worker, []).append(sample.body)
     if not by_worker:
         return None
-    bodies = [summarize(rows) for rows in by_worker.values()]
-    whole = summarize(bodies)
-    for key in _ADDED:
-        whole[key] = sum(body[key] for body in bodies)
+    bodies = {worker: summarize(rows) for worker, rows in by_worker.items()}
+    whole = summarize(list(bodies.values()))
+    # 同时在跑的最多是哪几个：总有一个是刚起来的，看它起来那一刻谁还在。
+    starts = {spans.get(worker, _ALWAYS)[0] for worker in bodies}
+    for key in ("turns", "sockets"):
+        whole[key] = max(
+            sum(
+                body[key]
+                for worker, body in bodies.items()
+                if spans.get(worker, _ALWAYS)[0] <= start < spans.get(worker, _ALWAYS)[1]
+            )
+            for start in starts
+        )
     return whole
+
+
+def _summary(samples: Iterable[Sample], spans: Spans) -> dict[str, Any] | None:
+    """一段时间合成一个点：先合同一时刻的，再合前后的。"""
+    moments: dict[float, list[Sample]] = {}
+    for sample in samples:
+        moments.setdefault(sample.at // DETAIL_SECONDS, []).append(sample)
+    bodies = [body for rows in moments.values() if (body := _together(rows, spans))]
+    return summarize(bodies) if bodies else None
 
 
 def _point(at: float, body: Mapping[str, Any] | None) -> LoadPoint:
@@ -241,7 +272,9 @@ def _point(at: float, body: Mapping[str, Any] | None) -> LoadPoint:
     )
 
 
-def _points(samples: list[Sample], start: float, end: float, step: int) -> list[LoadPoint]:
+def _points(
+    samples: list[Sample], spans: Spans, start: float, end: float, step: int
+) -> list[LoadPoint]:
     """每 ``step`` 秒一个点；没有记录的那几段也在，数是空的，图上才断得开。"""
     buckets: dict[int, list[Sample]] = {}
     for sample in samples:
@@ -250,7 +283,7 @@ def _points(samples: list[Sample], start: float, end: float, step: int) -> list[
     if last not in buckets:  # 最后这一格才刚开始，还没轮到记
         last -= 1
     return [
-        _point(slot * step, _together(buckets.get(slot, ())))
+        _point(slot * step, _summary(buckets.get(slot, ()), spans))
         for slot in range(int(start // step) + 1, last + 1)
     ]
 
@@ -258,12 +291,15 @@ def _points(samples: list[Sample], start: float, end: float, step: int) -> list[
 def _sample(at: float, body: Mapping[str, Any] | None) -> ServerSample | None:
     if body is None:
         return None
-    slowest = body["slowest"]
+    slowest, longest = (
+        row and {"route": row[0], "seconds": row[1]} for row in (body["slowest"], body["longest"])
+    )
     return ServerSample.model_validate(
         {
             **body,
             "at": _iso(at),
-            "slowest": slowest and {"route": slowest[0], "seconds": slowest[1]},
+            "slowest": slowest,
+            "longest": longest,
             "programs": [
                 {"name": name, "cpu": cpu, "memory": memory, "count": count, "ours": bool(ours)}
                 for name, cpu, memory, count, ours in body["programs"]
@@ -272,10 +308,20 @@ def _sample(at: float, body: Mapping[str, Any] | None) -> ServerSample | None:
     )
 
 
-def _most(body: Mapping[str, Any] | None, column: int) -> str | None:
-    """最占 CPU（1）或内存（2）的程序。"""
-    programs = body["programs"] if body else []
-    return max(programs, key=lambda row: row[column])[0] if programs else None
+def _most(
+    body: Mapping[str, Any], column: int, app: float, whole: float
+) -> tuple[Cause, str | None]:
+    """主要是自己还是别人，和其中最占 CPU（``column`` 1）或内存（2）的那个程序。
+
+    装在容器里时只看得到这个容器里的程序，真占着的「别的程序」多半不在名单里。看得见的那几个
+    连剩下的四分之一都没占到，就不拿它顶罪，留空。
+    """
+    ours = app >= whole / 2
+    programs = [row for row in body["programs"] if bool(row[4]) == ours]
+    top = max(programs, key=lambda row: row[column], default=None)
+    if top is None or (not ours and top[column] < (whole - app) / 4):
+        return ("ours" if ours else "others"), None
+    return ("ours" if ours else "others"), top[0]
 
 
 def _cause(incident: Incident) -> tuple[Cause | None, str | None]:
@@ -298,10 +344,8 @@ def _cause(incident: Incident) -> tuple[Cause | None, str | None]:
     if incident.kind == "cpu":
         if (body["steal"] or 0) > 30:
             return "stolen", None
-        ours = (body["app_cpu"] or 0) >= (body["cpu"] or 0) / 2
-        return "ours" if ours else "others", _most(body, 1)
-    ours = (body["app_memory"] or 0) >= (body["memory_used"] or 0) / 2
-    return "ours" if ours else "others", _most(body, 2)
+        return _most(body, 1, body["app_cpu"] or 0, body["cpu"] or 0)
+    return _most(body, 2, body["app_memory"] or 0, body["memory_used"] or 0)
 
 
 def listed_incident(incident: Incident) -> LoadIncident:
@@ -352,7 +396,7 @@ def build_server_load(
         start_at=_iso(start),
         end_at=_iso(end),
         step_seconds=step,
-        recording=recording_enabled(),
+        recording=False,
         recording_since=None,
         now=None,
         points=[],
@@ -369,11 +413,13 @@ def build_server_load(
         at = current[-1].at
         report.now = ServerMoment(
             at=_iso(at),
-            sample=_sample(at, _together(current)),
+            seconds=DETAIL_SECONDS,
+            sample=_sample(at, _together(current, store.spans())),
             questions=_questions(at - DETAIL_SECONDS, at),
         )
     if since is not None:
-        report.points = _points(store.samples(span, start, end), start, end, step)
+        samples = store.samples(span, start, end)
+        report.points = _points(samples, store.spans(), start, end, step)
     report.incidents = [listed_incident(one) for one in store.incidents(start, end, MAX_LISTED)]
     report.incident_count = store.count_incidents(start, end)
     return report
@@ -436,12 +482,20 @@ def build_moment(at: float, seconds: float = 0, now: float | None = None) -> Ser
     elif samples:
         chosen = min(samples, key=lambda sample: abs(sample.at - at))
     else:
-        return ServerMoment(at=_iso(at), sample=None, questions=_questions(at, at + seconds))
+        return ServerMoment(
+            at=_iso(at), seconds=span, sample=None, questions=_questions(at, at + seconds)
+        )
     together = [one for one in samples if abs(one.at - chosen.at) < span / 2]
+    begin, end = chosen.at - span, chosen.at
+    if span == SLOT_SECONDS:
+        begin, end = chosen.at, chosen.at + span
+    elif not any(chosen.at < one.at <= chosen.at + 1.5 * span for one in samples):
+        end += span  # 记录到这里就断了：最后这几秒里才问的也算上，说不定就是它
     return ServerMoment(
         at=_iso(chosen.at),
-        sample=_sample(chosen.at, _together(together)),
-        questions=_questions(chosen.at - span, chosen.at),
+        seconds=span,
+        sample=_sample(chosen.at, _together(together, store.spans() if store else {})),
+        questions=_questions(begin, end),
     )
 
 
@@ -455,10 +509,15 @@ def build_incident(incident_id: int) -> IncidentScene | None:
     scene = incident.scene
     listed = listed_incident(incident)
     # 重启的那一条看断掉的那一刻；其余的看从开始到结束。
-    end = incident.started_at if incident.kind == "restart" else incident.ended_at or time.time()
+    end = incident.ended_at or time.time()
+    if incident.kind == "restart":
+        # 忽然没了的，开始的时刻是最后一条记录，真断掉还在后面几秒。
+        lost = 0 if scene["clean"] else DETAIL_SECONDS + 1
+        end = min(end, incident.started_at + lost)
     sampled_at = scene.get("sampled_at") or incident.started_at
     moment = ServerMoment(
         at=_iso(sampled_at),
+        seconds=DETAIL_SECONDS,
         sample=_sample(sampled_at, scene.get("sample")),
         questions=_questions(incident.started_at, min(end, incident.started_at + _LONGEST_LOOK)),
     )

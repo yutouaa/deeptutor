@@ -39,7 +39,7 @@ const GB = 1024 ** 3;
 const SAMPLE: ServerSample = {
   at: "2026-12-25T04:00:00+00:00", cores: 4, cpu: 12.4, app_cpu: 8, backend_cpu: 6, steal: 0, wait_cpu: 0, wait_memory: null, wait_disk: 1.2,
   memory_used: 2 * GB, memory_total: 4 * GB, app_memory: GB, backend_memory: 600 * 1024 ** 2, swap_used: 0,
-  disk_free: 10 * GB, disk_total: 40 * GB, disk_busy: 3, lag: 0.02, turns: 1, requests: 5, sockets: 3, threads: 40, files: null,
+  disk_free: 10 * GB, disk_total: 40 * GB, disk_busy: 3, lag: 0.02, turns: 1, requests: 5, sockets: 3, threads: 40, files: null, waiting: 0, longest: null,
   slowest: { route: "GET /api/sessions/{session_id}", seconds: 0.4 },
   programs: [
     { name: "backend", cpu: 6, memory: 600 * 1024 ** 2, count: 1, ours: true },
@@ -47,7 +47,7 @@ const SAMPLE: ServerSample = {
   ],
 };
 const moment = (over: Partial<ServerSample> = {}, questions: ServerMoment["questions"] = []): ServerMoment => ({
-  at: "2026-12-25T04:00:00+00:00", sample: { ...SAMPLE, ...over }, questions,
+  at: "2026-12-25T04:00:00+00:00", seconds: 10, sample: { ...SAMPLE, ...over }, questions,
 });
 
 const START = Date.parse("2026-12-24T04:00:00Z");
@@ -125,7 +125,10 @@ const params = () => new URLSearchParams(window.location.search);
 async function tap(slot: number) {
   const area = screen.getAllByTestId("time-picker")[0];
   vi.spyOn(area, "getBoundingClientRect").mockReturnValue({ left: 0, width: POINTS.length * 10 } as DOMRect);
-  await act(async () => void fireEvent.pointerUp(area, { clientX: slot * 10 + 5 }));
+  await act(async () => {
+    fireEvent.pointerUp(area, { clientX: slot * 10 + 5 });
+    fireEvent.click(area, { clientX: slot * 10 + 5 });
+  });
 }
 
 describe("the server page", () => {
@@ -150,6 +153,15 @@ describe("the server page", () => {
     expect(within(charts).getAllByTestId("incident-mark")).toHaveLength(2);
   });
 
+  it("points at what it cannot see: requests that got no answer, programs outside the container", async () => {
+    answers["/server-load?"] = () =>
+      Response.json({ ...LOAD, now: moment({ cpu: 80, slowest: null, requests: 0, waiting: 6, longest: { route: "POST /api/attachments", seconds: 12 } }) });
+    await mount();
+    const now = region("Right now");
+    expect(now.textContent).toContain("Slowest request—no requests · 6 still waiting, 12 s so far: POST /api/attachments");
+    expect(within(now).getByText(/^Other programs, not visible from here/).closest("tr")?.textContent).toContain("CPU 71%");
+  });
+
   it("reads out any time with the arrow keys, and says so where nothing was recorded", async () => {
     await mount();
     const charts = region("Server charts");
@@ -160,8 +172,15 @@ describe("the server page", () => {
     fireEvent.keyDown(chart, { key: "ArrowLeft" });
     expect(charts.textContent).not.toContain("nothing recorded");
     expect(charts.textContent).toContain("Longest backend stall4.6 s");
+    // 自己更新时图往前走了一格：选好的还是那一刻，不是同一个位置上的下一刻。
+    answers["/server-load?"] = () => Response.json({ ...LOAD, points: POINTS.slice(1) });
+    await click("Refresh");
+    expect(charts.textContent).toContain("Longest backend stall4.6 s");
     await act(async () => void fireEvent.keyDown(chart, { key: "Enter" }));
     expect(params().get("at")).toBe(POINTS[1].at);
+    fireEvent.keyDown(chart, { key: "ArrowRight" });
+    fireEvent.blur(chart);
+    expect(charts.textContent).toContain("Longest backend stall4.6 s");
   });
 
   it("opens the moment that was tapped, keeps it in the address, and goes back to now", async () => {
@@ -179,24 +198,54 @@ describe("the server page", () => {
     expect(then.textContent).not.toContain("yu");
     expect(then.textContent).toContain("not finished");
 
+    // 前后一小时围着找到的那一刻（04:06:10），不是点的那一格的开头。
     await click("See this hour");
     expect(params().get("range")).toBe("hour");
-    expect(asked.some((url) => url.includes("range=hour&until="))).toBe(true);
+    expect(params().get("at")).toBe("2026-12-24T04:06:10.000Z");
+    expect(params().get("until")).toBe("2026-12-24T04:36:10.000Z");
 
+    // 看着以前的时候不写「现在」：那时候的数不会自己更新。
     await click("Close");
     expect(params().get("at")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Right now" })).toBeNull();
+    expect(screen.getByText("Pick a time on the charts to see what was going on then.")).toBeTruthy();
+    await click("Back to now");
     expect(region("Right now")).toBeTruthy();
+  });
+
+  it("says when only the 5-minute summary is left", async () => {
+    answers["/server-load/moment"] = () => Response.json({ ...moment(), at: "2026-12-04T04:05:00+00:00", seconds: 300 });
+    window.history.replaceState(null, "", "/admin/server?range=month&at=2026-12-04T04:00:00.000Z&seconds=7200");
+    await mount();
+    const then = region("What was going on");
+    expect(then.textContent).toContain("12:05 to 12:10");
+    expect(then.textContent).toContain("A 5-minute summary");
+    expect(then.textContent).not.toContain("10 seconds in the time you picked");
   });
 
   it("moves to the period before and back, never past now", async () => {
     await mount();
     expect(screen.getByRole("button", { name: "Later" })).toHaveProperty("disabled", true);
+    // 连着点两下就是往前两段，不等第一下的数读回来。
     await click("Earlier");
-    expect(params().get("until")).toBe("2026-12-24T04:00:00.000Z");
-    answers["/server-load?"] = () => Response.json({ ...LOAD, start_at: "2026-12-23T04:00:00+00:00", end_at: "2026-12-24T04:00:00+00:00" });
-    await click("Refresh");
+    await click("Earlier");
+    expect(params().get("until")).toBe("2026-12-23T04:00:00.000Z");
+    await click("Later");
     await click("Later");
     expect(params().get("until")).toBeNull();
+  });
+
+  it("waits for a slow answer instead of asking again and throwing it away", async () => {
+    vi.useFakeTimers();
+    let answer: (response: Response) => void = () => undefined;
+    answers["/server-load?"] = () => new Promise<Response>((resolve) => (answer = resolve));
+    await mount();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(95_000)));
+    expect(asked).toHaveLength(1);
+    await act(async () => answer(Response.json(LOAD)));
+    expect(region("Right now")).toBeTruthy();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    expect(asked).toHaveLength(2);
   });
 
   it("refreshes by itself while looking at now, and not while looking at the past", async () => {
@@ -305,11 +354,19 @@ describe("how the numbers are written", () => {
     expect(worstText(t, { kind: "stall", worst: 1.7, times: 1 })).toBe("for 1.7 s");
     expect(worstText(t, { kind: "memory", worst: 96.6, times: 1 })).toBe("up to 97%");
     expect(worstText(t, { kind: "restart", worst: 14, times: 1 })).toBe("down for 14 s");
-    expect(causeText(t, null)).toBe("");
+    expect(causeText(t, { cause: null, culprit: null })).toBe("");
+    expect(causeText(t, { cause: "others", culprit: "tar" })).toBe("Mostly other programs");
+    expect(causeText(t, { cause: "others", culprit: null })).toContain("Run top on the server");
     expect(culpritText(t, { cause: "ours", culprit: "backend" })).toBe("Backend program");
     expect(culpritText(t, { cause: "others", culprit: "backend" })).toBe("backend");
     expect(culpritText(t, { cause: "stolen", culprit: null })).toBe("");
     expect([routeText(t, "?"), routeText(t, "GET /x")]).toEqual(["(not assigned yet)", "GET /x"]);
+  });
+
+  it("writes a stall axis that fits beside the chart", async () => {
+    answers["/server-load?"] = () => Response.json({ ...LOAD, points: POINTS.map((point) => ({ ...point, lag: point.lag && 80 })) });
+    await mount();
+    expect(screen.getByText("100 s")).toBeTruthy();
   });
 
   it("breaks the line where nothing was recorded", () => {
@@ -325,7 +382,10 @@ describe("how the numbers are written", () => {
     const link = new URL(momentHref("2026-12-25T01:00:00+00:00", 93.2), "http://x");
     expect(link.pathname).toBe("/admin/server");
     expect(viewFrom(link.searchParams)).toEqual({
-      range: "hour", until: "2026-12-25T01:31:33.200Z", at: "2026-12-25T01:00:00.000Z", seconds: 94,
+      range: "hour", until: "2026-12-25T01:31:34.000Z", at: "2026-12-25T01:00:00.000Z", seconds: 94,
     });
+    // 持续了三个小时：开头仍然在这一小时里。
+    const long = viewFrom(new URL(momentHref("2026-12-25T01:00:00+00:00", 10_800), "http://x").searchParams);
+    expect([long.until, long.seconds]).toEqual(["2026-12-25T01:50:00.000Z", 1200]);
   });
 });

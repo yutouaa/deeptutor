@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type PointerEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CHART_COLOR } from "@/features/admin-data/DailyBars";
 import { useBoxWidth } from "@/features/admin-data/use-box-width";
@@ -13,7 +13,7 @@ import { areaPath, chartTop, clock, isRecorded, kindText, linePath, percent, sec
 /** 官方「练习统计」图的第二个颜色。 */
 const SECOND_COLOR = "#d08732";
 const TOP = 8;
-const LEFT = 40;
+const LEFT = 44;
 const RIGHT = 4;
 /** 停顿超过一秒，人就感觉得到：图上画一条线。 */
 const FELT = 1;
@@ -93,6 +93,7 @@ function Reading({ line, value, faint }: { line: ChartLine; value: string; faint
 /**
  * 四张小图共用一条时间轴：CPU、内存、后端停顿、同时在答的提问，同一刻上下对齐，一眼看出是谁先高起来的。
  * 鼠标移到、手指按着左右滑、或用左右方向键选时刻，四张图同时写出那一刻的数；点一下（或按回车）看那一刻的现场。
+ * 选中的记的是时刻，不是第几格：图每 30 秒往前走，记第几格的话，选好的会自己变成别的时刻。
  * 没有记录的时间是断开的，不画成 0。
  */
 export function LoadCharts({
@@ -108,7 +109,8 @@ export function LoadCharts({
   const { t, i18n } = useTranslation();
   const locale = intlLocale(i18n.language);
   const [box, width] = useBoxWidth<HTMLDivElement>();
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const pressed = useRef(0);
   const { points } = load;
   const step = load.step_seconds * 1000;
   const start = points.length ? Date.parse(points[0].at) : 0;
@@ -117,7 +119,8 @@ export function LoadCharts({
   const pinned = picked === null ? -1 : slotOf(picked);
   const inside = pinned >= 0 && pinned < points.length;
   const last = points.reduce((found, one, at) => (isRecorded(one) ? at : found), points.length - 1);
-  const index = hovered !== null && hovered < points.length ? hovered : inside ? pinned : last;
+  const chosen = hovered === null ? -1 : points.findIndex((one) => one.at === hovered);
+  const index = chosen >= 0 ? chosen : inside ? pinned : last;
   const point = points[index];
 
   // 电脑上画高一点，和旁边那一栏差不多高；手机上四张图要能在一屏里对着看。
@@ -129,7 +132,7 @@ export function LoadCharts({
   const ends = [0, 1, 2, 3, 4].slice(0, width < 480 ? 4 : 5);
   const labels = ends.map((position) => Math.round((position / (ends.length - 1)) * (points.length - 1)));
 
-  function indexAt(event: PointerEvent<SVGRectElement>): number {
+  function indexAt(event: MouseEvent<SVGRectElement>): number {
     const area = event.currentTarget.getBoundingClientRect();
     const at = Math.floor(((event.clientX - area.left) / (area.width || 1)) * points.length);
     return Math.max(0, Math.min(points.length - 1, at));
@@ -151,11 +154,12 @@ export function LoadCharts({
       role="group"
       aria-label={t("Server charts. Use left and right arrows to pick a time, Enter to see what was going on.")}
       className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+      onBlur={() => setHovered(null)}
       onKeyDown={(event) => {
         const move = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
         if (move) {
           event.preventDefault();
-          setHovered(Math.max(0, Math.min(points.length - 1, index + move)));
+          setHovered(points[Math.max(0, Math.min(points.length - 1, index + move))].at);
         } else if (event.key === "Enter") {
           event.preventDefault();
           onPick(point);
@@ -188,13 +192,14 @@ export function LoadCharts({
               aria-label={t("{{metric}} over time. Exact values are in the table below.", { metric: t(chart.title) })}
               viewBox={`0 0 ${width} ${height}`}
               className="block w-full cursor-pointer"
-              style={{ height }}
+              // 要写在 svg 上：写在里面的 rect 上浏览器不认，手指左右一滑就被当成滚动页面。
+              style={{ height, touchAction: "pan-y" }}
             >
               {[0, top].map((tick) => (
                 <g key={tick}>
                   <line x1={LEFT} x2={right} y1={y(tick)} y2={y(tick)} stroke="var(--border)" />
                   <text x={LEFT - 6} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="var(--muted-foreground)">
-                    {show(chart, tick)}
+                    {chart.least === 100 ? percent(tick) : chart.whole ? tick : t("{{value}} s", { value: tick })}
                   </text>
                 </g>
               ))}
@@ -258,7 +263,7 @@ export function LoadCharts({
                       fontSize="11"
                       fill="var(--muted-foreground)"
                     >
-                      {clock(points[at].at, locale, long ? "day" : "minute")}
+                      {clock(points[at].at, locale, long ? "date" : "minute")}
                     </text>
                   ))
                 : null}
@@ -269,12 +274,15 @@ export function LoadCharts({
                 width={right - LEFT}
                 height={height}
                 fill="transparent"
-                style={{ touchAction: "pan-y" }}
-                onPointerDown={(event) => setHovered(indexAt(event))}
-                onPointerMove={(event) => setHovered(indexAt(event))}
+                onPointerDown={(event) => setHovered(points[indexAt(event)].at)}
+                onPointerMove={(event) => setHovered(points[indexAt(event)].at)}
                 onPointerLeave={() => setHovered(null)}
                 onPointerCancel={() => setHovered(null)}
-                onPointerUp={(event) => onPick(points[indexAt(event)])}
+                onPointerUp={(event) => {
+                  pressed.current = indexAt(event);
+                }}
+                // 点一下才算（滑动页面时按住不算）；位置用抬手时的，点击事件的坐标被取整过，30 天的图上会偏一格。
+                onClick={() => onPick(points[pressed.current])}
               />
             </svg>
           </div>

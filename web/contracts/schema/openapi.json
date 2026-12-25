@@ -13872,10 +13872,15 @@
                 "type": "null"
               }
             ]
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
           }
         },
         "required": [
           "at",
+          "seconds",
           "sample",
           "questions"
         ],
@@ -14016,6 +14021,16 @@
             "title": "Lag",
             "type": "number"
           },
+          "longest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "memory_total": {
             "anyOf": [
               {
@@ -14132,6 +14147,10 @@
               }
             ],
             "title": "Wait Memory"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
           }
         },
         "required": [
@@ -14158,6 +14177,8 @@
           "turns",
           "requests",
           "slowest",
+          "waiting",
+          "longest",
           "sockets",
           "programs"
         ],
@@ -62924,6 +62945,8 @@
             "name": "incident_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Incident Id",
               "type": "integer"
             }

@@ -26,7 +26,7 @@ export function RangeButtons<T extends string | number>({
           aria-pressed={option.value === value}
           onClick={() => onChoose(option.value)}
           className={cn(
-            "min-h-10 whitespace-nowrap rounded-md px-3 text-[12.5px] font-medium transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:px-3.5 sm:[@media(hover:hover)]:min-h-8",
+            "min-h-11 whitespace-nowrap rounded-md px-3 text-[12.5px] font-medium transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:px-3.5 sm:[@media(hover:hover)]:min-h-8",
             option.value === value
               ? "bg-[var(--background)] text-[var(--foreground)] shadow-sm"
               : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",

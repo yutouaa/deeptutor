@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import closing
+import hashlib
+import json
 import os
+import shutil
 import sqlite3
+import sys
 import time
 
 import psutil
@@ -21,6 +25,7 @@ from deeptutor.services.server_load.store import (
     Incident,
     LoadStore,
     Run,
+    store_path,
 )
 
 
@@ -68,7 +73,7 @@ async def test_a_blocked_loop_leaves_the_line_it_was_stuck_on(store, tmp_path):
     [stall] = store.incidents(0, time.time(), 10)
     assert stall.kind == "stall" and 1.0 < stall.worst < 2.5 and stall.ended_at
     seen, frames = stall.scene["stacks"][0]
-    assert seen >= 2
+    assert seen >= 2 and stall.worst > 1.65  # 停了 1.8 秒，不能少算半秒
     assert frames[-1].endswith(" sleeping_on_the_loop") and "test_recorder.py:" in frames[-1]
     assert stall.scene["cpu_seconds"] < 0.9  # 在等，不是在算
     [[waited, seconds]] = stall.scene["waiting"]
@@ -84,6 +89,47 @@ async def test_computing_and_waiting_are_told_apart(store, tmp_path):
     await record(store, tmp_path, work)
     [stall] = store.incidents(0, time.time(), 10)
     assert stall.scene["cpu_seconds"] / stall.scene["seconds"] > 0.6
+
+
+@pytest.mark.asyncio
+async def test_waiting_is_not_computing_even_when_another_thread_is_busy(store, tmp_path):
+    def hashing():
+        until = time.monotonic() + 1.8
+        while time.monotonic() < until:
+            hashlib.sha256(b"x" * 5_000_000).digest()  # 算的时候不占着解释器
+
+    async def work():
+        busy = asyncio.create_task(asyncio.to_thread(hashing))
+        await asyncio.sleep(0.05)
+        sleeping_on_the_loop(1.5)
+        await busy
+
+    await record(store, tmp_path, work)
+    [stall] = store.incidents(0, time.time(), 10)
+    assert stall.scene["cpu_seconds"] < 0.5 and stall.scene["stacks"][0][1][-1].endswith(
+        " sleeping_on_the_loop"
+    )
+
+
+def parsing_on_the_loop(text: str) -> None:
+    until = time.monotonic() + 1.6
+    while time.monotonic() < until:
+        json.loads(text)
+
+
+@pytest.mark.asyncio
+async def test_the_recorder_never_blames_itself(store, tmp_path):
+    """C 代码算的时候，解释器只在记录自己的回收回调里停得下来。"""
+    text = json.dumps([{"role": "user", "content": "x", "events": [1, 2, 3]}] * 200_000)
+
+    async def work():
+        parsing_on_the_loop(text)
+
+    await record(store, tmp_path, work)
+    [stall] = store.incidents(0, time.time(), 10)
+    rows = [row for _seen, frames in stall.scene["stacks"] for row in frames]
+    assert any(row.endswith(" parsing_on_the_loop") for row in rows)
+    assert "_watch_gc" not in str(stall.scene)
 
 
 @pytest.mark.asyncio
@@ -162,6 +208,28 @@ async def test_a_full_disk_never_reaches_the_app(store, tmp_path, monkeypatch, c
     assert caplog.text.count("Could not record the server load") == 1
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="开着的文件在 Windows 上删不掉")
+@pytest.mark.asyncio
+async def test_deleting_the_records_while_running_starts_new_ones(tmp_path, monkeypatch):
+    monkeypatch.setattr(recorder_module, "DETAIL_SECONDS", 0.3)
+    path = tmp_path / "server-load" / "load.sqlite3"
+    recorder = LoadRecorder(
+        "worker-1",
+        lambda: 0,
+        open_store=lambda: LoadStore(path),
+        make_probe=lambda: Probe(tmp_path),
+        meter=RequestMeter(),
+    )
+    await recorder.start()
+    await asyncio.sleep(0.8)
+    shutil.rmtree(path.parent)
+    deleted_at = time.time()
+    await asyncio.sleep(1.5)
+    assert LoadStore(path).samples(DETAIL_SECONDS, deleted_at, time.time())
+    assert [run.worker for run in LoadStore(path).open_runs()] == ["worker-1"]
+    await recorder.stop()
+
+
 @pytest.mark.asyncio
 async def test_a_backend_that_vanished_is_noticed_at_the_next_start(store, tmp_path):
     gone_at = time.time() - 40
@@ -183,6 +251,77 @@ async def test_a_backend_that_vanished_is_noticed_at_the_next_start(store, tmp_p
     await record(store, tmp_path, work)  # 这一次上一个是正常关掉的
     newest = store.incidents(0, time.time(), 10)[0]
     assert newest.kind == "restart" and newest.scene["clean"] is True
+
+
+def starting(store, worker, tmp_path):
+    recorder = LoadRecorder(
+        worker, lambda: 0, open_store=lambda: store, make_probe=lambda: Probe(tmp_path)
+    )
+    recorder._store = store
+    recorder._begin()
+
+
+def test_a_stall_the_backend_died_in_ends_after_it_began(store, tmp_path):
+    at = time.time() - 100
+    store.begin_run(Run("old", 4_000_000, 1.0, at - 500))
+    store.add("old", at, {"oom_kills": None}, {"oom_kills": None})
+    store.save(Incident("stall", "old", at + 3, None, 5.0, {}))
+    starting(store, "new", tmp_path)
+    restart, stall = sorted(store.incidents(0, time.time(), 10), key=lambda one: one.kind)
+    assert (stall.started_at, stall.ended_at) == (at + 3, at + 8)
+    assert restart.started_at == at + 8 and restart.scene["sampled_at"] == at
+
+
+def test_backends_starting_together_are_one_restart(store, tmp_path):
+    at = time.time() - 5 * 86_400
+    store.begin_run(Run("long-ago", 4_000_000, 1.0, at - 500))
+    store.end_run("long-ago", at)
+    for worker in ("a", "b"):
+        store.begin_run(Run(f"old-{worker}", 4_000_001, 1.0, at + 500))
+    starting(store, "new-a", tmp_path)
+    starting(store, "new-b", tmp_path)
+    [restart] = store.incidents(0, time.time(), 10)
+    assert restart.scene["clean"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_time_without_recording_is_not_an_outage(tmp_path, monkeypatch):
+    from deeptutor.multi_user import paths
+
+    monkeypatch.setattr(paths, "SYSTEM_ROOT", tmp_path)
+    assert await recorder_module.start_recorder("w", lambda: 0) is None
+    assert not store_path().exists()  # 从没记过，关着时也不去建
+
+    store = LoadStore(store_path())
+    store.begin_run(Run("before", 4_000_000, 1.0, 100.0))
+    store.end_run("before", 200.0)
+    assert await recorder_module.start_recorder("off", lambda: 0) is None
+    starting(store, "after", tmp_path)
+    assert store.incidents(0, time.time(), 10) == []
+    store.end_run("after", time.time())
+    starting(store, "again", tmp_path)  # 中间没断过，这次重启照常记
+    assert [one.scene["clean"] for one in store.incidents(0, time.time() + 1, 10)] == [True]
+
+
+@pytest.mark.asyncio
+async def test_recording_starts_once_the_disk_has_room_again(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(recorder_module, "DETAIL_SECONDS", 0.3)
+    monkeypatch.setattr(recorder_module, "_RETRY_SECONDS", 0.2)
+    begin, tries = store.begin_run, []
+
+    def full_at_first(run):
+        tries.append(run)
+        if len(tries) < 3:
+            raise sqlite3.OperationalError("database or disk is full")
+        begin(run)
+
+    monkeypatch.setattr(store, "begin_run", full_at_first)
+
+    async def work():
+        await asyncio.sleep(0.8)
+
+    await record(store, tmp_path, work)
+    assert len(tries) == 3 and store.samples(DETAIL_SECONDS, 0, time.time())
 
 
 @pytest.mark.asyncio
@@ -224,21 +363,39 @@ def _reading(cpu, memory, programs=()):
 def test_a_slot_keeps_the_peak_and_says_who_was_busiest():
     from deeptutor.services.server_load.requests import Taken, Waiting
 
-    def body(cpu, memory, who, lag, slowest=None):
+    def body(cpu, memory, who, lag, slowest=None, waiting=()):
         reading = _reading(cpu, memory, (Program(who, cpu, 1, 1, True),))
-        return recorder_module._body(reading, Taken(2, slowest, 1), lag, 0, 4)
+        return recorder_module._body(reading, Taken(2, slowest, 1), waiting, lag, 0, 4)
 
     whole = summarize(
         [
             body(10, 500, "web", 0.01, Waiting("GET /a", 0.2)),
             body(90, 700, "backend", 2.5, Waiting("GET /b", 3.0)),
-            body(20, 600, "web", 0.02),
+            body(20, 600, "web", 0.02, waiting=[Waiting("GET /c", 9.0), Waiting("GET /d", 1.0)]),
         ]
     )
     assert (whole["cpu"], whole["cpu_peak"], whole["memory_used"]) == (40.0, 90, 700)
     assert (whole["lag"], whole["requests"], whole["slowest"]) == (2.5, 6, ["GET /b", 3.0])
+    assert (whole["waiting"], whole["longest"]) == (2, ["GET /c", 9.0])
     assert whole["programs"][0][0] == "backend"
     assert whole["steal"] is None  # 读不到的还是读不到，不变成 0
+
+
+def test_damage_found_only_while_reading_also_starts_over(store):
+    for at in range(300):
+        store.add("w", float(at), {"at": at}, {"at": at})
+    with closing(sqlite3.connect(store.path)) as db:
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        size = db.execute("PRAGMA page_size").fetchone()[0]
+        page = db.execute("SELECT rootpage FROM sqlite_master WHERE name='samples'").fetchone()[0]
+    with store.path.open("r+b") as file:
+        file.seek((page - 1) * size)
+        file.write(b"\xff" * size)
+    with pytest.raises(sqlite3.DatabaseError):
+        LoadStore(store.path).recording_since()
+    assert store.path.with_name("load.damaged.sqlite3").exists()
+    store.add("w", 1.0, {}, {})  # 下一次就写得进、读得出了
+    assert store.recording_since() == 0.0
 
 
 def test_old_records_are_dropped_and_a_damaged_file_starts_over(store):

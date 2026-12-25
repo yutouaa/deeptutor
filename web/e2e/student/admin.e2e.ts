@@ -155,7 +155,7 @@ test.describe("管理员后台：服务器", () => {
     await signInAdminByApi(page);
     await page.goto("/admin");
     await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: "Server", exact: true }).click();
-    await expect(page).toHaveURL(/\/admin\/server$/);
+    await expect(page).toHaveURL(/\/admin\/server(\?|$)/);
     // 后端真的在记：每 10 秒一条，刚起来时等一下第一条。
     const now = page.getByRole("region", { name: "Right now" });
     await expect(async () => {

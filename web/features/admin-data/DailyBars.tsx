@@ -91,7 +91,8 @@ export function DailyBars({ days, kind, label }: { days: readonly DayValue[]; ki
           aria-label={t("{{metric}} by day. Exact values are available in the daily data table.", { metric: label })}
           viewBox={`0 0 ${width} ${HEIGHT}`}
           className="block w-full"
-          style={{ height: HEIGHT }}
+          // 要写在 svg 上：写在里面的 rect 上浏览器不认，手指左右一滑就被当成滚动页面。
+          style={{ height: HEIGHT, touchAction: "pan-y" }}
         >
           {ticks.map((tick) => (
             <g key={tick}>
@@ -137,7 +138,6 @@ export function DailyBars({ days, kind, label }: { days: readonly DayValue[]; ki
             width={right - left}
             height={HEIGHT}
             fill="transparent"
-            style={{ touchAction: "pan-y" }}
             onPointerDown={pickAt}
             onPointerMove={pickAt}
           />

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import time
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.services.server_load.report import (
@@ -19,9 +21,14 @@ from deeptutor.services.server_load.report import (
 
 router = APIRouter(dependencies=[Depends(require_admin)])
 
+#: 2020 年：早于任何一条记录。
+_EARLIEST = 1_577_836_800.0
+
 
 def _seconds(at: datetime) -> float:
-    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+    """地址里可以写任何日期；离得没边的收到能算的范围里，不然换算时会出错。"""
+    seconds = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+    return min(max(seconds, _EARLIEST), time.time())
 
 
 @router.get("", response_model=ServerLoad)
@@ -37,7 +44,7 @@ def server_moment(at: datetime, seconds: float = Query(default=0, ge=0, le=86_40
 
 
 @router.get("/incidents/{incident_id}", response_model=IncidentScene)
-def server_incident(incident_id: int):
+def server_incident(incident_id: Annotated[int, Path(ge=1, le=2**63 - 1)]):
     # 一次卡顿或异常的现场：停在哪一行、哪些请求在等、当时的数。
     found = build_incident(incident_id)
     if found is None:

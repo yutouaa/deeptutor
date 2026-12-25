@@ -12,6 +12,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import json
 import logging
+import math
 from pathlib import Path
 import sqlite3
 from typing import Any, Literal
@@ -92,13 +93,17 @@ class LoadStore:
         try:
             self._prepare()
         except sqlite3.DatabaseError as exc:
-            if exc.sqlite_errorcode not in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}:
+            if not _is_damaged(exc):
                 raise
-            logger.warning("The server load history is damaged; starting a new one", exc_info=True)
-            path.replace(path.with_name("load.damaged.sqlite3"))
-            for suffix in ("-wal", "-shm"):
-                path.with_name(path.name + suffix).unlink(missing_ok=True)
-            self._prepare()
+            self._start_over()
+
+    def _start_over(self) -> None:
+        """文件坏了：挪到一边，重新开始。"""
+        logger.warning("The server load history is damaged; starting a new one", exc_info=True)
+        self.path.replace(self.path.with_name("load.damaged.sqlite3"))
+        for suffix in ("-wal", "-shm"):
+            self.path.with_name(self.path.name + suffix).unlink(missing_ok=True)
+        self._prepare()
 
     def _prepare(self) -> None:
         with closing(sqlite3.connect(self.path, timeout=5)) as db:
@@ -107,12 +112,18 @@ class LoadStore:
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
-        with closing(sqlite3.connect(self.path, timeout=5)) as db:
-            db.row_factory = sqlite3.Row
-            # 断电时丢最后几条没关系，换来不用每次都等磁盘写实。
-            db.execute("PRAGMA synchronous=NORMAL")
-            with db:
-                yield db
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                db.row_factory = sqlite3.Row
+                # 断电时丢最后几条没关系，换来不用每次都等磁盘写实。
+                db.execute("PRAGMA synchronous=NORMAL")
+                with db:
+                    yield db
+        except sqlite3.DatabaseError as exc:
+            # 坏在中间的页上，打开时看不出来，用到才知道。这一次照样算失败，下一次就好了。
+            if _is_damaged(exc):
+                self._start_over()
+            raise
 
     def keep_open(self) -> sqlite3.Connection:
         """记录期间一直开着的一个连接，用完由拿走的人关掉。
@@ -136,15 +147,7 @@ class LoadStore:
             db.executemany("INSERT OR REPLACE INTO samples VALUES (?, ?, ?, ?)", rows)
 
     def save(self, incident: Incident) -> None:
-        values = (
-            incident.kind,
-            incident.worker,
-            incident.started_at,
-            incident.ended_at,
-            incident.times,
-            incident.worst,
-            _dump(incident.scene),
-        )
+        values = _values(incident)
         with self._open() as db:
             if incident.id is None:
                 incident.id = db.execute(
@@ -173,9 +176,33 @@ class LoadStore:
                 "UPDATE runs SET ended_at=? WHERE worker=? AND ended_at IS NULL", (at, worker)
             ).rowcount
             db.execute(
-                "UPDATE incidents SET ended_at=? WHERE worker=? AND ended_at IS NULL", (at, worker)
+                "UPDATE incidents SET ended_at=MAX(?, started_at) WHERE worker=? "
+                "AND ended_at IS NULL",
+                (at, worker),
             )
         return bool(ended)
+
+    def save_restart(self, restart: Incident) -> None:
+        """记一次重启。几个后端进程一起起来时，只有第一个记得上。"""
+        with self._open() as db:
+            db.execute(
+                "INSERT INTO incidents (kind, worker, started_at, ended_at, times, worst, scene) "
+                "SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS "
+                "(SELECT 1 FROM incidents WHERE kind='restart' AND ended_at>?)",
+                (*_values(restart), restart.started_at),
+            )
+
+    def leave_gap(self) -> None:
+        """这次启动不记录。下次再开着时，不能把中间这段当成后端一直没在跑。"""
+        with self._open() as db:
+            db.execute("PRAGMA user_version=1")
+
+    def take_gap(self) -> bool:
+        with self._open() as db:
+            left = db.execute("PRAGMA user_version").fetchone()[0]
+            if left:
+                db.execute("PRAGMA user_version=0")
+        return bool(left)
 
     def prune(self, now: float) -> None:
         with self._open() as db:
@@ -197,9 +224,33 @@ class LoadStore:
             rows = db.execute("SELECT * FROM runs WHERE ended_at IS NULL").fetchall()
         return [Run(row["worker"], row["pid"], row["born"], row["started_at"]) for row in rows]
 
+    def last_sign(self, worker: str) -> float:
+        """这个后端进程最后还有动静是什么时候：最后一条明细，或者没等到结果的那次停顿。"""
+        with self._open() as db:
+            return db.execute(
+                "SELECT MAX(at) FROM ("
+                "SELECT started_at AS at FROM runs WHERE worker=:worker UNION ALL "
+                "SELECT MAX(at) FROM samples WHERE span=:span AND worker=:worker UNION ALL "
+                "SELECT started_at + worst FROM incidents "
+                "WHERE worker=:worker AND kind='stall' AND ended_at IS NULL)",
+                {"worker": worker, "span": DETAIL_SECONDS},
+            ).fetchone()[0]
+
     def last_run_end(self) -> float | None:
         with self._open() as db:
             return db.execute("SELECT MAX(ended_at) FROM runs").fetchone()[0]
+
+    def spans(self) -> dict[str, tuple[float, float]]:
+        """每个后端进程从什么时候跑到什么时候；还在跑的、不知道什么时候没的是无穷。"""
+        with self._open() as db:
+            rows = db.execute("SELECT worker, started_at, ended_at FROM runs").fetchall()
+        return {
+            row["worker"]: (
+                row["started_at"],
+                math.inf if row["ended_at"] is None else row["ended_at"],
+            )
+            for row in rows
+        }
 
     def samples(self, span: int, start: float, end: float) -> list[Sample]:
         with self._open() as db:
@@ -219,8 +270,13 @@ class LoadStore:
         return None if row is None else _sample(row)
 
     def recording_since(self) -> float | None:
+        # 分开问才用得上主键，不然每次都要把几十兆的明细从头读到尾。
         with self._open() as db:
-            return db.execute("SELECT MIN(at) FROM samples").fetchone()[0]
+            first = [
+                db.execute("SELECT MIN(at) FROM samples WHERE span=?", (span,)).fetchone()[0]
+                for span in (SLOT_SECONDS, DETAIL_SECONDS)
+            ]
+        return min((at for at in first if at is not None), default=None)
 
     def incidents(self, start: float, end: float, limit: int) -> list[Incident]:
         """这段时间里发生的（含之前开始、还没完的），最近的在前。"""
@@ -245,8 +301,25 @@ class LoadStore:
         return None if row is None else _incident(row)
 
 
+def _is_damaged(exc: sqlite3.DatabaseError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+    return code in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+
+
 def _dump(body: Mapping[str, Any]) -> str:
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+
+
+def _values(incident: Incident) -> tuple[Any, ...]:
+    return (
+        incident.kind,
+        incident.worker,
+        incident.started_at,
+        incident.ended_at,
+        incident.times,
+        incident.worst,
+        _dump(incident.scene),
+    )
 
 
 def _sample(row: sqlite3.Row) -> Sample:
@@ -270,6 +343,7 @@ __all__ = [
     "DETAIL_DAYS",
     "DETAIL_SECONDS",
     "INCIDENT_DAYS",
+    "MAX_INCIDENTS",
     "SLOT_DAYS",
     "SLOT_SECONDS",
     "Incident",

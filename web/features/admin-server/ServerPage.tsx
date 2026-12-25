@@ -14,12 +14,11 @@ import { cn, IconButton, InlineAlert, Skeleton } from "@/shared/ui";
 import { downloadServerWorkbook, fetchMoment, fetchServerLoad, type LoadIncident, type LoadPoint, type ServerLoad, type ServerMoment } from "./api";
 import { IncidentList } from "./IncidentList";
 import { LoadCharts, LoadTable } from "./LoadCharts";
-import { clock, isRecorded, lengthOf, RANGES, viewFrom, type ServerView } from "./model";
+import { clock, hourAround, isRecorded, lengthOf, RANGES, viewFrom, type ServerView } from "./model";
 import { MomentDetails } from "./parts";
 
 /** 看着现在的时候，隔这么久自己更新一次。 */
 const EVERY = 30_000;
-const HALF_HOUR = 1_800_000;
 
 /** 手指点的设备上，小图标按钮不小于 44px。 */
 const ICON_BUTTON = "[@media(hover:none)]:h-11 [@media(hover:none)]:w-11";
@@ -39,8 +38,12 @@ function useServerView(): [ServerView, (change: Partial<ServerView>) => void] {
 }
 
 /** 走势旁边的一栏：平时是现在，点了图上哪一刻就是那一刻。 */
-function MomentPanel({ now, view, onClose, onZoom }: { now: ServerMoment | null; view: ServerView; onClose: () => void; onZoom: () => void }) {
-  return view.at ? <PickedMoment view={{ ...view, at: view.at }} onClose={onClose} onZoom={onZoom} /> : <NowPanel now={now} />;
+function MomentPanel({ now, view, onClose, onZoom }: { now: ServerMoment | null; view: ServerView; onClose: () => void; onZoom: (at: string) => void }) {
+  const { t } = useTranslation();
+  if (view.at) return <PickedMoment view={{ ...view, at: view.at }} onClose={onClose} onZoom={onZoom} />;
+  // 看着以前的时候不自己更新，「现在」会越来越旧，所以不写。
+  if (view.until) return <p className={cn(PANEL, META_TEXT)}>{t("Pick a time on the charts to see what was going on then.")}</p>;
+  return <NowPanel now={now} />;
 }
 
 const PANEL = "min-w-0 border-t border-border px-4 py-4 sm:px-5 xl:border-l xl:border-t-0";
@@ -63,23 +66,33 @@ function NowPanel({ now }: { now: ServerMoment | null }) {
   );
 }
 
-function PickedMoment({ view, onClose, onZoom }: { view: ServerView & { at: string }; onClose: () => void; onZoom: () => void }) {
+function PickedMoment({ view, onClose, onZoom }: { view: ServerView & { at: string }; onClose: () => void; onZoom: (at: string) => void }) {
   const { t, i18n } = useTranslation();
+  const locale = intlLocale(i18n.language);
   const read = useCallback((key: string) => {
     const [at, seconds] = key.split("|");
     return fetchMoment(at, Number(seconds));
   }, []);
   const { data, error, loading, refresh } = useReport(read, `${view.at}|${view.seconds}`);
+  const summary = data !== null && data.seconds > 60;
   return (
     <section aria-label={t("What was going on")} className={PANEL} aria-busy={loading || undefined}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className={cn(PANEL_TITLE, "tabular-nums")}>{clock(data?.at ?? view.at, intlLocale(i18n.language), "full")}</h2>
+          <h2 className={cn(PANEL_TITLE, "tabular-nums")}>
+            {summary
+              ? t("{{from}} to {{to}}", { from: clock(data.at, locale, "day"), to: clock(Date.parse(data.at) + data.seconds * 1000, locale, "minute") })
+              : clock(data?.at ?? view.at, locale, "full")}
+          </h2>
           <p className={META_TEXT}>
-            {view.seconds > 60 ? t("The most strained 10 seconds in the time you picked.") : t("The 10 seconds before this time.")}
+            {summary
+              ? t("A 5-minute summary: average CPU, and the worst of everything else. The 10-second details are kept for 7 days.")
+              : view.seconds > 60
+                ? t("The most strained 10 seconds in the time you picked.")
+                : t("The 10 seconds before this time.")}
           </p>
-          {view.range === "hour" ? null : (
-            <button type="button" onClick={onZoom} className="min-h-11 text-[12.5px] font-medium text-[var(--foreground)] underline underline-offset-2 sm:[@media(hover:hover)]:min-h-8">
+          {view.range === "hour" || !data ? null : (
+            <button type="button" onClick={() => onZoom(data.at)} className="min-h-11 text-[12.5px] font-medium text-[var(--foreground)] underline underline-offset-2 sm:[@media(hover:hover)]:min-h-8">
               {t("See this hour")}
             </button>
           )}
@@ -123,7 +136,8 @@ function WindowBar({ load, view, change }: { load: ServerLoad | null; view: Serv
   const locale = intlLocale(i18n.language);
   function move(direction: 1 | -1) {
     if (!load) return;
-    const until = Date.parse(load.end_at) + direction * lengthOf(view.range);
+    // 从地址里的往前后挪，不从屏幕上这份数的：连着点两下，第二下时第一下的数还没到。
+    const until = Date.parse(view.until ?? load.end_at) + direction * lengthOf(view.range);
     change({ until: until >= Date.parse(load.generated_at) ? null : new Date(until).toISOString(), at: null, seconds: 0 });
   }
   return (
@@ -187,13 +201,9 @@ export function ServerPage() {
   function pick(point: LoadPoint) {
     if (data) change({ at: new Date(point.at).toISOString(), seconds: data.step_seconds });
   }
-  /** 看某一刻前后各半小时。 */
-  const around = (at: string, seconds: number) =>
-    change({ range: "hour", until: new Date(Date.parse(at) + seconds * 1000 + HALF_HOUR).toISOString(), at, seconds });
   function look(incident: LoadIncident) {
-    const at = new Date(incident.started_at).toISOString();
-    const seconds = incident.ended_at && incident.kind !== "restart" ? (Date.parse(incident.ended_at) - Date.parse(at)) / 1000 : 0;
-    around(at, Math.min(HALF_HOUR / 1000, Math.ceil(seconds)));
+    const { started_at: at, ended_at: end, kind } = incident;
+    change(hourAround(at, end && kind !== "restart" ? (Date.parse(end) - Date.parse(at)) / 1000 : 0));
     document.querySelector("[data-server-charts]")?.scrollIntoView({ block: "start" });
   }
 
@@ -235,14 +245,14 @@ export function ServerPage() {
                 </div>
               ) : (
                 <p className={cn(META_TEXT, "px-4 py-16 text-center sm:px-5")}>
-                  {data.recording_since ? t("Nothing was recorded in this period.") : t("Recording has just begun. Numbers appear after about 10 seconds.")}
+                  {data.recording_since ? t("Nothing was recorded in this period.") : t("Nothing has been recorded yet. The first numbers appear about 10 seconds after the backend starts.")}
                 </p>
               )}
               <MomentPanel
                 now={data.now}
                 view={view}
                 onClose={() => change({ at: null, seconds: 0 })}
-                onZoom={() => around(view.at ?? "", view.seconds)}
+                onZoom={(at) => change(hourAround(at))}
               />
             </div>
             <div className="border-t border-border px-4 py-3 sm:px-5">

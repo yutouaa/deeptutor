@@ -188,7 +188,11 @@ class Probe:
         limit = memory_probe._cgroup_limit()
         if limit is not None and (memory is None or limit[0] < memory.total):
             # 容器的「已用」里有随时能让出来的文件缓存，扣掉才是真的占着的。
-            cache = _cgroup_stat("memory.stat", "inactive_file") or 0
+            cache = (
+                _cgroup_stat("memory.stat", "inactive_file")
+                or _cgroup_stat("memory/memory.stat", "total_inactive_file")  # 老的 cgroup v1
+                or 0
+            )
             return max(limit[1] - cache, 0), limit[0], swapped
         if memory is None:
             return None, None, swapped

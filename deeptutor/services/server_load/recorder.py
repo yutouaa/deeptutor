@@ -1,7 +1,7 @@
 """按时记录的那个线程，和它用来量「后端停顿」的心跳。
 
 后端所有请求和回答共用一个事件循环。循环里有一件事占着不放，所有人就一起卡住：
-心跳每半秒该跳一次，晚了多少就是停了多久。记录用单独的线程，循环停住时它还在走，
+心跳每 0.1 秒该跳一次，晚了多少就是停了多久。记录用单独的线程，循环停住时它还在走，
 所以能看到循环停在哪一行、那段时间后端自己用了多少 CPU、还有谁在等。
 
 不会误伤业务：读数、写盘出错只写一行日志，绝不往外抛。
@@ -21,13 +21,23 @@ import time
 from typing import Any
 
 from .probe import Probe, Reading, oom_kills, same_process_alive, this_process
-from .requests import RequestMeter, Taken, request_meter
+from .requests import RequestMeter, Taken, Waiting, request_meter
 from .stacks import busy_stack, other_threads
-from .store import DETAIL_SECONDS, SLOT_SECONDS, Incident, IncidentKind, LoadStore, Run, store_path
+from .store import (
+    DETAIL_SECONDS,
+    SLOT_SECONDS,
+    Incident,
+    IncidentKind,
+    LoadStore,
+    Run,
+    Sample,
+    store_path,
+)
 
 logger = logging.getLogger(__name__)
 
-BEAT_SECONDS = 0.5
+#: 停顿是从「该跳的那一刻」量起的，最多少算这么久，所以要跳得勤。
+BEAT_SECONDS = 0.1
 TICK_SECONDS = 0.25
 #: 停顿超过这么久才留现场；人在 1 秒以内感觉不出卡。
 STALL_SECONDS = 1.0
@@ -38,13 +48,15 @@ _WRITE_EARLY = 5.0
 #: 隔不到一分钟又停，算同一次卡顿。
 _SAME_TROUBLE = 60.0
 _PRUNE_EVERY = 3600.0
+_RETRY_SECONDS = 10.0
 
 
 @dataclass(frozen=True, slots=True)
 class Stall:
     ended_at: float
     seconds: float
-    #: 这段时间后端进程自己用掉的 CPU 秒数、花在垃圾回收上的秒数。
+    #: 这段时间事件循环这个线程自己用掉的 CPU 秒数、花在垃圾回收上的秒数。
+    #: 不能用整个进程的：别的线程在算、它在等，也会看成是它在算。
     cpu_seconds: float
     gc_seconds: float
 
@@ -71,7 +83,7 @@ class Heartbeat:
     def start(self) -> None:
         self._loop = asyncio.get_running_loop()
         self.thread_id = threading.get_ident()
-        self._cpu = time.process_time()
+        self._cpu = time.thread_time()
         gc.callbacks.append(self._watch_gc)
         self._arm()
 
@@ -95,7 +107,7 @@ class Heartbeat:
 
     def _beat(self) -> None:
         late = max(0.0, time.monotonic() - self._due)
-        cpu = time.process_time()
+        cpu = time.thread_time()
         self.worst = max(self.worst, late)
         if late >= STALL_SECONDS:
             self.stalls.append(
@@ -113,7 +125,12 @@ class Heartbeat:
         return time.monotonic() - self._due
 
     def cpu_so_far(self) -> float:
-        return time.process_time() - self._cpu
+        """从记录线程里看事件循环那个线程用了多少；只有 Linux 看得到，别处先当没用。"""
+        try:
+            clock = time.pthread_getcpuclockid(self.thread_id)
+            return max(0.0, time.clock_gettime(clock) - self._cpu)
+        except (AttributeError, OSError):
+            return 0.0
 
     def take(self) -> tuple[float, int]:
         """上次取走以来最长的停顿（秒）和同时在答的最多几个。"""
@@ -161,14 +178,19 @@ class Alarm:
 #: 一格 5 分钟里取最大的、取平均的，其余的（磁盘还剩多少这类）用最后一次的。
 _PEAKS = (
     "memory_used swap_used disk_busy app_memory backend_memory threads files lag turns "
-    "sockets steal wait_cpu wait_memory wait_disk"
+    "sockets steal wait_cpu wait_memory wait_disk waiting"
 ).split()
 _AVERAGES = ("cpu", "app_cpu", "backend_cpu")
 
 
 def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
-    """同一格里的明细合成一条；程序名单用 CPU 最忙的那一刻的。"""
+    """同一格里的明细合成一条；程序名单用 CPU 最忙的那一刻的。
+
+    ``seconds`` 是这几条一共盖住了多久，再往上合时按它算平均：半格里刚起来的那个后端
+    只记了 10 秒，不能和前面记了 4 分钟的各算一半。
+    """
     body = dict(samples[-1])
+    body["seconds"] = sum(sample["seconds"] for sample in samples)
 
     def known(key: str) -> list[float]:
         return [sample[key] for sample in samples if sample[key] is not None]
@@ -176,27 +198,39 @@ def summarize(samples: list[dict[str, Any]]) -> dict[str, Any]:
     for key in _PEAKS:
         body[key] = max(known(key), default=None)
     for key in _AVERAGES:
-        values = known(key)
-        body[key] = round(sum(values) / len(values), 1) if values else None
+        rows = [(one[key], one["seconds"]) for one in samples if one[key] is not None]
+        covered = sum(seconds for _value, seconds in rows)
+        body[key] = (
+            round(sum(value * seconds for value, seconds in rows) / covered, 1) if covered else None
+        )
     body["cpu_peak"] = max(known("cpu_peak"), default=None)
     body["requests"] = sum(sample["requests"] for sample in samples)
-    slow = [sample["slowest"] for sample in samples if sample["slowest"]]
-    body["slowest"] = max(slow, key=lambda one: one[1], default=None)
+    for key in ("slowest", "longest"):
+        slow = [sample[key] for sample in samples if sample[key]]
+        body[key] = max(slow, key=lambda one: one[1], default=None)
     body["programs"] = max(samples, key=lambda sample: sample["cpu"] or 0)["programs"]
     return body
 
 
-def _body(reading: Reading, taken: Taken, lag: float, turns: int, cores: int) -> dict[str, Any]:
+def _route(one: Waiting | None) -> list[Any] | None:
+    return [one.route, round(one.seconds, 3)] if one else None
+
+
+def _body(
+    reading: Reading, taken: Taken, waiting: list[Waiting], lag: float, turns: int, cores: int
+) -> dict[str, Any]:
     body = asdict(reading)
     body["programs"] = [[p.name, p.cpu, p.memory, p.count, int(p.ours)] for p in reading.programs]
-    slowest = taken.slowest
     body.update(
         cpu_peak=reading.cpu,
         cores=cores,
         lag=round(lag, 3),
         turns=turns,
         requests=taken.requests,
-        slowest=[slowest.route, round(slowest.seconds, 3)] if slowest else None,
+        slowest=_route(taken.slowest),
+        # 还没应答的：卡在锁上、线程用光了的请求不会出现在上一行里。
+        waiting=len(waiting),
+        longest=_route(waiting[0]) if waiting else None,
         sockets=taken.sockets,
     )
     return body
@@ -253,15 +287,9 @@ class LoadRecorder:
     # ---- 以下都在记录线程里 ----
 
     def _run(self) -> None:
-        try:
-            self._store = self._open_store()
-            self._probe = self._make_probe()
-            self._begin()
-            keeper = self._store.keep_open()
-            self._probe.read()  # 第一次只起头：占用是两次之间的差
-        except Exception:
-            logger.warning("Server load is not being recorded", exc_info=True)
-            return
+        while not self._ready():
+            if self._stop.wait(_RETRY_SECONDS):
+                return
         next_sample = time.monotonic() + DETAIL_SECONDS
         next_prune = 0.0
         while not self._stop.wait(TICK_SECONDS):
@@ -276,12 +304,36 @@ class LoadRecorder:
                     self._store.prune(time.time())
             except Exception:
                 self._complain()
+                self._reopen()
         try:
             self._store.end_run(self.worker, time.time())
         except Exception:
             self._complain()
         finally:
-            keeper.close()
+            self._keeper.close()
+
+    def _ready(self) -> bool:
+        """盘满着、别的进程正占着库，都会过去：起不来就过一会儿再试。"""
+        try:
+            self._store = self._open_store()
+            self._probe = self._make_probe()
+            self._begin()
+            self._keeper = self._store.keep_open()
+            self._probe.read()  # 第一次只起头：占用是两次之间的差
+        except Exception:
+            self._complain()
+            return False
+        return True
+
+    def _reopen(self) -> None:
+        """写不进去时重新打开：目录被人删掉了就重新建，不用等下次重启。"""
+        try:
+            self._store = self._open_store()
+            self._store.begin_run(self._run_row)
+            self._keeper.close()
+            self._keeper = self._store.keep_open()
+        except Exception:
+            logger.debug("Could not reopen the server load history", exc_info=True)
 
     def _complain(self) -> None:
         """出错只写日志，一小时最多一次：盘满的时候不要再往日志里灌。"""
@@ -295,29 +347,36 @@ class LoadRecorder:
         now = time.time()
         before = self._store.open_runs()
         gone = [run for run in before if not same_process_alive(run.pid, run.born)]
-        last_end = self._store.last_run_end()
+        last_end, gap = self._store.last_run_end(), self._store.take_gap()
         pid, born = this_process()
-        self._store.begin_run(Run(self.worker, pid, born, now))
-        crashed: tuple[float, dict[str, Any] | None] | None = None
+        self._run_row = Run(self.worker, pid, born, now)
+        self._store.begin_run(self._run_row)
+        crashed: tuple[float, Sample | None] | None = None
         for run in gone:
             last = self._store.last_sample(run.worker)
-            ended_at = last.at if last else run.started_at
+            ended_at = self._store.last_sign(run.worker)
             # 已经有人记过的，是同时起来的另一个进程记的。
             if self._store.end_run(run.worker, ended_at) and (
                 crashed is None or ended_at > crashed[0]
             ):
-                crashed = ended_at, last.body if last else None
+                crashed = ended_at, last
+        if gap:  # 上次启动没开记录，中间那段在不在跑不知道
+            return
         if crashed is not None:
-            ended_at, body = crashed
+            ended_at, last = crashed
+            body = last.body if last else None
             kills, known = oom_kills(), body.get("oom_kills") if body else None
             # 容器没换、被杀的次数多了，就是内存不够被系统杀的；说不准时是空。
             killed = kills > known if kills is not None and known is not None else None
-            scene = {"clean": False, "killed": killed, "sample": body, "sampled_at": ended_at}
-        elif len(before) == len(gone) and last_end is not None:
+            scene = {"clean": False, "killed": killed, "sample": body}
+            scene["sampled_at"] = last.at if last else ended_at
+        elif not before and last_end is not None:
             ended_at, scene = last_end, {"clean": True, "killed": None, "sample": None}
         else:
             return  # 第一次用，或者别的进程还在跑
-        self._store.save(Incident("restart", self.worker, ended_at, now, now - ended_at, scene))
+        self._store.save_restart(
+            Incident("restart", self.worker, ended_at, now, now - ended_at, scene)
+        )
 
     def _look(self) -> None:
         """看一眼事件循环还在不在走。"""
@@ -379,7 +438,8 @@ class LoadRecorder:
     def _sample(self) -> None:
         reading = self._probe.read()
         lag, turns = self.heart.take()
-        body = _body(reading, self._meter.take(), lag, turns, self._probe.cores)
+        waiting = self._meter.waiting()
+        body = _body(reading, self._meter.take(), waiting, lag, turns, self._probe.cores)
         at = time.time()
         slot_at = at // SLOT_SECONDS * SLOT_SECONDS
         if slot_at != self._slot_at:
@@ -418,9 +478,18 @@ def recording_enabled() -> bool:
     return os.environ.get("DEEPTUTOR_LOAD_RECORDER", "").strip().lower() not in {"off", "0", "no"}
 
 
+def _leave_gap() -> None:
+    try:
+        if store_path().exists():
+            LoadStore(store_path()).leave_gap()
+    except Exception:
+        logger.debug("Could not mark the server load history", exc_info=True)
+
+
 async def start_recorder(worker: str, turns: Callable[[], int]) -> LoadRecorder | None:
     """在当前的事件循环上开始记录；``turns`` 数出这个进程里正在答几个提问。"""
     if not recording_enabled():
+        await asyncio.to_thread(_leave_gap)
         return None
 
     def make_probe() -> Probe:

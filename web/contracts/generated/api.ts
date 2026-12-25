@@ -19494,6 +19494,8 @@ export interface components {
       readonly questions:
         readonly components["schemas"]["QuestionThen"][] | null;
       readonly sample: components["schemas"]["ServerSample"] | null;
+      /** Seconds */
+      readonly seconds: number;
     };
     /**
      * ServerPayload
@@ -19535,6 +19537,7 @@ export interface components {
       readonly files: number | null;
       /** Lag */
       readonly lag: number;
+      readonly longest: components["schemas"]["WaitingRequest"] | null;
       /** Memory Total */
       readonly memory_total: number | null;
       /** Memory Used */
@@ -19560,6 +19563,8 @@ export interface components {
       readonly wait_disk: number | null;
       /** Wait Memory */
       readonly wait_memory: number | null;
+      /** Waiting */
+      readonly waiting: number;
     };
     /** ServicePreviewPayload */
     readonly ServicePreviewPayload: {

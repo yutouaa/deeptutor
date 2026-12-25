@@ -33,6 +33,13 @@ _IDLE = (
 )
 
 
+#: 记录自己的垃圾回收回调。C 代码（比如 ``json.loads``）算的时候，只有它是 Python，
+#: 看一眼多半正好看到它：不去掉的话，每次都怪到记录自己头上。
+_OURSELVES = "_watch_gc"
+#: 中间件只是把请求往里递，自己不干活。
+_PASSING = re.compile(r" (__call__|watched)$")
+
+
 @cache
 def short_path(filename: str) -> str:
     """去掉安装在哪儿的前半截：``deeptutor/…``、``starlette/…``、``json/decoder.py``。"""
@@ -53,7 +60,8 @@ def _frames(frame: FrameType | None) -> list[str]:
     rows: list[str] = []
     while frame is not None:
         code = frame.f_code
-        rows.append(f"{short_path(code.co_filename)}:{frame.f_lineno} {code.co_name}")
+        if code.co_name != _OURSELVES:
+            rows.append(f"{short_path(code.co_filename)}:{frame.f_lineno} {code.co_name}")
         frame = frame.f_back
     rows.reverse()
     return rows
@@ -78,14 +86,15 @@ def other_threads(skip: set[int], limit: int = 5) -> list[str]:
         rows = _frames(frame)
         if not rows or rows[-1].startswith(_IDLE):
             continue
-        own = next((row for row in reversed(rows) if row.startswith("deeptutor/")), None)
+        own = own_line(rows)
         found.append(rows[-1] if own in (None, rows[-1]) else f"{own} › {rows[-1]}")
     return sorted(set(found))[:limit]
 
 
 def own_line(frames: list[str] | tuple[str, ...]) -> str | None:
     """最靠里的一行本应用代码：多半就是该看的地方。"""
-    return next((row for row in reversed(frames) if row.startswith("deeptutor/")), None)
+    own = (row for row in reversed(frames) if row.startswith("deeptutor/"))
+    return next((row for row in own if not _PASSING.search(row)), None)
 
 
 __all__ = ["MAX_FRAMES", "busy_stack", "other_threads", "own_line", "short_path"]

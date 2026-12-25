@@ -33,13 +33,13 @@ def test_a_command_line_never_gets_into_the_names(tmp_path):
     import subprocess
     import sys
 
-    secret = "--password=topsecret"
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", secret])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)  # topsecret"])
     try:
         probe = Probe(tmp_path)
         probe.read()
-        reading = probe.read()
-        assert "topsecret" not in repr(reading)
+        [label] = [name for (pid, _born), name in probe._labels.items() if pid == child.pid]
+        assert "topsecret" not in label
+        assert "topsecret" not in repr(probe._programs(1.0))
     finally:
         child.kill()
         child.wait()
@@ -61,6 +61,15 @@ def test_a_container_limit_counts_as_the_whole_machine(tmp_path, monkeypatch):
     monkeypatch.setattr(probe_module.memory_probe, "_cgroup_limit", lambda: (limit, limit // 2))
     reading = Probe(tmp_path).read()
     assert reading.memory_total == limit
+
+
+def test_the_file_cache_does_not_fill_an_old_style_container(tmp_path, monkeypatch):
+    limit = 1024**3
+    (tmp_path / "memory").mkdir()
+    (tmp_path / "memory" / "memory.stat").write_text(f"cache 1\ntotal_inactive_file {limit // 2}\n")
+    monkeypatch.setattr(probe_module, "_CGROUP", tmp_path)
+    monkeypatch.setattr(probe_module.memory_probe, "_cgroup_limit", lambda: (limit, limit))
+    assert Probe(tmp_path).read().memory_used == limit // 2
 
 
 def test_a_reused_process_number_is_not_the_same_process():
@@ -92,3 +101,7 @@ def test_a_stack_names_files_and_lines_and_nothing_else():
         own_line(["asyncio/x.py:3 run", "deeptutor/a.py:9 save", "json/a.py:1 f"])
         == "deeptutor/a.py:9 save"
     )
+    # 请求进来时一路都是中间件的 __call__，那不是该看的地方。
+    passing = ["deeptutor/services/workspace/activity.py:75 __call__", "fastapi/routing.py:9 app"]
+    assert own_line(passing) is None
+    assert own_line(["deeptutor/a.py:9 save", *passing]) == "deeptutor/a.py:9 save"

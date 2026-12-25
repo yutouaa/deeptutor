@@ -39,14 +39,22 @@ export function viewFrom(params: Pick<URLSearchParams, "get">): ServerView {
 
 /** 某一刻前后各半小时的走势，那一刻已经点开；`seconds` 是那件事持续了多久。 */
 export function momentHref(at: string, seconds = 0): string {
-  const start = new Date(at);
-  const params = new URLSearchParams({
-    range: "hour",
-    until: new Date(start.getTime() + seconds * 1000 + HOUR / 2).toISOString(),
-    at: start.toISOString(),
-  });
-  if (seconds > 0) params.set("seconds", String(Math.ceil(seconds)));
+  const view = hourAround(at, seconds);
+  const params = new URLSearchParams({ range: view.range, until: view.until, at: view.at });
+  if (view.seconds > 0) params.set("seconds", String(view.seconds));
   return `/admin/server?${params}`;
+}
+
+/** 看那一刻前后的一小时。持续得再久，也只往后看 20 分钟：开头要留在图里，最吃紧的那一刻也是。 */
+export function hourAround(at: string, seconds = 0) {
+  const start = Date.parse(at);
+  const covered = Math.min(1200, Math.ceil(seconds));
+  return {
+    range: "hour" as const,
+    until: new Date(start + covered * 1000 + HOUR / 2).toISOString(),
+    at: new Date(start).toISOString(),
+    seconds: covered,
+  };
 }
 
 /* ---------- 写成字 ---------- */
@@ -74,7 +82,7 @@ export function secondsText(t: TFunction, seconds: number | null): string {
 }
 
 /** 时刻一律按北京时间写，和复制出来的现场、导出的表对得上。 */
-export function clock(at: string | number, locale: string, parts: "minute" | "second" | "day" | "full"): string {
+export function clock(at: string | number, locale: string, parts: "minute" | "second" | "date" | "day" | "full"): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";
   const day = { month: "short", day: "numeric" } as const;
@@ -83,6 +91,7 @@ export function clock(at: string | number, locale: string, parts: "minute" | "se
     timeZone: "Asia/Shanghai",
     ...(parts === "minute" ? time : {}),
     ...(parts === "second" ? { ...time, second: "2-digit" } : {}),
+    ...(parts === "date" ? day : {}),
     ...(parts === "day" ? { ...day, ...time } : {}),
     ...(parts === "full" ? { ...day, ...time, second: "2-digit" } : {}),
   }).format(date);
@@ -98,7 +107,7 @@ const KIND: Record<LoadIncident["kind"], string> = {
 
 const CAUSE: Record<NonNullable<LoadIncident["cause"]>, string> = {
   code_busy: "Our code was computing",
-  code_waiting: "Our code was waiting for the disk, a lock or another service",
+  code_waiting: "Our code was waiting for the disk, a lock, another thread or another service",
   native: "A library was computing; the line was not seen",
   gc: "Freeing memory",
   starved: "The backend was not given time to run: the machine was too busy, swapping, or paused by the cloud host",
@@ -111,7 +120,11 @@ const CAUSE: Record<NonNullable<LoadIncident["cause"]>, string> = {
 };
 
 export const kindText = (t: TFunction, incident: Pick<LoadIncident, "kind">) => t(KIND[incident.kind]);
-export const causeText = (t: TFunction, cause: LoadIncident["cause"]) => (cause ? t(CAUSE[cause]) : "");
+export function causeText(t: TFunction, { cause, culprit }: Pick<LoadIncident, "cause" | "culprit">): string {
+  // 装在容器里只看得到容器里的程序：不是自己、又说不出是谁，就告诉管理员去哪儿看。
+  if (cause === "others" && !culprit) return t("Mostly other programs that cannot be seen from here. Run top on the server to find out which");
+  return cause ? t(CAUSE[cause]) : "";
+}
 
 /** 有多严重：停了几秒、最高百分之几、断了多久。 */
 export function worstText(t: TFunction, incident: Pick<LoadIncident, "kind" | "worst" | "times">): string {

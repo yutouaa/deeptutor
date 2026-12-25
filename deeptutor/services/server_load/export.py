@@ -14,7 +14,7 @@ from deeptutor.services.wechat.messages import LOCAL_TZ
 from deeptutor.services.workbook import build_workbook
 
 from .requests import UNROUTED
-from .store import DETAIL_SECONDS, SLOT_SECONDS, Incident
+from .store import DETAIL_SECONDS, MAX_INCIDENTS, SLOT_SECONDS, Incident
 
 if TYPE_CHECKING:
     from .report import LoadIncident, RangeKey, ServerMoment
@@ -30,7 +30,7 @@ _KINDS = {
 }
 _CAUSES = {
     "code_busy": "自己的代码在计算",
-    "code_waiting": "自己的代码在等（磁盘、锁或者别的服务）",
+    "code_waiting": "自己的代码在等（磁盘、锁、别的线程或者别的服务）",
     "native": "底层库在计算，没看到是哪一行",
     "gc": "在回收内存",
     "starved": "没有轮到后端运行：机器太忙、在换页，或者云主机被暂停",
@@ -78,6 +78,9 @@ def _numbers(body: Mapping[str, Any]) -> Iterable[str]:
         f"这段时间应答了 {body['requests']} 个请求"
         + (f"，最慢 {slowest[0]}（{slowest[1]:g} 秒）" if slowest else "")
     )
+    longest = body["longest"]
+    if longest:
+        yield f"还有 {body['waiting']} 个请求没应答，等得最久的 {longest[0]}（{longest[1]:g} 秒）"
     yield (
         f"后端线程 {body['threads'] or UNKNOWN}，打开的文件和连接 {body['files'] or UNKNOWN}，"
         f"开着的网页连接 {body['sockets']}"
@@ -104,7 +107,7 @@ def scene_text(listed: LoadIncident, incident: Incident, moment: ServerMoment | 
     ]
     if incident.kind == "stall":
         lines.append(
-            f"停顿 {scene['seconds']} 秒里，后端用了 {scene['cpu_seconds']} 秒 CPU，"
+            f"停顿 {scene['seconds']} 秒里，停住的线程自己用了 {scene['cpu_seconds']} 秒 CPU，"
             f"其中回收内存 {scene['gc_seconds']} 秒"
         )
     if moment is not None and moment.questions is not None:
@@ -151,6 +154,9 @@ _COLUMNS: tuple[tuple[str, int], ...] = (
     ("应答的请求", 12),
     ("最慢的请求（秒）", 16),
     ("最慢的是哪个接口", 40),
+    ("还没应答的请求", 14),
+    ("等得最久（秒）", 14),
+    ("等得最久的是哪个接口", 40),
     ("网页连接", 10),
     ("后端线程", 10),
     ("打开的文件和连接", 16),
@@ -165,7 +171,7 @@ def _row(at: float, worker: str, body: Mapping[str, Any]) -> list[Any]:
     def size(key: str) -> Any:
         return UNKNOWN if body[key] is None else round(body[key] / 1024**3, 3)
 
-    slowest = body["slowest"] or ["", ""]
+    slowest, longest = (body[key] or ["", ""] for key in ("slowest", "longest"))
     return [
         _when(at),
         worker[:8],
@@ -179,6 +185,9 @@ def _row(at: float, worker: str, body: Mapping[str, Any]) -> list[Any]:
         body["requests"],
         slowest[1],
         slowest[0],
+        body["waiting"],
+        longest[1],
+        longest[0],
         body["sockets"],
         known("threads"),
         known("files"),
@@ -193,7 +202,7 @@ def build_load_workbook(
     key: RangeKey, until: float | None = None, now: float | None = None
 ) -> tuple[str, bytes]:
     """``(文件名, 内容)``。一天以内每 10 秒一行；更长的、明细已经过期的，每 5 分钟一行。"""
-    from .report import MAX_LISTED, detail_kept, listed_incident, open_history, window
+    from .report import detail_kept, listed_incident, open_history, window
 
     now = time.time() if now is None else now
     start, end, step, span = window(key, until, now)
@@ -201,7 +210,7 @@ def build_load_workbook(
         span = DETAIL_SECONDS
     store = open_history()
     samples = store.samples(span, start, end) if store else []
-    incidents = store.incidents(start, end, 10 * MAX_LISTED) if store else []
+    incidents = store.incidents(start, end, MAX_INCIDENTS) if store else []
     notes = [
         ("时间段", f"{_when(start)} 至 {_when(end)}（北京时间）"),
         ("走势", f"每 {span if span < 60 else span // 60} {'秒' if span < 60 else '分钟'}一行"),

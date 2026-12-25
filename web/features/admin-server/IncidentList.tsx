@@ -45,7 +45,7 @@ function StallDetails({ scene }: { scene: IncidentScene }) {
     <>
       {scene.cpu_seconds !== null ? (
         <p className={META_TEXT}>
-          {t("During the longest stall the backend used {{cpu}} of CPU, {{gc}} of it freeing memory.", {
+          {t("During the longest stall the stuck thread itself used {{cpu}} of CPU; freeing memory took {{gc}}.", {
             cpu: secondsText(t, scene.cpu_seconds),
             gc: secondsText(t, scene.gc_seconds),
           })}
@@ -140,7 +140,7 @@ function IncidentRow({ incident, onLook }: { incident: LoadIncident; onLook: (in
             {incident.ended_at ? null : <span className="text-[12.5px] text-[var(--destructive)]">{t("still going on")}</span>}
           </span>
           <span className="mt-0.5 block text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-            {[causeText(t, incident.cause), culpritText(t, incident)].filter(Boolean).map((part) => (
+            {[causeText(t, incident), culpritText(t, incident)].filter(Boolean).map((part) => (
               <span key={part} className="mr-2 break-words">{part}</span>
             ))}
           </span>

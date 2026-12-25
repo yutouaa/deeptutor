@@ -6,13 +6,17 @@ from datetime import datetime
 from io import BytesIO
 import time
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 import pytest
 
+from deeptutor.api.routers import server_load
 from deeptutor.services.server_load import report as report_module
 from deeptutor.services.server_load.export import build_load_workbook
+from deeptutor.services.server_load.recorder import summarize
 from deeptutor.services.server_load.report import build_incident, build_moment, build_server_load
-from deeptutor.services.server_load.store import Incident, LoadStore, store_path
+from deeptutor.services.server_load.store import Incident, LoadStore, Run, store_path
 
 GB = 1024**3
 #: 离整点远一点，免得一格正好切在边上。
@@ -47,6 +51,8 @@ def body(**changes):
         "turns": 0,
         "requests": 5,
         "slowest": ["GET /api/sessions/{session_id}", 0.4],
+        "waiting": 0,
+        "longest": None,
         "sockets": 1,
         **changes,
     }
@@ -80,6 +86,7 @@ def add(store, at, worker="w1", **changes):
 def test_nothing_recorded_yet_is_not_a_row_of_zeros():
     load = build_server_load("day", now=NOW)
     assert load.points == [] and load.now is None and load.recording_since is None
+    assert not load.recording  # 一条都没有就不能说在记
     assert not store_path().exists()  # 只是看一眼，不去建文件
     assert build_moment(NOW, now=NOW).sample is None
     assert build_incident(1) is None
@@ -108,6 +115,30 @@ def test_two_backends_share_a_machine_but_each_has_its_own_work(store):
     assert (sample.turns, sample.requests, sample.sockets) == (5, 12, 2)
 
 
+def test_a_restart_is_not_two_backends_working_side_by_side(store):
+    slot = NOW // 1800 * 1800 - 1800
+
+    def record(worker, offsets, **changes):
+        """和真的一样：每条明细都重写它那 5 分钟的汇总。"""
+        slots = {}
+        for offset in offsets:
+            rows = slots.setdefault(offset // 300, [])
+            rows.append(body(**changes))
+            store.add(worker, slot + offset, rows[-1], summarize(rows))
+
+    store.begin_run(Run("w1", 11, 1.0, slot - 9000))
+    record("w1", range(5, 1000, 10), cpu=90.0, turns=3)
+    store.end_run("w1", slot + 995)
+    store.begin_run(Run("w2", 12, 2.0, slot + 1030))
+    record("w2", range(1040, 1090, 10), cpu=10.0, turns=2)
+    for key in ("day", "week"):
+        load = build_server_load(key, now=NOW)
+        known = [point for point in load.points if point.cpu is not None]
+        assert max(point.turns or 0 for point in known) == 3, key
+    # 一周的图上半小时一个点：前面 16 分钟 90%，后面不到 1 分钟 10%，不是一半一半。
+    assert len(known) == 1 and 80 < (known[0].cpu or 0) < 90
+
+
 def test_the_window_can_end_earlier_and_old_days_use_the_summaries(store):
     day = 86_400
     add(store, NOW - 3 * day, cpu=70.0)
@@ -131,7 +162,6 @@ def test_a_picked_stretch_shows_its_worst_ten_seconds_and_who_was_asking(store, 
     start = NOW - 600
     for offset, changes in ((10, {}), (20, {"cpu": 95.0}), (30, {"lag": 3.0}), (40, {})):
         add(store, start + offset, **changes)
-    iso = lambda at: datetime.fromtimestamp(at).astimezone().isoformat()  # noqa: E731
     asking += [
         {"account_id": "u1", "is_admin": False, "mode": "chat"}
         | {"started_at": iso(start + 5), "finished_at": iso(start + 25)},
@@ -147,9 +177,62 @@ def test_a_picked_stretch_shows_its_worst_ten_seconds_and_who_was_asking(store, 
         ("u1", "小明"),
         ("gone", None),
     ]
+    assert worst.seconds == 10
     exact = build_moment(start + 21, now=NOW)
     assert exact.sample and exact.sample.cpu == 95.0
     assert build_moment(start + 3000, now=NOW + 5000).sample is None
+
+
+def iso(at):
+    return datetime.fromtimestamp(at).astimezone().isoformat()
+
+
+def chat(started, finished):
+    row = {"account_id": "u1", "is_admin": False, "mode": "chat"}
+    return row | {"started_at": iso(started), "finished_at": finished and iso(finished)}
+
+
+def test_an_expired_moment_lists_who_was_asking_in_those_five_minutes(store, asking):
+    slot = (NOW - 20 * 86_400) // 300 * 300
+    store.add("w1", slot + 125, body(), body(cpu=88.0))
+    asking += [chat(slot - 100, slot - 50), chat(slot + 120, slot + 160)]
+    found = build_moment(slot + 120, 40, now=NOW)
+    assert found.sample and found.sample.cpu == 88.0 and found.seconds == 300
+    assert [one.started_at for one in found.questions or []] == [iso(slot + 120)]
+
+
+def test_the_question_that_came_just_before_a_crash_is_not_lost(store, asking):
+    at = NOW - 500
+    add(store, at - 10)
+    add(store, at)
+    asking += [chat(at + 3, None)]
+    scene = {"clean": False, "killed": True, "sample": body(), "sampled_at": at}
+    store.save(Incident("restart", "w2", at, at + 40, 40.0, scene))
+    [listed] = store.incidents(0, NOW, 1)
+    found = build_incident(listed.id or 0)
+    assert found and len(found.moment.questions or []) == 1
+    assert "当时还没答完的提问：1 个" in found.text
+    assert len(build_moment(at, now=NOW).questions or []) == 1
+    # 后面还有记录的，就只看那 10 秒里的。
+    assert build_moment(at - 10, now=NOW).questions == []
+
+
+def test_the_address_can_hold_any_date(store):
+    add(store, time.time() - 5)
+    app = FastAPI()
+    app.include_router(server_load.router, prefix="/load")
+    app.dependency_overrides[server_load.require_admin] = lambda: None
+    client = TestClient(app)
+    for address in (
+        "?until=0001-01-01T00:00:00Z&range=month",
+        "?until=9999-12-31T23:59:59Z",
+        "/export?until=0001-01-01T00:00:00",
+        "/moment?at=9999-12-31T23:59:59Z",
+        "/moment?at=0001-01-01T00:00:00Z&seconds=86400",
+    ):
+        assert client.get(f"/load{address}").status_code == 200, address
+    assert client.get("/load/incidents/7").status_code == 404
+    assert client.get("/load/incidents/99999999999999999999").status_code == 422
 
 
 def test_an_unreadable_ledger_is_not_nobody_asking(store, monkeypatch):
@@ -186,9 +269,23 @@ def stall_scene(**changes):
         ("stall", {"stacks": [], "cpu_seconds": 0.0}, "starved", None),
         ("stall", {"gc_seconds": 3.0}, "gc", None),
         ("cpu", {"sample": body(cpu=95.0, app_cpu=80.0)}, "ours", "backend"),
-        ("cpu", {"sample": body(cpu=95.0, app_cpu=5.0)}, "others", "backend"),
+        ("cpu", {"sample": body(cpu=9.0, app_cpu=1.0)}, "others", "tar"),
+        (
+            "cpu",
+            {"sample": body(cpu=95.0, app_cpu=5.0, programs=[["backend", 4.0, GB, 1, 1]])},
+            "others",
+            None,
+        ),
+        # 容器里看得见的「别的程序」只占了一丁点：真正忙的在外面，不能拿它顶罪。
+        (
+            "cpu",
+            {"sample": body(cpu=95.0, app_cpu=5.0, programs=[["curl", 0.3, GB, 1, 0]])},
+            "others",
+            None,
+        ),
         ("cpu", {"sample": body(cpu=95.0, steal=60.0)}, "stolen", None),
-        ("memory", {"sample": body(app_memory=0)}, "others", "backend"),
+        ("memory", {"sample": body(app_memory=0, memory_used=GB // 4)}, "others", "tar"),
+        ("memory", {"sample": body(app_memory=2 * GB)}, "ours", "backend"),
         ("disk", {}, None, None),
         ("restart", {"clean": True, "killed": None, "sample": None}, "clean", None),
         ("restart", {"clean": False, "killed": True}, "killed", None),
@@ -238,6 +335,13 @@ def test_the_workbook_keeps_every_record_of_a_day_and_five_minutes_of_a_week(sto
         return load_workbook(BytesIO(build_load_workbook(key, now=NOW)[1]))["走势"].max_row - 1
 
     assert (rows("hour"), rows("day"), rows("week")) == (3, 3, 1)
+
+
+def test_the_workbook_leaves_no_trouble_out(store):
+    for ago in range(1, 1200):
+        store.save(Incident("stall", "w1", NOW - ago * 60, NOW - ago * 60 + 2, 2.0, stall_scene()))
+    book = load_workbook(BytesIO(build_load_workbook("day", now=NOW)[1]))
+    assert book["卡顿和异常"].max_row - 1 == 1199
 
 
 def test_the_workbook_opens_and_says_what_is_unknown(store):

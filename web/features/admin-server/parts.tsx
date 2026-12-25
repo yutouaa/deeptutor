@@ -79,13 +79,17 @@ export function useMainFacts(sample: ServerSample): Fact[] {
 /** 查原因时才看的那些：在排队等什么、换页、被宿主机占走、最慢的接口、线程和连接。 */
 function useMoreFacts(sample: ServerSample): Fact[] {
   const { t } = useTranslation();
-  const { slowest } = sample;
+  const { slowest, longest } = sample;
+  const requests = [
+    slowest ? `${routeText(t, slowest.route)} · ${t("{{n}} requests", { n: sample.requests })}` : t("no requests"),
+    longest ? t("{{n}} still waiting, {{time}} so far: {{route}}", { n: sample.waiting, time: secondsText(t, longest.seconds), route: routeText(t, longest.route) }) : "",
+  ];
   return [
     {
       label: t("Slowest request"),
       value: slowest ? secondsText(t, slowest.seconds) : "—",
-      note: slowest ? `${routeText(t, slowest.route)} · ${t("{{n}} requests", { n: sample.requests })}` : t("no requests"),
-      bad: (slowest?.seconds ?? 0) >= 5,
+      note: requests.filter(Boolean).join(" · "),
+      bad: Math.max(slowest?.seconds ?? 0, longest?.seconds ?? 0) >= 5,
     },
     {
       label: t("Time spent waiting"),
@@ -114,6 +118,9 @@ const HEAD = "mb-1.5 text-[12.5px] font-medium text-[var(--muted-foreground)]";
 function Programs({ sample }: { sample: ServerSample }) {
   const { t } = useTranslation();
   if (sample.programs.length === 0) return null;
+  // 装在容器里只看得到容器里的程序：整台机器忙、名单上却没有，差的那些单独写一行。
+  const seen = sample.programs.reduce((sum, program) => sum + program.cpu, 0) + (sample.steal ?? 0);
+  const unseen = Math.max(0, (sample.cpu ?? 0) - seen);
   return (
     <div className="min-w-0">
       <h3 className={HEAD}>{t("Busiest programs")}</h3>
@@ -137,6 +144,15 @@ function Programs({ sample }: { sample: ServerSample }) {
               <td className="whitespace-nowrap py-1 pl-4 text-right">{size(program.memory)}</td>
             </tr>
           ))}
+          {unseen >= 10 ? (
+            <tr>
+              <th scope="row" className="py-1 pr-3 text-left font-normal text-[var(--muted-foreground)]">
+                {t("Other programs, not visible from here")}
+              </th>
+              <td className="whitespace-nowrap py-1 text-right">CPU {percent(unseen)}</td>
+              <td className="py-1 pl-4 text-right">—</td>
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </div>
@@ -153,7 +169,7 @@ function QuestionsThen({ questions }: { questions: ServerMoment["questions"] }) 
       {questions?.length === 0 ? <p className={META_TEXT}>{t("None")}</p> : null}
       <ul className="text-[13px] text-[var(--foreground)]">
         {questions?.map((question) => (
-          <li key={`${question.account_id}:${question.started_at}`} className={"flex flex-wrap items-baseline justify-between gap-x-3 py-1"}>
+          <li key={`${question.account_id}:${question.started_at}`} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1">
             <span>
               {question.is_admin ? (
                 t("Administrator")
