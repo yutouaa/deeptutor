@@ -22,7 +22,7 @@ const row = {
   profile_id: "relay-a", model_id: "tutor", meter_id: "relay_chat_v1:relay-a:tutor", reason: "stream_interrupted",
   upper_bound_units: "12000000", created_at: "2026-11-20T00:00:00Z", sent_at: null,
 };
-const bucket = { calls: 2, settled: 1, released: 0, pending: 1, running: 0, waived: 0, waived_unknown: 0, consumed_units: "5000000", cost_cny: null };
+const bucket = { calls: 2, settled: 1, released: 0, pending: 1, running: 0, waived: 0, waived_unknown: 0, input_tokens: 1200, cached_tokens: 0, output_tokens: 300, consumed_units: "5000000", cost_cny: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -102,8 +102,8 @@ it("knows a sentence for every pending reason the server can write", () => {
 
 it("keeps the newest usage list when an older request answers late", async () => {
   const item = (model: string) => ({
-    attempt_id: model, operation_id: model, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: model,
-    meter_id: "m", status: "settled", upper_bound_units: "1000000", consumed_units: "1000000", cost_cny: "0.01",
+    attempt_id: model, operation_id: model, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: model, model_name: model, relay_name: "relay-a",
+    input_tokens: 1200, cached_tokens: 0, output_tokens: 300, meter_id: "m", status: "settled", upper_bound_units: "1000000", consumed_units: "1000000", cost_cny: "0.01",
     created_at: "2026-11-20T00:00:00Z", settled_at: "2026-11-20T00:01:00Z", pending_reason: null, manual_action: null,
   });
   let answerOld: (value: unknown) => void = () => undefined;
@@ -132,8 +132,8 @@ it("shows the usage totals two to a row on a phone", async () => {
 it("says which calls were dropped when switching relays, and that the student did not pay", async () => {
   const charged = "Switched to another relay; the student was not charged";
   const item = (id: string, waived: boolean, cost: string | null) => ({
-    attempt_id: id, operation_id: id, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: id,
-    meter_id: "m", status: waived ? "released" : "settled", upper_bound_units: "1000000", consumed_units: waived ? "0" : "1000000",
+    attempt_id: id, operation_id: id, account_id: "student", username: "Learner", profile_id: "relay-a", model_id: id, model_name: id, relay_name: "relay-a",
+    input_tokens: waived ? null : 1200, cached_tokens: null, output_tokens: waived ? null : 300, meter_id: "m", status: waived ? "released" : "settled", upper_bound_units: "1000000", consumed_units: waived ? "0" : "1000000",
     cost_cny: cost, created_at: "2026-11-20T00:00:00Z", settled_at: null, pending_reason: null, manual_action: null, waived,
   });
   const { unmount } = render(<UsagePanel />);

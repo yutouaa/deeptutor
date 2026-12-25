@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { memo } from "react";
 import { CreditCard, KeyRound, Link2, SlidersHorizontal, Trash2, UserCheck, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
+import { studentDataPath } from "@/features/admin-data/model";
 import { GradeSelect } from "@/features/student-shell/GradeSelect";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import type { UserRecord } from "@/lib/admin-api";
@@ -170,7 +172,16 @@ export const UserRow = memo(function UserRow({
                 user.disabled ? "text-[var(--muted-foreground)]" : "text-[var(--foreground)]",
               )}
             >
-              {user.username}
+              {user.id && user.role !== "admin" ? (
+                <Link
+                  href={studentDataPath(user.id)}
+                  className="hover:underline [@media(hover:none)]:-my-3 [@media(hover:none)]:inline-block [@media(hover:none)]:py-3"
+                >
+                  {user.username}
+                </Link>
+              ) : (
+                user.username
+              )}
               {isSelf && <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">{t("(you)")}</span>}
             </div>
             <div

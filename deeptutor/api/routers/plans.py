@@ -2,13 +2,21 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict
 
 from deeptutor.api.routers.auth import require_admin, require_auth
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.identity import get_user_by_id, list_user_info
 from deeptutor.multi_user.model_access import admin_catalog
+from deeptutor.services.admin_data import (
+    DataOverview,
+    StudentData,
+    build_data_overview,
+    build_student_data,
+    group_labels,
+    with_names,
+)
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.plans.access import PlanAccessError
 from deeptutor.services.plans.contracts import (
@@ -273,10 +281,9 @@ def usage_summary(
     group_by: Literal["account", "model", "relay"] = "account",
 ):
     result = _call(_store().usage_summary, since, until, group_by)
-    if group_by == "account":
-        names = _usernames()
-        for group in result["groups"]:
-            group["label"] = names.get(group["key"])
+    names = _usernames() if group_by == "account" else group_labels(result["groups"])
+    for group in result["groups"]:
+        group["label"] = names.get(group["key"])
     return result
 
 
@@ -302,16 +309,15 @@ def usage_attempts(
         limit=limit,
     )
     names = _usernames()
-    for item in result["items"]:
-        item["username"] = names.get(item["account_id"])
-    return result
+    items = with_names(result["items"])
+    return {**result, "items": [{**i, "username": names.get(i["account_id"])} for i in items]}
 
 
 @router.get("/admin/relays", dependencies=[Depends(require_admin)])
 def relay_status():
     from deeptutor.services.llm.routing import status_snapshot
 
-    return status_snapshot()
+    return with_names(status_snapshot())
 
 
 @router.get(
@@ -320,3 +326,45 @@ def relay_status():
 def student_experience(days: int = Query(7, ge=1, le=90)):
     # 每个学生等了多久、有没有没答成的；只有次数和时间，没有提问内容。
     return _call(build_experience_report, days)
+
+
+@router.get("/admin/data", response_model=DataOverview, dependencies=[Depends(require_admin)])
+def data_overview(days: int = Query(7, ge=1, le=90)):
+    # 每天新增、活跃、提问、Token 和费用，以及每个学生、模型、中转站各用了多少；没有提问内容。
+    return _call(build_data_overview, days)
+
+
+@router.get("/admin/data/export", response_class=Response, dependencies=[Depends(require_admin)])
+def export_data(days: int = Query(7, ge=1, le=90)):
+    # 同一份数做成 Excel，外加每一次调用的明细。
+    from deeptutor.services.admin_data_export import build_data_workbook
+
+    filename, content = _call(build_data_workbook, days)
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get(
+    "/admin/data/students/{account_id}",
+    response_model=StudentData,
+    dependencies=[Depends(require_admin)],
+)
+def student_data(account_id: str, days: int = Query(7, ge=1, le=90)):
+    # 一个学生的全部情况：用量、套餐、等待、做题、家长链接和微信；没有提问内容。
+    found = _call(build_student_data, account_id, days)
+    if found is None:
+        raise HTTPException(
+            404,
+            detail={
+                "code": "account_missing",
+                "error_code": "account_missing",
+                "message": "There is no such student account",
+            },
+        )
+    return found

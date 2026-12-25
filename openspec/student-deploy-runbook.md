@@ -258,7 +258,7 @@ python3 scripts/student_ops.py cron --install --url https://student.example.com 
 ## 10. 日常和升级
 
 每周花五分钟：`python3 scripts/student_ops.py check --url https://student.example.com`（磁盘剩余、备份够不够新、证书还剩几天都在里面）、`du -sh data`（学生照片会一直涨）；后台「套餐与加包」页的「待核对」「停用的计量器」两个标签页有没有新条目
-（计量器被自动停用时学生会突然看不到模型，目前没有主动提醒）；后台「学生体验」页看一眼有没有没答成的、等得久的；`tail /var/log/deeptutor-backup.log`。
+（计量器被自动停用时学生会突然看不到模型，目前没有主动提醒）；后台「学生体验」页看一眼有没有没答成的、等得久的；「数据总览」页看一眼提问和费用的走势、谁好几天没来（要留底就点「导出 Excel」）；`tail /var/log/deeptutor-backup.log`。
 再接一个外部探活（云厂商的站点监控即可）盯 `https://student.example.com/login`。
 
 **删学生账号。** 后台「用户」页删除学生时，服务器先把账号停用，再删他的聊天库、传过的照片、记忆和个人设置，最后才删账号本身；套餐流水和审计记录留着。
