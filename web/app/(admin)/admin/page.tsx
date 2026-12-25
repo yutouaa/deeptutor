@@ -143,7 +143,7 @@ export default function AdminOverviewPage() {
             ))}
           </div>
           <Skeleton className="h-12 rounded-2xl" />
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {[0, 1, 2, 3].map((card) => (
               <Skeleton key={card} className="h-40 rounded-2xl" />
             ))}

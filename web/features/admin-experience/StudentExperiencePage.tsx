@@ -66,7 +66,7 @@ function StudentRow({ student }: { student: StudentExperience }) {
       {student.troubles.length > 0 ? (
         <details className="group">
           <summary
-            className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:min-h-8 [&::-webkit-details-marker]:hidden"
+            className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden"
             aria-label={t("Which questions of {{name}}", { name: student.username })}
           >
             {t("Which questions")}
@@ -166,7 +166,7 @@ export function StudentExperiencePage() {
             aria-pressed={period.days === days}
             onClick={() => choose(period.days)}
             className={cn(
-              "min-h-11 rounded-lg border px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:min-h-9",
+              "min-h-11 rounded-lg border px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:[@media(hover:hover)]:min-h-9",
               period.days === days
                 ? "border-[var(--foreground)] text-[var(--foreground)]"
                 : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",

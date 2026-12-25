@@ -1,9 +1,13 @@
 "use client";
 
 import { useTranslation } from "react-i18next";
-import { usePlanAdmission } from "@/features/plans/MyPlanSection";
+import type { usePlanAdmission } from "@/features/plans/MyPlanSection";
+import Tooltip from "@/shared/ui/Tooltip";
 import { quotaView, type QuotaState } from "./quota";
 import { formatQuotaDate, quotaBadge, quotaMessage } from "./quota-copy";
+
+/** 由侧栏读一次、两种样子共用：各读各的话，平板上每 15 秒就要多问一遍服务端。 */
+type Plan = ReturnType<typeof usePlanAdmission>;
 
 const BADGE_TONE: Record<QuotaState, string> = {
   ok: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
@@ -57,14 +61,69 @@ function Meter({
   );
 }
 
+/** 说不出百分比、或者已经问不了的时候，窄条上写「额度」两个字，不写数字。 */
+const NO_NUMBER: ReadonlySet<QuotaState> = new Set(["expired", "none", "held"]);
+
+/**
+ * 窄条上的额度：剩得最少的那一项（总额度或本周）写成百分比，下面一条细杠。
+ * 点开是完整的侧栏，两项额度和到期日在那里。
+ */
+export function QuotaMini({ plan, onOpen }: { plan: Plan; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const view = quotaView(plan.snapshot);
+  // 位置先留着：额度读到之前它下面的头像不能动。
+  if (!view) return <div aria-hidden className="h-11 w-[52px] shrink-0" />;
+
+  const rows = [
+    { label: t("Total quota"), percent: view.totalPercent },
+    { label: t("This week"), percent: view.weekPercent },
+  ].filter((row): row is { label: string; percent: number } => row.percent !== null);
+  const lowest = NO_NUMBER.has(view.state)
+    ? null
+    : rows.reduce<(typeof rows)[number] | null>(
+        (least, row) => (least === null || row.percent < least.percent ? row : least),
+        null,
+      );
+  const words = lowest
+    ? `${lowest.label} ${t("{{percent}}% left", { percent: lowest.percent })}`
+    : `${t("Quota")} ${quotaBadge(view.state, t)}`;
+  return (
+    <Tooltip label={words} side="right">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={words}
+        data-testid="quota-mini"
+        className="flex h-11 w-[52px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg text-[11px] leading-none text-[var(--foreground)] transition-colors hover:bg-background/60 active:bg-background/60"
+      >
+        {lowest ? (
+          <>
+            <span className="font-medium tabular-nums">{lowest.percent}%</span>
+            <span aria-hidden className="h-1.5 w-8 overflow-hidden rounded-full bg-border/60">
+              <span
+                className={`block h-full rounded-full transition-[width] duration-300 ${barTone(lowest.percent, view.state)}`}
+                style={{ width: `${lowest.percent}%` }}
+              />
+            </span>
+          </>
+        ) : (
+          <span className={`rounded-full px-2 py-1 font-medium ${BADGE_TONE[view.state]}`}>
+            {t("Quota")}
+          </span>
+        )}
+      </button>
+    </Tooltip>
+  );
+}
+
 /**
  * The student's plan at a glance: how much is left of the whole plan and of this
  * week, and when it ends. Percentages and dates only; points and tokens are the
  * administrator's business.
  */
-export function QuotaCard() {
+export function QuotaCard({ plan }: { plan: Plan }) {
   const { t, i18n } = useTranslation();
-  const { snapshot, checking, failed, reload } = usePlanAdmission();
+  const { snapshot, checking, failed, reload } = plan;
   const view = quotaView(snapshot);
 
   if (!view) {
@@ -119,8 +178,11 @@ export function QuotaCard() {
           {quotaBadge(view.state, t)}
         </span>
       </div>
-      <Meter label={t("Total quota")} percent={view.totalPercent} state={view.state} />
-      <Meter label={t("This week")} percent={view.weekPercent} state={view.state} />
+      {/* 平板横过来（或窗口很矮）时两条并排，省下的一行给历史记录。 */}
+      <div className="space-y-2.5 md:[@media(max-height:780px)]:grid md:[@media(max-height:780px)]:grid-cols-2 md:[@media(max-height:780px)]:gap-3 md:[@media(max-height:780px)]:space-y-0">
+        <Meter label={t("Total quota")} percent={view.totalPercent} state={view.state} />
+        <Meter label={t("This week")} percent={view.weekPercent} state={view.state} />
+      </div>
       {expires ? (
         <p className="text-[var(--muted-foreground)]">{t("Expires on {{date}}", { date: expires })}</p>
       ) : null}

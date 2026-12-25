@@ -85,7 +85,7 @@ export function ParentView({ token }: { token: string }) {
                 setView({ kind: "loading" });
                 setAttempt((count) => count + 1);
               }}
-              className="min-h-11 sm:min-h-10"
+              className="min-h-11 sm:[@media(hover:hover)]:min-h-10"
             >
               {t("Try again")}
             </Button>

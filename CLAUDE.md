@@ -111,7 +111,15 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 - 流式回答先过 `lib/stream-tail.ts` 的 `holdStreamTail`：没写完的公式、表格、链接先压着，写完再出，不让学生看见源码。
 - 重新读取时旧内容留着、变淡，第一次读取用和真内容一样高的 `Skeleton`；读失败不能当成「没有」。转圈只放在按下去的那个按钮上。
 - 问「确定吗」用 `components/ui/useConfirm.tsx`，不用 `window.confirm`。动效的时长和曲线用 `app/globals.css` 里官方那几个（`dt-detail-in`、`animate-overlay-in`、`animate-pop-in`、`--motion-*`），`animate-fade-in` 会留下 transform，不要加在里面有 `position: fixed` 弹窗的层上。脚本里的动画和平滑滚动要自己判断 `prefers-reduced-motion`。
-- html 和 body 都是 `overflow: hidden`，每个外壳要有自己的滚动层；后台的在 `components/admin/AdminShell.tsx`（手机是最外层，电脑是 `main`）。
+- html 和 body 都是 `overflow: hidden`，每个外壳要有自己的滚动层；后台的在 `components/admin/AdminShell.tsx`（手机是最外层，平板和电脑是 `main`）。
+
+和平板有关的几处，改动前先看（断点只有 `hooks/useDevice.ts` 那两个：768 和 1024，和 Tailwind 的 `md`、`lg` 一致；iPad mini 竖屏 744 按手机排，其余 iPad 竖屏 810 到 834 是「平板」，横过来 1080 以上走电脑那一套）：
+
+- 学生侧栏（`features/student-shell/StudentSidebarShell.tsx`）：手机是抽屉；平板竖屏是 60px 的窄条（`StudentRail.tsx`），点开后完整侧栏盖在正文上面；1024 起是完整侧栏，可以收成同一条窄条，和官方侧栏共用一个「收起」记忆。屏幕矮于 780px（平板横屏）时，每项下面的小字收掉、两项额度并排，地方留给历史记录。
+- 后台导航在 1024 以下放在顶部，1024 起才是 232px 的侧栏。所以 `md:` 只表示「有 700 多像素可用」，`lg:` 反而只剩 720 到 950：并排放两列用 `sm:` 或 `md:`，要四列、六列、宽表格等到 `xl:`。用户表在 1024 以下是卡片，1024 到 1280、以及横着拿的平板，把「授权摘要」「注册时间」收到名字下面。
+- 「是不是用手指点」不看宽度：样式用 `[@media(hover:none)]:`，脚本用 `hooks/useTouchScreen.ts`（iPad 横屏有 1180 宽，按宽度算是电脑，拍照按钮以前就是这样没了的）。按钮在电脑上缩小要写 `sm:[@media(hover:hover)]:min-h-10`，只写 `sm:min-h-10` 平板上也会跟着变小。手指的设备上没有悬停提示，只有图标的按钮要把名字写出来。
+- 发送后收起屏幕键盘看 `hooks/useOnScreenKeyboard.ts`：接着实体键盘的平板光标留在输入框里。
+- 浏览器用例在 `web/e2e/student/tablet.e2e.ts`（820×1106 和 1180×746，触屏）。
 
 ## 约定
 

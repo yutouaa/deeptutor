@@ -323,13 +323,13 @@ export default function AdminUsersPage() {
               {t("{{count}} users selected", { count: selection.selected.length })}
             </span>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" onClick={selection.clear}>
+              <Button variant="ghost" size="sm" className="min-h-11 sm:[@media(hover:hover)]:min-h-8" onClick={selection.clear}>
                 {t("Clear selection")}
               </Button>
               <Button
                 variant="danger"
                 size="sm"
-                className="min-h-11 sm:min-h-8"
+                className="min-h-11 sm:[@media(hover:hover)]:min-h-8"
                 disabled={loading}
                 icon={<Trash2 aria-hidden size={14} />}
                 onClick={() => setShowBatchDeleteConfirm(true)}

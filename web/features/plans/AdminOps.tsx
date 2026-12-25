@@ -21,7 +21,7 @@ const head = "px-3 py-2 text-left font-medium text-muted-foreground";
 /** 重新读取时旧数字还在，但变淡：和刚读到的分得开。 */
 const dimmed = (busy: boolean) => cn("transition-opacity", busy && "opacity-60");
 /** 手机上够手指点，电脑上还是小按钮。 */
-const refreshButton = "min-h-11 sm:min-h-8";
+const refreshButton = "min-h-11 sm:[@media(hover:hover)]:min-h-8";
 
 function Table({ columns, busy, children }: { columns: string[]; busy: boolean; children: ReactNode }) {
   return <div aria-busy={busy || undefined} className={cn("overflow-x-auto rounded-xl border border-border", dimmed(busy))}><table className="w-full min-w-[640px] text-sm">
@@ -232,16 +232,16 @@ export function UsagePanel() {
   const setFilter = (key: keyof typeof filters, value: string) => { setOffset(0); setFilters(current => ({ ...current, [key]: value })); };
   return <section className="space-y-6">
     {error && <InlineAlert tone="danger">{t(error)}</InlineAlert>}
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Field label={t("From")}><input type="datetime-local" className={inputClass} value={since} onChange={event => { setOffset(0); setSince(event.target.value); }} /></Field>
       <Field label={t("To (exclusive)")}><input type="datetime-local" className={inputClass} value={until} onChange={event => { setOffset(0); setUntil(event.target.value); }} /></Field>
       <Field label={t("Group by")}><select className={selectClass} value={groupBy} onChange={event => setGroupBy(event.target.value as UsageGroupBy)}>
         <option value="account">{t("Student")}</option><option value="model">{t("Model")}</option><option value="relay">{t("Relay")}</option>
       </select></Field>
-      <div className="flex items-end"><Button variant="secondary" className="min-h-11 sm:min-h-10" loading={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
+      <div className="flex items-end"><Button variant="secondary" className="min-h-11 sm:[@media(hover:hover)]:min-h-10" loading={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
     </div>
-    {first && <div role="status" aria-label={t("Loading")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{[0, 1, 2, 3, 4, 5].map(index => <Skeleton key={index} className="h-[82px] rounded-xl" />)}</div>}
-    {total && <div aria-busy={busy || undefined} className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6", dimmed(busy))}>
+    {first && <div role="status" aria-label={t("Loading")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{[0, 1, 2, 3, 4, 5].map(index => <Skeleton key={index} className="h-[82px] rounded-xl" />)}</div>}
+    {total && <div aria-busy={busy || undefined} className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6", dimmed(busy))}>
       <Stat label={t("Calls")} value={String(total.calls)} />
       <Stat label={t("Settled")} value={String(total.settled)} />
       <Stat label={t("Released after failure")} value={String(total.released)} />

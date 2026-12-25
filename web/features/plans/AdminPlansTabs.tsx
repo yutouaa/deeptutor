@@ -30,7 +30,7 @@ function PlansTabs() {
   return <div className="space-y-6">
     <div role="tablist" aria-label={t("Plan administration")} className="flex flex-wrap gap-1 border-b border-border">
       {TABS.map(([id, label]) => <button key={id} id={`plans-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`plans-panel-${id}`}
-        className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors", tab === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+        className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors [@media(hover:none)]:min-h-11", tab === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
         onClick={() => open(id)}>{t(label)}</button>)}
     </div>
     {TABS.map(([id]) => opened.has(id) && <div key={id} id={`plans-panel-${id}`} role="tabpanel" aria-labelledby={`plans-tab-${id}`} hidden={tab !== id}>{panels[id]()}</div>)}

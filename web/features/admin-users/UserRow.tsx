@@ -30,6 +30,15 @@ export interface UserRowProps {
 }
 
 /**
+ * On an upright tablet a card is two lines: name, grade and status, then the date on the left
+ * and the buttons on the right. Date and buttons share one grid area so that the buttons do
+ * not stretch the columns of the first line.
+ */
+const SECOND_LINE = "sm:max-lg:col-start-2 sm:max-lg:col-end-5 sm:max-lg:row-start-2";
+/** 「授权摘要」「注册时间」两列只在宽屏的电脑上单独占一列；平板横着拿时收到名字下面。 */
+export const WIDE_COLUMN = "lg:max-xl:hidden [@media(hover:none)]:lg:hidden";
+
+/**
  * One account in the list. Memoised: the page holds search text, dialogs and the selection,
  * and none of those should re-render every row on each keystroke.
  */
@@ -52,12 +61,18 @@ export const UserRow = memo(function UserRow({
   const isStudent = user.preset === "student";
   // A student's access is fixed by the account type; there is nothing to assign.
   const canManageAssignments = Boolean(user.id) && !isStudent;
+  const joined = formatJoinedDate(user.created_at, lang);
+  const summary = isStudent
+    ? t("Fixed by account type")
+    : user.book_permission
+      ? t("Configured")
+      : t("Not configured");
 
   return (
     <tr
-      className={`group transition-colors hover:bg-background/50 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:px-4 max-md:py-3 ${user.disabled ? "opacity-60" : ""}`}
+      className={`group transition-colors hover:bg-background/50 max-lg:grid max-lg:grid-cols-[auto_minmax(0,1fr)_auto] max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:px-4 max-lg:py-3 sm:max-lg:grid-cols-[auto_minmax(0,1fr)_auto_auto] ${user.disabled ? "opacity-60" : ""}`}
     >
-      <td className="px-5 py-3.5 max-md:p-0">
+      <td className="px-5 py-3.5 max-lg:p-0 lg:max-xl:pr-3">
         {/* The label pads the 16 px box out to a thumb-sized target. */}
         <label className="-m-2 inline-flex cursor-pointer p-2">
           <input
@@ -70,25 +85,36 @@ export const UserRow = memo(function UserRow({
           />
         </label>
       </td>
-      <td className="px-5 py-3 max-md:min-w-0 max-md:p-0">
+      <td className="px-5 py-3 max-lg:min-w-0 max-lg:p-0 lg:w-full lg:max-w-0 lg:max-xl:px-3">
         <div className="flex items-center gap-3">
           <UserAvatar username={user.username} userId={user.id} avatar={user.avatar} role={user.role} size={32} />
-          <span className="min-w-0 truncate font-medium text-[var(--foreground)]">
-            {user.username}
-            {isSelf && <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">{t("(you)")}</span>}
+          <span className="min-w-0">
+            <span className="block truncate font-medium text-[var(--foreground)] lg:max-xl:whitespace-normal lg:max-xl:break-all">
+              {user.username}
+              {isSelf && <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">{t("(you)")}</span>}
+            </span>
+            <span className="hidden text-[11px] text-[var(--muted-foreground)] sm:max-xl:block [@media(hover:none)]:lg:block">
+              {[user.preset && presetLabel(t, user.preset), !isStudent && summary].filter(Boolean).join(" · ")}
+              <span className="max-lg:hidden">
+                {user.preset || !isStudent ? " · " : ""}
+                {t("Joined")} <span className="whitespace-nowrap">{joined}</span>
+              </span>
+            </span>
           </span>
         </div>
       </td>
-      <td className="px-5 py-3 max-md:p-0">
+      <td className="px-5 py-3 max-lg:p-0 sm:max-lg:col-start-4 sm:max-lg:row-start-1 lg:max-xl:px-3">
         <span
           className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${user.disabled ? "bg-[var(--muted)] text-[var(--muted-foreground)]" : "bg-[var(--accent)] text-[var(--foreground)]"}`}
         >
           {user.disabled ? t("Account disabled") : t("Active")}
         </span>
       </td>
-      <td className={`px-5 py-3 max-md:col-span-3 max-md:p-0 ${isStudent ? "max-md:hidden" : ""}`}>
+      <td
+        className={`px-5 py-3 max-lg:col-span-3 max-lg:p-0 sm:max-lg:hidden ${WIDE_COLUMN} xl:whitespace-nowrap ${isStudent ? "max-lg:hidden" : ""}`}
+      >
         <span className="inline-flex rounded-full bg-[var(--muted)]/50 px-2.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
-          {isStudent ? t("Fixed by account type") : user.book_permission ? t("Configured") : t("Not configured")}
+          {summary}
         </span>
         {user.preset && (
           <span className="mt-1 block text-[11px] text-[var(--muted-foreground)]">
@@ -96,27 +122,33 @@ export const UserRow = memo(function UserRow({
           </span>
         )}
       </td>
-      <td className="px-5 py-3 max-md:col-span-3 max-md:p-0">
+      <td
+        className={`px-5 py-3 max-lg:col-span-3 max-lg:p-0 sm:max-lg:col-span-1 sm:max-lg:col-start-3 sm:max-lg:row-start-1 lg:max-xl:px-3 ${isStudent ? "" : "max-lg:hidden"}`}
+      >
         {isStudent ? (
           <label className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
-            <span className="md:hidden">{t("Grade")}</span>
+            <span className="shrink-0 lg:hidden">{t("Grade")}</span>
             <GradeSelect
               value={user.grade}
               onChange={(grade) => onSetGrade(user, grade)}
               aria-label={t("Grade of {{username}}", { username: user.username })}
-              className="min-h-9 w-full max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-md:max-w-none"
+              className="min-h-9 w-full max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:max-w-none sm:max-lg:w-32 lg:min-w-[7.5rem] [@media(hover:none)]:min-h-11"
             />
           </label>
         ) : (
-          <span className="text-xs text-[var(--muted-foreground)] max-md:hidden">—</span>
+          <span className="text-xs text-[var(--muted-foreground)] max-lg:hidden">—</span>
         )}
       </td>
-      <td className="px-5 py-3.5 text-[var(--muted-foreground)] max-md:col-span-3 max-md:p-0 max-md:text-xs">
-        <span className="md:hidden">{t("Joined")}: </span>
-        {formatJoinedDate(user.created_at, lang)}
+      <td
+        className={`px-5 py-3.5 text-[var(--muted-foreground)] max-lg:col-span-3 max-lg:p-0 max-lg:text-xs ${SECOND_LINE} sm:max-lg:justify-self-start lg:whitespace-nowrap ${WIDE_COLUMN}`}
+      >
+        <span className="lg:hidden">{t("Joined")}: </span>
+        {joined}
       </td>
-      <td className="px-5 py-3.5 max-md:col-span-3 max-md:p-0">
-        <div className="flex items-center justify-end gap-1.5 max-md:flex-wrap max-md:justify-start max-md:gap-2">
+      <td
+        className={`px-5 py-3.5 max-lg:col-span-3 max-lg:p-0 ${SECOND_LINE} sm:max-lg:max-w-[calc(100%-9.5rem)] sm:max-lg:justify-self-end lg:max-xl:pl-3`}
+      >
+        <div className="flex items-center justify-end gap-1.5 max-lg:flex-wrap max-lg:gap-2 max-sm:justify-start sm:max-lg:gap-1.5 [@media(hover:none)]:lg:gap-0">
           {isStudent && (
             <RowAction
               href={studentPlanPath(user.id)}

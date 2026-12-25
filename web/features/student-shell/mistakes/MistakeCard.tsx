@@ -71,7 +71,7 @@ function AnswerBox({
 }
 
 const ACTION =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:min-h-10";
+  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:[@media(hover:hover)]:min-h-10";
 
 /** 「回到那次对话」的图标：点下去到对话打开之间换成转圈。只能放在 `<Link>` 里面。 */
 function BackIcon() {
@@ -278,7 +278,7 @@ export const MistakeCard = memo(function MistakeCard({
                   onDelete(entry);
                 }}
                 disabled={busy}
-                className="min-h-11 rounded-lg border border-red-300 px-3.5 text-[12.5px] text-red-600 sm:min-h-10 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
+                className="min-h-11 rounded-lg border border-red-300 px-3.5 text-[12.5px] text-red-600 sm:[@media(hover:hover)]:min-h-10 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
               >
                 {t("Yes, delete")}
               </button>
@@ -292,7 +292,7 @@ export const MistakeCard = memo(function MistakeCard({
               onClick={() => setConfirmDelete(true)}
               disabled={busy}
               aria-label={t("Delete")}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg sm:min-h-10 sm:min-w-10 text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-500 disabled:opacity-50 dark:hover:bg-red-950/30"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg sm:[@media(hover:hover)]:min-h-10 sm:[@media(hover:hover)]:min-w-10 text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-500 disabled:opacity-50 dark:hover:bg-red-950/30"
             >
               <Trash2 className="h-4 w-4" aria-hidden />
             </button>
