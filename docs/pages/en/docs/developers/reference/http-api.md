@@ -1027,6 +1027,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/auth/users/{username}/parent-link` |
 | `DELETE` | `/api/auth/users/{username}/parent-link` |
 | `GET` | `/api/auth/profile/parent-link` |
+| `GET` | `/api/auth/profile/learning-notes` |
+| `DELETE` | `/api/auth/profile/learning-notes/{note_id}` |
+| `DELETE` | `/api/auth/profile/learning-notes` |
 | `POST` | `/api/auth/users` |
 | `POST` | `/api/auth/users/import` |
 | `DELETE` | `/api/auth/users/{username}` |

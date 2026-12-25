@@ -7906,5 +7906,22 @@
   "The final usage of {{n}} calls was never reported, so their tokens and cost are not included.": "The final usage of {{n}} calls was never reported, so their tokens and cost are not included.",
   "{{count}} users, {{disabled}} disabled": "{{count}} users, {{disabled}} disabled",
   "No grade yet": "No grade yet",
-  "{{filtered}} of {{total}} users": "{{filtered}} of {{total}} users"
+  "{{filtered}} of {{total}} users": "{{filtered}} of {{total}} users",
+  "What the AI remembers about your learning": "What the AI remembers about your learning",
+  "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.": "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.",
+  "Nothing noted yet. It fills in by itself after you ask and practise for a while.": "Nothing noted yet. It fills in by itself after you ask and practise for a while.",
+  "Each update uses a little of your quota. It waits when less than 20% of this week's is left.": "Each update uses a little of your quota. It waits when less than 20% of this week's is left.",
+  "This is switched off: the AI no longer adds to these notes or uses them. You can delete what is left. Parents cannot see this.": "This is switched off: the AI no longer adds to these notes or uses them. You can delete what is left. Parents cannot see this.",
+  "Where you get stuck": "Where you get stuck",
+  "Question types you often miss": "Question types you often miss",
+  "Getting better": "Getting better",
+  "Forget": "Forget",
+  "Forget: {{what}}": "Forget: {{what}}",
+  "Forget everything": "Forget everything",
+  "Forget this one?": "Forget this one?",
+  "Forget everything?": "Forget everything?",
+  "The AI will no longer use any of these when it teaches you.": "The AI will no longer use any of these when it teaches you.",
+  "The AI notes where you get stuck, from your questions and practice, to teach you better next time. This uses a little of your quota. You can see and delete these notes on the My account page.": "The AI notes where you get stuck, from your questions and practice, to teach you better next time. This uses a little of your quota. You can see and delete these notes on the My account page.",
+  "Student learning notes": "Student learning notes",
+  "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default.": "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default."
 }

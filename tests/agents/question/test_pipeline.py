@@ -705,6 +705,42 @@ def test_student_turn_mounts_ask_user_alone() -> None:
     assert "web_fetch" in pipeline._resolved_tools(ordinary)
 
 
+@pytest.mark.parametrize("phase", ["explore", "plan"])
+def test_what_a_student_struggles_with_reaches_explore_and_plan(phase: str) -> None:
+    """Both phases decide what to ask about: explore by where it looks, plan by the topics it sets."""
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.multi_user.student_access import STUDENT_TURN_FLAG
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    class _Prompted(Exception):
+        pass
+
+    def _prompt_of(metadata: dict[str, Any]) -> str:
+        pipeline = _make_pipeline("zh")
+        context = UnifiedContext(
+            user_message="出几道题", memory_context="薄弱点：移项忘了变号", metadata=metadata
+        )
+        with (
+            patch.object(pipeline, "_build_system_user_messages", side_effect=_Prompted) as built,
+            patch("deeptutor.agents.question.pipeline.build_openai_client"),
+        ):
+            if phase == "plan":
+                pipeline._explore = AsyncMock(return_value=("", ""))
+            with pytest.raises(_Prompted):
+                asyncio.run(
+                    pipeline.run(
+                        context=context,
+                        user_message="出几道题",
+                        num_questions=2,
+                        stream=StreamBus(),
+                    )
+                )
+        return built.call_args.args[1]
+
+    assert "移项忘了变号" in _prompt_of({STUDENT_TURN_FLAG: True})
+    assert "移项忘了变号" not in _prompt_of({})
+
+
 # ---------------------------------------------------------------------------
 # Mimic mode — templates_override path
 # ---------------------------------------------------------------------------

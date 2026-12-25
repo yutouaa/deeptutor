@@ -1,5 +1,5 @@
 {
-  "fingerprint": "f63d44b8940f4e825ac22e5c4e6aa68a09faac8f8e525ec5e49d768e360d4bfa",
+  "fingerprint": "880b94748b975a76d36ffa55da3db4680acb5dc7451e6de37c64235e4fcc1277",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -680,6 +680,30 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes",
+        "name": "get_own_learning_notes",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes/{note_id}",
+        "name": "delete_own_learning_note",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes",
+        "name": "clear_own_learning_notes",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {

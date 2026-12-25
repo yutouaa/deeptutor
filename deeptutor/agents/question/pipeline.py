@@ -55,7 +55,7 @@ from deeptutor.core.trace import (
     merge_trace_metadata,
     new_call_id,
 )
-from deeptutor.multi_user.student_access import student_turn_tool_limits
+from deeptutor.multi_user.student_access import is_student_turn, student_turn_tool_limits
 from deeptutor.runtime.agentic import (
     DispatchOutcome,
     LabeledStepResult,
@@ -306,6 +306,11 @@ def _format_per_type_counts(per_type_counts: dict[str, int]) -> str:
     if not per_type_counts:
         return "no per-type targets (planner distributes freely)"
     return ", ".join(f"{t}={n}" for t, n in per_type_counts.items())
+
+
+def _learning_notes(context: UnifiedContext) -> str:
+    """学生的薄弱点和常错题型，给探索和规划定考什么用；别的账号没有。"""
+    return context.memory_context if is_student_turn(context) else ""
 
 
 def _apply_per_type_counts(
@@ -607,6 +612,7 @@ class QuestionPipeline:
                     per_type_counts=per_type_counts,
                     stream=stream,
                     client=client,
+                    learning_notes=_learning_notes(context),
                 )
 
         # ----- Phase 3: Quiz (per-question) -----
@@ -700,6 +706,9 @@ class QuestionPipeline:
             conversation_context=conversation_context or self._t("empty.no_conversation"),
             quiz_history=self._render_quiz_history(quiz_history),
         )
+        learning_notes = _learning_notes(context)
+        if learning_notes:
+            user_prompt = f"{user_prompt}\n\n{learning_notes}"
         turn_note = workspace_turn_note(context, language=self.language)
         if turn_note:
             user_prompt = f"{user_prompt}\n\n{turn_note}"
@@ -760,6 +769,7 @@ class QuestionPipeline:
         per_type_counts: dict[str, int],
         stream: StreamBus,
         client: Any,
+        learning_notes: str = "",
     ) -> QuizPlan:
         system_prompt = self._t("plan.system", num_questions=num_questions)
         system_prompt = append_language_directive(system_prompt, self.language)
@@ -772,6 +782,8 @@ class QuestionPipeline:
             per_type_counts=_format_per_type_counts(per_type_counts),
             difficulty=difficulty or "auto",
         )
+        if learning_notes:
+            user_prompt = f"{user_prompt}\n\n{learning_notes}"
         messages = self._build_system_user_messages(system_prompt, user_prompt)
         iter_meta = self._build_simple_trace_meta(
             call_id_root="quiz-plan",

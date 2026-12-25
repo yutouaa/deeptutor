@@ -92,7 +92,7 @@ test.describe("家长查看链接", () => {
 
     // 建号时链接就做好了：学生账号页一开始就有那段提示，用不着管理员先点生成。
     await page.goto("/account");
-    await expect(page.locator("#student-grade")).toBeVisible();
+    await expect(page.getByLabel("年级")).toBeVisible();
     await expect(page.getByTestId("parent-link-notice")).toBeVisible();
 
     // 管理员打开弹窗，现成的链接和要发给家长的话都在。

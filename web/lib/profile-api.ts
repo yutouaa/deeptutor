@@ -161,3 +161,35 @@ export async function getOwnParentLinkActive(): Promise<boolean> {
   const data = (await res.json()) as { active?: unknown };
   return data.active === true;
 }
+
+/** AI 从学生的提问和练习里记下的一条学习情况。 */
+export interface LearningNote {
+  id: number;
+  /** `weak_point` 薄弱点，`question_type` 常错题型。 */
+  kind: string;
+  subject: string;
+  text: string;
+  /** `improving`：后来自己做对过。 */
+  status: string;
+}
+
+export interface LearningNotes {
+  /** 管理员没有关掉「记忆」。关了以后不再整理，也不带进对话，记过的仍然看得到、删得掉。 */
+  enabled: boolean;
+  notes: LearningNote[];
+}
+
+export async function getOwnLearningNotes(): Promise<LearningNotes> {
+  const res = await apiFetch(apiUrl("/api/auth/profile/learning-notes"));
+  if (!res.ok) throw new Error("Failed to read the learning notes");
+  return (await res.json()) as LearningNotes;
+}
+
+/** 忘掉一条；不传 `id` 就是全部忘掉。 */
+export async function forgetLearningNotes(id?: number): Promise<void> {
+  const path = "/api/auth/profile/learning-notes";
+  const res = await apiFetch(apiUrl(id === undefined ? path : `${path}/${id}`), {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error("Failed to forget the learning notes");
+}
