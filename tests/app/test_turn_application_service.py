@@ -228,6 +228,61 @@ def submission_service(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_next_question_starts_while_the_first_turn_is_still_naming_the_chat(
+    submission_service, monkeypatch
+):
+    """回答写完、标题还没起好时接着问：马上开始，不干等 5 秒再被说成「未发送」；标题照样送到。"""
+    from deeptutor.services.session.turns.title_service import SessionTitleService
+
+    service, store, coordinator, registry, calls = submission_service
+    naming, named = asyncio.Event(), asyncio.Event()
+
+    async def slow_title(self, *, execution, session_id, ui_language):
+        if naming.is_set():
+            return
+        naming.set()
+        await named.wait()
+        await self._publish_live_event(
+            execution,
+            StreamEvent(
+                type=StreamEventType.SESSION_META,
+                source="turn_runtime",
+                metadata={"title": "名字", "session_id": session_id},
+            ),
+        )
+
+    monkeypatch.setattr(SessionTitleService, "_maybe_generate_session_title", slow_title)
+    session, first = await service.start_turn({"content": "一", "client_submission_id": "one"})
+    watching = asyncio.create_task(_events(service, first["id"]))
+    try:
+        await asyncio.wait_for(naming.wait(), 3)
+        _, second = await asyncio.wait_for(
+            service.start_turn(
+                {"content": "二", "session_id": session["id"], "client_submission_id": "two"}
+            ),
+            2,
+        )
+        await asyncio.wait_for(_events(service, second["id"]), 3)
+        assert calls["count"] == 2
+        assert not watching.done()
+        # 上一轮还没收尾，它自己的租约续得上，不会被当成丢了。
+        lease = await coordinator.get_lease(first["id"])
+        assert lease is not None and await coordinator.renew_turn(lease) is not None
+
+        named.set()
+        events = await asyncio.wait_for(watching, 3)
+        assert "名字" in [(event.get("metadata") or {}).get("title") for event in events]
+        assert [row["role"] for row in await store.get_messages(session["id"])] == [
+            "user",
+            "assistant",
+        ] * 2
+        assert await store.get_active_turn(session["id"]) is None
+    finally:
+        named.set()
+        await registry.get(store).close()
+
+
+@pytest.mark.asyncio
 async def test_settlement_failure_keeps_nonstream_body_and_original_operation(submission_service):
     service, store, coordinator, registry, calls = submission_service
     calls["partial_failure"] = True

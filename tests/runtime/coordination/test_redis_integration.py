@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from dataclasses import replace
 import os
 import uuid
 
@@ -125,6 +126,33 @@ async def test_redis_lease_event_command_and_leader_contract(coordinator) -> Non
     assert await coordinator.leader_id() == "worker-a"
     assert await coordinator.release_leader(leader) is True
     assert await coordinator.release_turn(lease) is True
+
+
+async def test_a_freed_session_takes_the_next_turn_while_the_first_keeps_its_lease(
+    coordinator,
+) -> None:
+    first = await coordinator.acquire_turn("turn-a", "session-a", "worker-a")
+    assert first is not None
+    assert await coordinator.free_session(replace(first, owner_id="worker-b")) is False
+    assert await coordinator.acquire_turn("turn-b", "session-a", "worker-a") is None
+
+    assert await coordinator.free_session(first) is True
+    assert await coordinator.renew_turn(first) is not None
+    second = await coordinator.acquire_turn("turn-b", "session-a", "worker-a")
+    assert second is not None
+    assert await coordinator.renew_turn(first) is not None
+    assert await coordinator.release_turn(first) is True
+    assert await coordinator.acquire_turn("turn-c", "session-a", "worker-a") is None
+    assert await coordinator.renew_turn(second) is not None
+    assert await coordinator.release_turn(second) is True
+
+
+async def test_a_turn_that_lost_its_session_cannot_renew(coordinator) -> None:
+    """只有主动让出对话的回合才能单独续租；对话被别人占走的，仍然算丢了租约。"""
+    lease = await coordinator.acquire_turn("turn-a", "session-a", "worker-a")
+    assert lease is not None
+    await coordinator.client.delete(coordinator._key("lease", "session", "session-a"))
+    assert await coordinator.renew_turn(lease) is None
 
 
 async def test_two_redis_coordinators_share_turn_and_background_streams(coordinator) -> None:

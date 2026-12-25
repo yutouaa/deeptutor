@@ -108,3 +108,21 @@ async def test_saving_slows_itself_down_when_writes_are_slow() -> None:
     assert lifecycle._next_flush_delay(0.005) == lifecycle._FLUSH_DELAY_SECONDS
     assert lifecycle._next_flush_delay(0.03) == pytest.approx(0.6)
     assert lifecycle._next_flush_delay(5.0) == lifecycle._FLUSH_DELAY_MAX_SECONDS
+
+
+async def test_a_late_event_of_a_finished_turn_does_not_make_a_running_chat_look_finished(
+    tmp_path,
+) -> None:
+    """回答写完就能接着问：上一轮的标题、结算事件会落在下一轮开始之后，刷新页面仍然要接得上正在答的。"""
+    store, first = await _turn(tmp_path)
+    session_id = (await store.get_turn(first))["session_id"]
+    await store.append_turn_events(first, [_event(1)])
+    assert await store.transition_turn(first, "completed", expected_status="running")
+    second = await store.create_turn(session_id, capability="chat")
+
+    await store.append_turn_events(first, [_event(2, type="session_meta")])
+    assert [seq for seq, _content in await _contents(store, first)] == [1, 2]
+    session = await store.get_session_with_messages(session_id)
+    assert session["status"] == "running"
+    assert [turn["id"] for turn in session["active_turns"]] == [second["id"]]
+    assert [row["status"] for row in await store.list_sessions()] == ["running"]
