@@ -1,6 +1,6 @@
 "use client";
 
-import { supportsSubmissionReplacement } from "@/lib/session-api";
+import { supportsSubmissionReplacement, type SessionDetail } from "@/lib/session-api";
 
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import { cachedChatTurnCursor } from "@/lib/chat-stream-resume";
@@ -1888,10 +1888,11 @@ interface ChatContextValue {
   ) => void;
   /** Fetch a session and apply it. Pass ``revalidate`` when the session is
    *  already on screen (see ``showCachedSession``): the snapshot is then
-   *  dropped rather than applied if a turn started meanwhile. */
+   *  dropped rather than applied if a turn started meanwhile. ``early`` is the
+   *  same fetch when it was already started by the tap that opened the page. */
   loadSession: (
     sessionId: string,
-    options?: { signal?: AbortSignal; revalidate?: boolean },
+    options?: { signal?: AbortSignal; revalidate?: boolean; early?: Promise<SessionDetail> },
   ) => Promise<MessageItem[] | undefined>;
   /** Select an already-loaded session without fetching. Returns false when
    *  it isn't in memory, i.e. the caller must load it. */
@@ -2324,7 +2325,13 @@ export function ChatStateAdapterProvider({
       // Events from a replaced runner must not be attributed to the newer
       // runner that inherited the same session key.
       const current = runnersRef.current.get(origin.key);
-      if (current !== origin && !(origin.postDone && !current && event.type === "session_meta")) return;
+      if (current !== origin) {
+        // A finished turn is still heard for the metadata that follows its DONE.
+        // Once the next question is running, only for the conversation's title:
+        // anything else it reports is older than what that turn is doing.
+        const late = origin.postDone && event.type === "session_meta";
+        if (!late || (current && !(event.metadata as { title?: string } | undefined)?.title)) return;
+      }
       const effectiveKey = origin.key;
       // Reading tools ask the reader to act (scroll to a locator, show a mark
       // they just made) by tagging their result metadata. Re-broadcast it as a
@@ -2867,13 +2874,18 @@ export function ChatStateAdapterProvider({
   const loadSession = useCallback(
     async (
       sessionId: string,
-      options?: { signal?: AbortSignal; revalidate?: boolean; reconcileFrom?: SessionEntry },
+      options?: {
+        signal?: AbortSignal;
+        revalidate?: boolean;
+        reconcileFrom?: SessionEntry;
+        early?: Promise<SessionDetail>;
+      },
     ) => {
       const generation = runtimeGeneration.current;
       const reconcileFrom = options?.reconcileFrom;
       const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
       const frameCount = runner?.frameCount;
-      const session = await getSession(sessionId, options?.signal);
+      const session = await (options?.early ?? getSession(sessionId, options?.signal));
       if (options?.signal?.aborted || generation !== runtimeGeneration.current) return;
       // Frames received during the fetch can still be queued for rendering.
       if (reconcileFrom && (runner !== runnersRef.current.get(sessionId) || runner?.frameCount !== frameCount)) return;

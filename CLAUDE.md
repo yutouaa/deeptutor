@@ -56,7 +56,7 @@ npx vitest run tests/foo.spec.tsx                 # 单个 vitest 用例文件
 
 ### 一轮对话（turn）的流转
 
-CLI、WebSocket（`api/routers/unified_ws.py`）和 Python SDK 都先进入 `TurnApplicationService`（`deeptutor/app/service.py`），由它持久化本轮、协调并支持事件回放（`services/session/turns/{request_preparer,executor,lifecycle}.py`，存储在 `services/session/sqlite_store.py`）。它把组装好的 `UnifiedContext` 交给 `TurnEngine`（`runtime/turn_engine.py`）→ `ChatOrchestrator`（`runtime/orchestrator.py`）→ 选中的 capability，capability 通过每轮独立的 `StreamBus` 输出 `StreamEvent`。跨 worker 协调（租约、事件日志、崩溃恢复）在 `runtime/coordination/`，有内存与 Redis 两种实现；系统支持多 worker（CI 有四 worker 浏览器验收任务），所以 turn 状态不能只存在单个进程里。
+CLI、WebSocket（`api/routers/unified_ws.py`）和 Python SDK 都先进入 `TurnApplicationService`（`deeptutor/app/service.py`），由它持久化本轮、协调并支持事件回放（`services/session/turns/{request_preparer,executor,lifecycle}.py`，存储在 `services/session/sqlite_store.py`）。它把组装好的 `UnifiedContext` 交给 `TurnEngine`（`runtime/turn_engine.py`）→ `ChatOrchestrator`（`runtime/orchestrator.py`）→ 选中的 capability，capability 通过每轮独立的 `StreamBus` 输出 `StreamEvent`。跨 worker 协调（租约、事件日志、崩溃恢复）在 `runtime/coordination/`，有内存与 Redis 两种实现；系统支持多 worker（CI 有四 worker 浏览器验收任务），所以 turn 状态不能只存在单个进程里。回答一落库，这段对话就放开（`coordinator.free_session`），学生可以马上接着问；上一轮起标题、结算这些收尾还在后面跑，新写的收尾步骤不能假定同一段对话里只有自己。掌握度的回合要到收尾完才放。
 
 capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册，tool 在 `tools/builtin/`；两个注册表都是惰性导入，CI 还会断言导入 tool registry 不会带出 `deeptutor.agents.chat.agentic_pipeline`。重量级导入请放在函数内部。
 
@@ -103,11 +103,14 @@ capability 在 `runtime/bootstrap/builtin_capabilities.py` 里按类路径注册
 
 Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (workspace)`。`web/proxy.ts` 在请求时把 `/api/*` 和 `/ws/*` 重写到后端，浏览器只和前端同源通信。业务代码按 `web/features/<name>/{model,store,transport}` 组织；API、WebSocket 与流式客户端的公共封装在 `web/lib/`（`api.ts`、`reconnecting-websocket.ts`、`stream.ts`）。
 
-和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；刚打开时前面的回答先按估计的高度占位再逐条量准，量的时候会挪滚动位置，新写的跳转要像 `scrollToChatTurn` 那样看 `lib/chat-row-shift.ts` 里的标记，没量完时直接跳、不用平滑滚动；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
+和速度有关的几处，改动前先看：聊天列表里离屏幕一屏以外的回答不参与排版（`features/chat/messages/useOffscreenRows.ts` 给它们加 `content-visibility: auto` 和量好的高度），所以不要去量列表里某条旧回答内部元素的位置，要先滚动到它附近；打开旧对话时只画最后一屏多一点，前面的回答是空行（`messages/AnswerRow.tsx`，带 `data-chat-row-late`，按字数估高度占位），趁空闲从近到远一条条画出来再量准，露到屏幕上的当场画（手指甩着滚时浏览器不给空闲、观察器也只在进出时报一次，所以这一步要在滚动事件里做）；这时去页面里找旧回答的内容可能还没有，量的时候也会挪滚动位置，新写的跳转要像 `scrollToChatTurn` 那样看 `lib/chat-row-shift.ts` 里的标记，没量完时直接跳、不用平滑滚动；`LayoutSidebarShell` 外面包了 `memo`，`WorkspaceSidebar` 传给它的东西必须保持同一个引用，否则历史列表又会跟着回答的每段字重画；`instrumentation.ts` 在正式环境给 `/_next/static` 的脚本和样式换成 brotli（`lib/static-brotli.ts`，拿不准的请求一律交还 Next）；中文文案包的块名固定叫 `catalog-zh`，`components/CatalogPreloadScript.tsx` 靠这个名字提前下载它。
 
 和顺滑有关的几处（方案和前后对比见 PR 说明），改动前先看：
 
 - 对话一旦画出来就不能再撤掉。`ChatWorkspace` 里的 `transcriptOpen` 只能从关变开；第一次提问会把地址从 `/chat` 换成 `/chat/<编号>`，整页重新挂载，新的加载条件不能让学生正看着的问答消失（`e2e/student/chat.e2e.ts` 逐帧盯着）。消息列表用 `messages/lazy-message-list.ts` 里的那个，直接 `React.lazy` 会先白一下。
+- 正在出字时，写完的回答不能跟着重画：`AnswerRow` 逐层比较给进来的内容，一样就跳过，所以 `ChatWorkspace` 传给消息列表的函数要用 `useCallback`，空的 Map、Set 要用同一个（`tests/chat-finished-answers-stay-put.spec.tsx` 盯着）。对话越长这一条越要紧。
+- 样式里不要写 `main:has(…)`、`body:has(…)`、`:root:has(…)` 这种挂在整页外层上的选择器：页面里随便哪儿变一下，整页样式都要重算。官方 `modern.css` 有八处，已改成「顶栏后面的兄弟」，合并官方更新时照样改（`tests/no-page-wide-has.test.ts` 会红）。
+- 在侧栏点开旧对话时，换页面和取内容同时开始（`lib/session-early-fetch.ts`，一份只用一次、5 秒作废）；公式和排版在首页空闲时先热一遍（`components/common/markdown-warm-up.ts`）。
 - 流式回答先过 `lib/stream-tail.ts` 的 `holdStreamTail`：没写完的公式、表格、链接先压着，写完再出，不让学生看见源码。
 - 重新读取时旧内容留着、变淡，第一次读取用和真内容一样高的 `Skeleton`；读失败不能当成「没有」。转圈只放在按下去的那个按钮上。
 - 问「确定吗」用 `components/ui/useConfirm.tsx`，不用 `window.confirm`。动效的时长和曲线用 `app/globals.css` 里官方那几个（`dt-detail-in`、`animate-overlay-in`、`animate-pop-in`、`--motion-*`），`animate-fade-in` 会留下 transform，不要加在里面有 `position: fixed` 弹窗的层上。脚本里的动画和平滑滚动要自己判断 `prefers-reduced-motion`。

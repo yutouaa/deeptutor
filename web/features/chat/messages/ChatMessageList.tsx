@@ -96,7 +96,8 @@ import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
-import { useOffscreenRows } from "./useOffscreenRows";
+import { AnswerRow } from "./AnswerRow";
+import { answersToDrawLater, useOffscreenRows } from "./useOffscreenRows";
 import { RoughActionButton } from "./RoughActionButton";
 export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
@@ -1391,7 +1392,13 @@ function BranchNavigator({
   );
 }
 
-function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
+function DeleteTurnButton({
+  userMessageId,
+  onDelete,
+}: {
+  userMessageId: MessageId;
+  onDelete: (userMessageId: MessageId) => void;
+}) {
   const { t } = useTranslation();
   const [confirm, setConfirm] = useState(false);
   if (!confirm) {
@@ -1411,7 +1418,7 @@ function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
       <button
         type="button"
         onClick={() => {
-          onDelete();
+          onDelete(userMessageId);
           setConfirm(false);
         }}
         className="rounded-md px-1.5 py-0.5 font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
@@ -1915,6 +1922,13 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
   );
 }
 
+// 没有掌握度题目的对话里这几样总是空的。空的也每次新建一个，写完的回答就跟着每段字重画。
+const NO_GRADES: ReturnType<typeof collectMasteryGrades> = new Map();
+const NO_SKIPS: ReturnType<typeof collectMasterySkips> = new Set();
+const NO_REJECTIONS: ReturnType<typeof collectMasteryAnswerRejections> = new Map();
+const orShared = <T extends { size: number }>(collected: T, empty: T): T =>
+  collected.size ? collected : empty;
+
 export const ChatMessageList = memo(function ChatMessageList({
   masteryTopic,
   messages,
@@ -2124,15 +2138,15 @@ export const ChatMessageList = memo(function ChatMessageList({
   // One pass for the whole conversation: a question posed in one turn can be
   // graded in a later one, and the card that asked it shows the verdict.
   const masteryGrades = useMemo(
-    () => collectMasteryGrades(visibleMessages),
+    () => orShared(collectMasteryGrades(visibleMessages), NO_GRADES),
     [visibleMessages],
   );
   const masterySkips = useMemo(
-    () => collectMasterySkips(visibleMessages),
+    () => orShared(collectMasterySkips(visibleMessages), NO_SKIPS),
     [visibleMessages],
   );
   const masteryAnswerRejections = useMemo(
-    () => collectMasteryAnswerRejections(visibleMessages),
+    () => orShared(collectMasteryAnswerRejections(visibleMessages), NO_REJECTIONS),
     [visibleMessages],
   );
 
@@ -2227,7 +2241,11 @@ export const ChatMessageList = memo(function ChatMessageList({
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
 
-  const offscreenRow = useOffscreenRows();
+  const offscreenRows = useOffscreenRows();
+  // 只在这段对话第一次画出来时算一次：之后来的消息都直接画。
+  const [drawLater] = useState(() =>
+    answersToDrawLater(messageRows.map((row) => row.msg.content)),
+  );
 
   return (
     <>
@@ -2367,9 +2385,10 @@ export const ChatMessageList = memo(function ChatMessageList({
         const costSummary = msgDone && shell.usageStats ? messageUsage(msg.events) : null;
 
         return (
-          <div
+          <AnswerRow
             key={`${msg.role}-${i}`}
-            ref={hasAnswer && rowIndex < messageRows.length - 2 ? offscreenRow : undefined}
+            track={hasAnswer && rowIndex < messageRows.length - 2 ? offscreenRows : undefined}
+            lateHeight={drawLater.get(rowIndex)}
             className="w-full"
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}
@@ -2521,9 +2540,10 @@ export const ChatMessageList = memo(function ChatMessageList({
                       />
                     ) : null}
                     {showActions && assistantActions?.(msg)}
-                    {showDelete && !compactActions && (
+                    {onDeleteTurn && deletableTurnUserId != null && !compactActions && (
                       <DeleteTurnButton
-                        onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
+                        userMessageId={deletableTurnUserId}
+                        onDelete={onDeleteTurn}
                       />
                     )}
                   </div>
@@ -2549,7 +2569,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 />
               ) : null;
             })()}
-          </div>
+          </AnswerRow>
         );
       })}
     </>

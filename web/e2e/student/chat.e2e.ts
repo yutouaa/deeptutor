@@ -91,6 +91,20 @@ test.describe("学生聊天", () => {
     await expect(answerFor(page, second)).toBeVisible();
   });
 
+  test("第一个回答刚写完、后台还在起标题，接着问也马上发得出去", async ({ page }) => {
+    await openChat(page);
+    // 起标题的那次调用带着第一句话，里面有「慢」字，模拟中转站会拖 3 秒：这段时间里接着问。
+    const first = uniqueId("naming");
+    await ask(page, `${first} 慢慢讲`);
+    await expect(answerFor(page, first)).toBeVisible();
+    await expect(stopButton(page)).toHaveCount(0);
+
+    const next = uniqueId("follow-up");
+    await ask(page, `${next} 换个问题`);
+    await expect(answerFor(page, next)).toBeVisible();
+    await expect(page.getByText(/^(未发送|Not sent)$/)).toHaveCount(0);
+  });
+
   test("问出第一题之后，问题一直在屏幕上，不会闪没再回来", async ({ page }) => {
     // 第一次提问会把地址从 /chat 换成 /chat/<编号>，那是另一个页面；回答里第一个公式又要临时去下
     // 排版代码。这两处都让整段对话消失过，所以逐帧盯着：出现过之后，哪一帧没有了都算。
@@ -142,6 +156,84 @@ test.describe("学生聊天", () => {
     await jump.click();
     await expect(answerFor(page, last)).toBeInViewport();
     await expect(jump).toHaveAttribute("inert");
+  });
+
+  test("打开一段长的旧对话：停在最后一句，一打开就往上甩、跳到最早的问题，都看不到空着的回答", async ({ page }) => {
+    // 前面的回答是打开之后趁空闲一条条画的，还没画到的先空着占位。这里逐帧盯着：空着的那几条
+    // 哪一帧都不能露在屏幕上。
+    await openChat(page);
+    const tokens = Array.from({ length: 6 }, () => uniqueId("long"));
+    for (const token of tokens) {
+      await ask(page, `${token} 讲讲这道题${"\n再仔细看看题目里给了什么条件".repeat(20)}`);
+      await expect(answerFor(page, token)).toBeVisible();
+      await expect(stopButton(page)).toHaveCount(0);
+    }
+    const [first, last] = [tokens[0], tokens.at(-1)!];
+    const { pathname } = new URL(page.url());
+
+    const transcript = page.locator("[data-chat-scroll-root]");
+    const reads: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === `/api/sessions/${pathname.split("/").at(-1)}`)
+        reads.push(request.method());
+    });
+    /** 从首页点开那段对话；`swipe`：对话一出来就每帧往上滚一截，不等前面的画好。 */
+    const open = async (swipe: boolean) => {
+      await page.goto("/chat");
+      await expect(composer(page)).toBeVisible();
+      await page.evaluate((swiping) => {
+        const watch = window as unknown as { __late: number; __blank: number };
+        watch.__late = 0;
+        watch.__blank = 0;
+        // 手指甩着滚的时候浏览器不给空闲，趁空闲做的事都要等到各自的时限。
+        if (swiping)
+          window.requestIdleCallback = (run, options) =>
+            window.setTimeout(
+              () => run({ didTimeout: true, timeRemaining: () => 0 }),
+              options?.timeout ?? 1000,
+            );
+        const frame = () => {
+          const root = document.querySelector("[data-chat-scroll-root]");
+          const shown = root?.getBoundingClientRect();
+          for (const row of document.querySelectorAll<HTMLElement>("[data-chat-message-id]")) {
+            const late = row.hasAttribute("data-chat-row-late");
+            if (late) watch.__late += 1;
+            if (!late && row.style.getPropertyValue("content-visibility") !== "hidden") continue;
+            const { top, bottom } = row.getBoundingClientRect();
+            if (shown && bottom > shown.top && top < shown.bottom) watch.__blank += 1;
+          }
+          if (swiping && root && watch.__late) root.scrollTop -= 300;
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }, swipe);
+      const menu = page.getByRole("button", { name: /^(打开导航|Open navigation)$/ });
+      if (await menu.isVisible()) await menu.click();
+      // 这个学生只有这一段对话。
+      await page.getByRole("region", { name: /^(历史记录|History)$/ }).getByText(ANSWER).click();
+      await expect(page).toHaveURL(new RegExp(pathname));
+    };
+    const expectNothingEmpty = async () => {
+      await expect(answerFor(page, first)).toBeVisible();
+      await expect(page.locator("[data-chat-row-late]")).toHaveCount(0);
+      const { late, blank } = await page.evaluate(() => {
+        const watch = window as unknown as { __late: number; __blank: number };
+        return { late: watch.__late, blank: watch.__blank };
+      });
+      expect(late, "对话够长，前面的回答确实是后画的").toBeGreaterThan(0);
+      expect(blank, "空着的回答露在屏幕上的次数").toBe(0);
+    };
+
+    await open(false);
+    await expect(answerFor(page, last)).toBeInViewport();
+    expect(reads, "点开时提前取的那一份，页面起来后接着用，不再取第二遍").toEqual(["GET"]);
+    await transcript.hover();
+    for (let step = 0; step < 6; step += 1) await page.mouse.wheel(0, -600);
+    await transcript.evaluate((root) => root.scrollTo({ top: 0 }));
+    await expectNothingEmpty();
+
+    await open(true);
+    await expectNothingEmpty();
   });
 
   test("删对话先在应用自己的弹窗里问一句，取消就什么都不动", async ({ page }) => {
