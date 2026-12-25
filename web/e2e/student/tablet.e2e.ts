@@ -67,6 +67,8 @@ test.describe("平板：学生", () => {
     await page.goto("/chat");
     const expand = rail(page).getByRole("button", { name: /展开侧边栏|Expand sidebar/ });
     await expect(expand).toBeVisible();
+    // 输入框装好时会自己要一次光标，比侧栏晚一两百毫秒：等它要完再按键，不然按到一半焦点被它拿走。
+    await expect(composer(page)).toBeFocused();
     await expand.focus();
     await page.keyboard.press("Enter");
     await expect(button(page, "收起侧边栏", "Collapse sidebar")).toBeFocused();
