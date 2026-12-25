@@ -32,6 +32,18 @@ describe("the parent link notice on a student's account page", () => {
     expect(container.textContent).toBe("");
   });
 
+  it.each([
+    ["on", async () => true],
+    ["off", async () => false],
+    ["unknown", async () => Promise.reject(new Error("boom"))],
+  ])("tells the account page once the answer is in (%s)", async (_name, answer) => {
+    mocks.active.mockImplementation(answer);
+    const onSettled = vi.fn();
+    render(<ParentLinkNotice onSettled={onSettled} />);
+    expect(onSettled).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1));
+  });
+
   it("shows nothing when the status cannot be read, instead of frightening the student", async () => {
     mocks.active.mockRejectedValue(new Error("boom"));
     const { container } = render(<ParentLinkNotice />);

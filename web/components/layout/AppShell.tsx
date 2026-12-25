@@ -89,13 +89,15 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
       {/* dvh, not vh: iOS Safari's 100vh includes the retracted address bar, so
           a vh-sized shell pushes the composer under it. */}
       <div data-desktop-shell className="flex h-dvh overflow-hidden">
-        {drawerOpen ? (
-          <div
-            onClick={close}
-            aria-hidden
-            className="fixed inset-0 z-40 bg-black/40 md:hidden"
-          />
-        ) : null}
+        {/* Always mounted, so the scrim fades with the drawer both ways
+            instead of switching on and off around a 200 ms slide. */}
+        <div
+          onClick={close}
+          aria-hidden
+          className={`fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 ease-out md:hidden ${
+            drawerOpen ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        />
 
         {/* `inert` (not just translate-x) while closed: a drawer parked
             off-screen still holds ~20 focusable nav items, and without this
@@ -104,8 +106,8 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
         <div
           data-desktop-sidebar
           inert={isMobile && !drawerOpen ? true : undefined}
-          className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl max-md:transition-transform max-md:duration-200 max-md:ease-out ${
-            drawerOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
+          className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl max-md:transition-[transform,visibility] max-md:duration-200 max-md:ease-out ${
+            drawerOpen ? "max-md:translate-x-0" : "max-md:invisible max-md:-translate-x-full"
           }`}
         >
           {sidebar}
@@ -121,7 +123,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
               onClick={() => setDrawerOpen(true)}
               aria-label={t("Open navigation")}
               aria-expanded={drawerOpen}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-muted/55 hover:text-[var(--foreground)] active:bg-muted/55"
             >
               <Menu size={18} strokeWidth={1.7} />
             </button>

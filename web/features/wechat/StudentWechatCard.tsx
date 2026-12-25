@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link2, Plus, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { inputClass, subPanelClass } from "@/components/settings/shared";
@@ -30,10 +30,16 @@ const ERROR = "text-[12.5px] leading-relaxed text-red-600 dark:text-red-400";
  *
  * 外观沿用官方：卡片和同一页的其他卡片一样；里面的行、说明字号、状态点、按钮和
  * 二维码面板都是官方设置页、官方扫码面板的写法（见 `./ui.tsx`）。
+ *
+ * `onSettled`：有没有这张卡片已经知道了（或读不到），账号页等它，好把几张卡片一起放出来。
  */
-export function StudentWechatCard() {
+export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}) {
   const { t, i18n } = useTranslation();
-  const { overview, reload } = useWechatOverview();
+  const { overview, failed, reload } = useWechatOverview();
+  const settled = overview !== null || failed;
+  useEffect(() => {
+    if (settled) onSettled?.();
+  }, [settled, onSettled]);
   const [guardianTick, setGuardianTick] = useState(false);
   const [parentLabel, setParentLabel] = useState("");
   const [removeTarget, setRemoveTarget] = useState<WechatBot | null>(null);
@@ -50,6 +56,7 @@ export function StudentWechatCard() {
   const studentBot = overview.bots.find((bot) => bot.role === "student") ?? null;
   const parents = overview.bots.filter((bot) => bot.role === "parent");
   const flowRole = binding.flow?.args.role ?? null;
+  const starting = binding.startingArgs;
   const needGuardian = overview.guardian_confirmation_needed;
   const parentRoom = parents.length < overview.max_parent_bots;
 
@@ -139,7 +146,7 @@ export function StudentWechatCard() {
 
   return (
     <section
-      className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
+      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
       data-testid="wechat-card"
     >
       <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Study on WeChat")}</h2>
@@ -165,7 +172,12 @@ export function StudentWechatCard() {
                 : studentRescan && flowRole !== "student"
                   ? (
                       <>
-                        <Button onClick={() => connectStudent(studentRescan)} loading={binding.starting} className={BUTTON_SIZE}>
+                        <Button
+                          onClick={() => connectStudent(studentRescan)}
+                          loading={starting?.role === "student"}
+                          disabled={binding.starting}
+                          className={BUTTON_SIZE}
+                        >
                           {t("Scan again")}
                         </Button>
                         {disconnectButton(studentRescan, false)}
@@ -215,11 +227,15 @@ export function StudentWechatCard() {
               </p>
             ) : null}
 
+            {/* 扫码面板出来时说明还留着，只收起勾选和按钮，下面少挪一点。 */}
+            {!studentBot ? (
+              <p className={cn(ROW_TEXT, "mt-1")}>
+                {t("After connecting, you can ask the tutor questions right in WeChat.")}
+              </p>
+            ) : null}
+
             {!studentBot && flowRole !== "student" ? (
               <>
-                <p className={cn(ROW_TEXT, "mt-1")}>
-                  {t("After connecting, you can ask the tutor questions right in WeChat.")}
-                </p>
                 {needGuardian ? (
                   <label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-[var(--border)] p-3 text-[13px] leading-relaxed text-[var(--foreground)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]">
                     <input
@@ -237,8 +253,8 @@ export function StudentWechatCard() {
                 ) : null}
                 <Button
                   onClick={() => connectStudent()}
-                  disabled={needGuardian && !guardianTick}
-                  loading={binding.starting && flowRole === null}
+                  disabled={binding.starting || (needGuardian && !guardianTick)}
+                  loading={starting?.role === "student"}
                   icon={<Link2 aria-hidden className="h-3.5 w-3.5" />}
                   className={cn(BUTTON_SIZE, "mt-3 w-full sm:w-auto")}
                 >
@@ -278,7 +294,12 @@ export function StudentWechatCard() {
                     actions={
                       <>
                         {bot.state === "needs_rescan" && flowRole !== "parent" ? (
-                          <Button onClick={() => connectParent(bot)} disabled={binding.starting} className={BUTTON_SIZE}>
+                          <Button
+                            onClick={() => connectParent(bot)}
+                            loading={starting?.replaceBotId === bot.id}
+                            disabled={binding.starting}
+                            className={BUTTON_SIZE}
+                          >
                             {t("Scan again")}
                           </Button>
                         ) : null}
@@ -335,7 +356,8 @@ export function StudentWechatCard() {
               <Button
                 type="submit"
                 variant="secondary"
-                loading={binding.starting}
+                loading={starting?.role === "parent" && !starting.replaceBotId}
+                disabled={binding.starting}
                 icon={<Plus aria-hidden className="h-3.5 w-3.5" />}
                 className={BUTTON_SIZE}
               >

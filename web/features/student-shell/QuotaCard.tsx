@@ -46,7 +46,7 @@ function Meter({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]/60"
+        className="h-1.5 overflow-hidden rounded-full bg-border/60"
       >
         <div
           className={`h-full rounded-full transition-[width] duration-300 ${barTone(percent, state)}`}
@@ -70,7 +70,7 @@ export function QuotaCard() {
   if (!view) {
     return (
       <div
-        className="rounded-xl border border-[var(--border)]/60 bg-[var(--background)]/50 p-3 text-[12.5px]"
+        className="rounded-xl border border-border/60 bg-background/50 p-3 text-[12.5px]"
         aria-busy={checking}
       >
         <p className="font-medium text-[var(--foreground)]">{t("Quota")}</p>
@@ -86,9 +86,19 @@ export function QuotaCard() {
             </button>
           </div>
         ) : (
-          <div className="mt-2 space-y-2" aria-hidden="true">
-            <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--muted)]/60" />
-            <div className="h-1.5 w-full animate-pulse rounded-full bg-[var(--muted)]/60" />
+          // 和加载好的卡片一样高：两条额度各一行字一条杠，再加一行到期日。
+          <div className="mt-2.5 space-y-2.5" aria-hidden="true">
+            {[0, 1].map((row) => (
+              <div key={row} className="animate-pulse">
+                <div className="mb-1 flex h-[1.5em] items-center">
+                  <div className="h-2.5 w-2/5 rounded bg-foreground/10" />
+                </div>
+                <div className="h-1.5 rounded-full bg-border/60" />
+              </div>
+            ))}
+            <div className="flex h-[1.5em] animate-pulse items-center">
+              <div className="h-2.5 w-1/2 rounded bg-foreground/10" />
+            </div>
           </div>
         )}
       </div>
@@ -98,7 +108,7 @@ export function QuotaCard() {
   const message = quotaMessage(view, t, i18n.language);
   const expires = formatQuotaDate(view.expiresAt, i18n.language);
   return (
-    <div className="space-y-2.5 rounded-xl border border-[var(--border)]/60 bg-[var(--background)]/50 p-3 text-[12.5px]">
+    <div className="space-y-2.5 rounded-xl border border-border/60 bg-background/50 p-3 text-[12.5px]">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-medium text-[var(--foreground)]">
           {view.planName ?? t("Quota")}

@@ -54,16 +54,16 @@ export function ParentView({ token }: { token: string }) {
     };
   }, [token, attempt]);
 
-  if (!t) return <div aria-busy="true" className="min-h-[60dvh]" />;
-
+  // 中文包没到时和取数时是同一副占位，只是还没有字：中间不留一段空白，像链接坏了。
+  const loading = !t || view.kind === "loading";
   return (
-    <main className="space-y-1" lang="zh">
+    <main className="space-y-1" lang={t ? "zh" : undefined} aria-busy={loading || undefined}>
       <div className="mb-6 flex justify-center">
-        <h1 className="sr-only">{t("Study record")}</h1>
+        {t ? <h1 className="sr-only">{t("Study record")}</h1> : null}
         <Wordmark height={24} />
       </div>
-      {view.kind === "loading" ? (
-        <div className="space-y-3" role="status" aria-label={t("Loading")}>
+      {!t || view.kind === "loading" ? (
+        <div className="space-y-3" role="status" aria-label={t ? t("Loading") : undefined}>
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-40 w-full" />
           <Skeleton className="h-40 w-full" />
@@ -92,7 +92,9 @@ export function ParentView({ token }: { token: string }) {
           }
         />
       ) : (
-        <Report data={view.data} t={t} />
+        <div className="dt-detail-in space-y-1">
+          <Report data={view.data} t={t} />
+        </div>
       )}
     </main>
   );
@@ -110,7 +112,7 @@ function Notice({
   return (
     <section
       role="status"
-      className="rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-5 py-6 text-center"
+      className="dt-detail-in rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-5 py-6 text-center"
     >
       <h2 className="text-[14px] font-semibold text-[var(--foreground)]">{title}</h2>
       <p className="mt-2 text-[13px] leading-relaxed text-[var(--muted-foreground)]">{body}</p>

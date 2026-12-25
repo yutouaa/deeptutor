@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
 import { StudentSignupForm } from "@/features/student-shell/SignupForm";
+import { Skeleton } from "@/shared/ui";
 import {
   register,
   checkIsFirstUser,
@@ -73,7 +74,9 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="w-full max-w-[480px]">
+    // On phones the page is as tall as the screen (less the layout's padding), so it
+    // starts at the top: the logo stays where it is when the form replaces the placeholder.
+    <div className="min-h-[calc(100dvh-5rem)] w-full max-w-[480px] sm:min-h-0">
       {/* Logo / Title */}
       <div className="text-center mb-8">
         <h1 className="flex justify-center">
@@ -84,8 +87,16 @@ export default function RegisterPage() {
         </p>
       </div>
 
+      {/* Shaped like the sign-up form: its card and the notice under it. */}
+      {checkingFirst ? (
+        <div role="status" aria-label={t("Loading…")} className="space-y-4">
+          <Skeleton className="h-[26rem] rounded-2xl" />
+          <Skeleton className="h-56 rounded-2xl" />
+        </div>
+      ) : (
+      <div className="dt-detail-in">
       {/* First-user notice */}
-      {!checkingFirst && isFirst && (
+      {isFirst && (
         <div className="mb-4 rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-3 text-sm text-blue-600 dark:text-blue-400">
           <strong>{t("First user:")}</strong>{" "}
           {t(
@@ -97,17 +108,17 @@ export default function RegisterPage() {
       {/* After the first administrator, sign-up is the student form when the
           administrator switched it on. Otherwise the server refuses sign-ups, so a
           form would only ever end in an error and the page says who to ask. */}
-      {!checkingFirst && !isFirst && signupMode !== "closed" && (
+      {!isFirst && signupMode !== "closed" && (
         <StudentSignupForm mode={signupMode} initialInviteCode={linkedCode} />
       )}
-      {!checkingFirst && !isFirst && signupMode === "closed" && (
+      {!isFirst && signupMode === "closed" && (
         <div className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm text-[var(--muted-foreground)]">
           {t("Accounts are created by your administrator. Ask them for an account, or to reset a forgotten password.")}
         </div>
       )}
 
       {/* Card */}
-      {!checkingFirst && isFirst && (
+      {isFirst && (
       <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-sm px-8 py-8">
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Email or username */}
@@ -208,6 +219,8 @@ export default function RegisterPage() {
             {loading ? t("Creating account…") : t("Create account")}
           </button>
         </form>
+      </div>
+      )}
       </div>
       )}
 

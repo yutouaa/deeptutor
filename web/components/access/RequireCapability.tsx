@@ -40,6 +40,16 @@ export function LockedFeatureNotice({
   );
 }
 
+/** Access is still being read: neither the page nor the lock, just quiet. */
+export function AccessPending() {
+  const { t } = useTranslation();
+  return (
+    <div aria-busy="true" className="h-full bg-[var(--background)]">
+      <span className="sr-only">{t("Loading...")}</span>
+    </div>
+  );
+}
+
 /**
  * Renders {children} only when the user has the required capability; otherwise
  * renders the locked notice. Pass capability=null to never gate.
@@ -51,7 +61,8 @@ export function RequireCapability({
   capability: Capability | null;
   children: React.ReactNode;
 }) {
-  const { has } = useCapabilityAccess();
+  const { has, loading } = useCapabilityAccess();
+  if (capability && loading) return <AccessPending />;
   if (capability && !has(capability)) {
     return <LockedFeatureNotice capability={capability} />;
   }

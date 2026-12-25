@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { fetchCapabilityCatalog } from "./api";
+import { fetchCapabilityCatalog, peekCapabilityCatalog } from "./api";
 import type { CapabilityDescriptor } from "./model";
 import {
   mergeCapabilityPresentations,
@@ -21,10 +21,17 @@ function fallbackDescriptors(): CapabilityDescriptor[] {
   ];
 }
 
+function orFallback(catalog: CapabilityDescriptor[] | undefined) {
+  return catalog?.length ? catalog : fallbackDescriptors();
+}
+
 export function useCapabilityCatalog() {
-  const [descriptors, setDescriptors] =
-    useState<CapabilityDescriptor[]>(fallbackDescriptors);
-  const [isLoading, setIsLoading] = useState(true);
+  // Start from the last known catalog: the chat page remounts whenever its
+  // address changes, and the chat-only fallback would drop the mode row.
+  const [descriptors, setDescriptors] = useState<CapabilityDescriptor[]>(() =>
+    orFallback(peekCapabilityCatalog()),
+  );
+  const [isLoading, setIsLoading] = useState(() => !peekCapabilityCatalog());
   const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
@@ -32,7 +39,7 @@ export function useCapabilityCatalog() {
     void fetchCapabilityCatalog()
       .then((next) => {
         if (cancelled) return;
-        setDescriptors(next.length > 0 ? next : fallbackDescriptors());
+        setDescriptors(orFallback(next));
         setError(null);
       })
       .catch((reason: unknown) => {

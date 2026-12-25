@@ -357,6 +357,20 @@ describe("the register page", () => {
     });
   }
 
+  it("shows a placeholder, and the way to sign in, until it knows which page to draw", async () => {
+    mocks.fetch.mockReturnValue(new Promise(() => undefined));
+    await mountPage();
+    expect(screen.getByRole("status", { name: "Loading…" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByText(/created by your administrator/i)).toBeNull();
+
+    cleanup();
+    serve({ mode: "invite" });
+    await mountPage();
+    await screen.findByLabelText("Invite code");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("offers the student form when the administrator switched sign-up on", async () => {
     serve({ mode: "invite" });
     await mountPage();
@@ -402,6 +416,14 @@ describe("the sign-in page", () => {
     const link = await screen.findByRole("link", { name: "Create account" });
     expect(link.getAttribute("href")).toBe("/register");
     expect(screen.queryByText(/Accounts are created by your administrator/)).toBeNull();
+  });
+
+  it("does not guess the sign-up line before the server has answered", async () => {
+    mocks.fetch.mockReturnValue(new Promise(() => undefined));
+    await mountLogin();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.queryByText(/Accounts are created by your administrator/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
   });
 
   it("keeps saying who to ask while sign-up is closed", async () => {

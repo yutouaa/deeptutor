@@ -32,6 +32,8 @@ import {
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
 import { readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
+import { notify } from "@/lib/notifications";
+import { useConfirm } from "@/components/ui/useConfirm";
 
 // 聊天状态每来一段字就变一次，这个组件会跟着重跑；侧栏本身只在给它的东西真的变了时才重画。
 const SidebarView = memo(LayoutSidebarShell);
@@ -63,7 +65,11 @@ export default function WorkspaceSidebar() {
   const [readingCollections, setReadingCollections] = useState<
     ReadingCollectionLabel[]
   >([]);
-  const [loadingSessions, setLoadingSessions] = useState(false);
+  // Loading from the first frame: an empty list that has not been read yet is
+  // not "No conversations yet", and neither is one that failed to load.
+  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
   const selectedSessionIdRef = useRef(selectedSessionId);
@@ -96,8 +102,12 @@ export default function WorkspaceSidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      setSessionsFailed(false);
     } catch (error) {
       console.error("Failed to load sessions", error);
+      if (request === refreshRequestRef.current) {
+        setSessionsFailed(!hasLoadedSessionsRef.current);
+      }
     } finally {
       if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
@@ -218,9 +228,20 @@ export default function WorkspaceSidebar() {
 
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
-      if (!window.confirm(t("Permanently delete this chat and its tutor threads? This cannot be undone."))) return;
+      const confirmed = await confirm({
+        title: t("Delete chat"),
+        body: t("Permanently delete this chat and its tutor threads? This cannot be undone."),
+        confirmLabel: t("Delete"),
+        tone: "danger",
+      });
+      if (!confirmed) return;
       const deleted = sessions.find(item => item.session_id === sessionId);
-      await deleteSession(sessionId, sessionWorkspaceId(deleted));
+      try {
+        await deleteSession(sessionId, sessionWorkspaceId(deleted));
+      } catch (error) {
+        notify(error instanceof Error ? error.message : t("Couldn't delete this chat"), { tone: "error" });
+        return;
+      }
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
@@ -238,7 +259,7 @@ export default function WorkspaceSidebar() {
         );
       }
     },
-    [cancelSessionTurn, newSession, router, t, sessions],
+    [cancelSessionTurn, confirm, newSession, router, t, sessions],
   );
 
   const handleOrganizeSession = useCallback(
@@ -268,6 +289,7 @@ export default function WorkspaceSidebar() {
   );
 
   return (
+    <>
     <SidebarView
       showSessions
       sessions={liveSessions}
@@ -276,6 +298,8 @@ export default function WorkspaceSidebar() {
       readingCollections={readingCollections}
       activeSessionId={selectedSessionId}
       loadingSessions={loadingSessions}
+      sessionsFailed={sessionsFailed}
+      onRetrySessions={refreshSessions}
       onNewChat={handleNewChat}
       onStartMode={handleStartMode}
       onSelectSession={handleSelectSession}
@@ -284,5 +308,7 @@ export default function WorkspaceSidebar() {
       onOrganizeSession={handleOrganizeSession}
       footerSlot={accountFooter}
     />
+    {confirmDialog}
+    </>
   );
 }
