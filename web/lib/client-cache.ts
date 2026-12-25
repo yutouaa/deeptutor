@@ -13,12 +13,20 @@ interface CacheOptions {
   force?: boolean;
 }
 
-/** A synchronous, workspace-scoped snapshot for views re-entered during SPA navigation. */
-export function readClientCache<T>(key: string): T | undefined {
+/**
+ * A synchronous, workspace-scoped snapshot for views re-entered during SPA navigation.
+ *
+ * `stale` also returns an expired answer: for a view that paints it first and
+ * refreshes behind it. Invalidated entries and other accounts' are gone either way.
+ */
+export function readClientCache<T>(
+  key: string,
+  { stale = false }: { stale?: boolean } = {},
+): T | undefined {
   if (typeof window === "undefined") return undefined;
   const cached = clientCache.get(`${key}:workspace=${activeWorkspaceId()}`) as
     CacheEntry<T> | undefined;
-  return cached && cached.expiresAt > Date.now() ? cached.data : undefined;
+  return cached && (stale || cached.expiresAt > Date.now()) ? cached.data : undefined;
 }
 
 export async function withClientCache<T>(
