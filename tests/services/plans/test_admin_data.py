@@ -99,7 +99,7 @@ def world(plan_store, template, clock, tmp_path, monkeypatch):
     monkeypatch.setattr("deeptutor.multi_user.identity.list_user_info", lambda: list(users))
     monkeypatch.setattr(student_experience, "_usage_db", lambda name: tmp_path / name / "u.sqlite3")
     monkeypatch.setattr(
-        "deeptutor.services.study_summary._student_chat_db", lambda name: tmp_path / name / "c.db"
+        "deeptutor.services.study_summary.student_chat_db", lambda name: tmp_path / name / "c.db"
     )
     monkeypatch.setattr("deeptutor.multi_user.parent_links.links_dir", lambda: tmp_path / "links")
     monkeypatch.setattr("deeptutor.multi_user.wechat_bindings.list_bots", lambda **_: [])

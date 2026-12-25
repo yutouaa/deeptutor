@@ -666,7 +666,17 @@ class TurnExecutor:
                 ),
             )
             memory_context = ""
-            if memory_references:
+            if current_user_is_student():
+                # 学生不用勾选：AI 替他整理的薄弱点和常错题型每轮都带上（services/student_memory）。
+                from deeptutor.multi_user.context import get_current_user
+                from deeptutor.services.student_memory.prompt import learning_notes_prompt
+
+                memory_context = learning_notes_prompt(
+                    get_current_user().id,
+                    str(payload.get("language", "en") or "en"),
+                    capability=capability_name or "chat",
+                )
+            elif memory_references:
                 require_module("memory")
                 from deeptutor.services.memory import get_memory_store
 

@@ -30,12 +30,13 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr("deeptutor.multi_user.identity.list_user_info", lambda: accounts)
     monkeypatch.setattr(experience, "_usage_db", lambda account: tmp_path / account / "u.sqlite3")
 
-    def call(account, *, turn="", at=None, **usage):
+    def call(account, *, turn="", at=None, source="", **usage):
         record_call(
             tmp_path / account / "u.sqlite3",
             {"call_id": uuid4().hex, **usage},
             started_at=clock[0] if at is None else at,
             turn_id=turn,
+            source=source,
         )
 
     def ask(account, *, wait=None, total=10.0, status="completed", relays=("a",), ago=3600.0):
@@ -128,6 +129,8 @@ def test_cache_hits_are_weighed_by_tokens_and_unknown_stays_unknown(world):
     world.call("calm", prompt_tokens=1000, cache_read_input_tokens=0)
     world.call("calm", prompt_tokens=9000)  # 没报缓存的那次不拉低比例
     world.call("unlucky", prompt_tokens=5000)
+    # 后台整理学习笔记每次都是新内容，不是学生的提问，不算进来。
+    world.call("calm", source="student_memory", prompt_tokens=8000, cache_read_input_tokens=0)
     built, students = world.report()
     assert students["calm"].cache_hit_rate == pytest.approx(0.675)
     assert students["unlucky"].cache_hit_rate is None

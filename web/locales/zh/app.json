@@ -7904,5 +7904,22 @@
   "{{n}} accounts now.": "现在有 {{n}} 个账号。",
   "{{n}} times": "{{n}} 次",
   "“Before” is the {{days}} days before this period, counted up to the same time of day. Tokens and cost also include calls the app makes by itself, such as titles and suggestions.": "「上一期」是再往前 {{days}} 天，也只算到同一个时刻。起标题、出建议这类自动发的调用也算在 Token 和费用里。",
-  "The final usage of {{n}} calls was never reported, so their tokens and cost are not included.": "有 {{n}} 次调用没读到最终用量，Token 和费用没有算进去。"
+  "The final usage of {{n}} calls was never reported, so their tokens and cost are not included.": "有 {{n}} 次调用没读到最终用量，Token 和费用没有算进去。",
+  "What the AI remembers about your learning": "AI 记得的学习情况",
+  "The AI picks up where you get stuck from your questions and practice, and pays extra attention there next time. Parents cannot see this.": "AI 会从你的提问和练习里记下容易卡住的地方，下次讲题、出题时多留意。家长看不到这些内容。",
+  "Nothing noted yet. It fills in by itself after you ask and practise for a while.": "还没有记下什么。多问几道题、做几次练习，这里会自己多出来。",
+  "Each update uses a little of your quota. It waits when less than 20% of this week's is left.": "每次整理会用掉一点你的额度，本周额度剩不到两成时先不整理。",
+  "This is switched off: the AI no longer adds to these notes or uses them. You can delete what is left. Parents cannot see this.": "这个功能现在关着：AI 不再记新的，讲题、出题时也不会用到下面这些，你可以把它们删掉。家长看不到这些内容。",
+  "Where you get stuck": "容易卡住的地方",
+  "Question types you often miss": "常做错的题型",
+  "Getting better": "在进步",
+  "Forget": "删掉",
+  "Forget: {{what}}": "删掉：{{what}}",
+  "Forget everything": "全部删掉",
+  "Forget this one?": "让 AI 忘掉这一条？",
+  "Forget everything?": "让 AI 全部忘掉？",
+  "The AI will no longer use any of these when it teaches you.": "以后讲题、出题时，AI 不再参考这些内容。",
+  "The AI notes where you get stuck, from your questions and practice, to teach you better next time. This uses a little of your quota. You can see and delete these notes on the My account page.": "AI 会从你的提问和练习里记下容易卡住的地方，下次讲得更对路，整理时会用掉一点你的额度。这些内容可以在「我的账号」页查看和删除。",
+  "Student learning notes": "学生的学习情况",
+  "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default.": "从每个学生最近的提问和练习里，整理他的薄弱点和常错题型。扣学生自己的点数；选的模型不在他的套餐里时，用套餐的默认模型。"
 }

@@ -983,6 +983,10 @@ _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
     ("PUT", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/grade"),
     ("GET", "/api/auth/profile/parent-link"),
+    # 自己的学习情况：处理函数里再核对是学生本人的账号。
+    ("GET", "/api/auth/profile/learning-notes"),
+    ("DELETE", "/api/auth/profile/learning-notes"),
+    ("DELETE", "/api/auth/profile/learning-notes/{note_id}"),
     ("POST", "/api/auth/device/heartbeat"),
     ("POST", "/api/auth/session-handoff"),
 }
