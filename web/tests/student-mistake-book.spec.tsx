@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MistakeBook } from "@/features/student-shell/mistakes/MistakeBook";
 
@@ -91,6 +91,9 @@ beforeEach(() => {
   mocks.loadMath.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
+// 卡片淡出、下面的滑上来一共不到 0.4 秒，走的是真的计时器。等它走完再收场，不然页面环境已经拆了，
+// 它才回来改状态，整批测试会以「window is not defined」收尾（在 CI 上出现过）。
+afterAll(() => new Promise((resolve) => setTimeout(resolve, 450)));
 
 describe("MistakeBook", () => {
   it("lists the wrong answers to review and counts both columns", async () => {

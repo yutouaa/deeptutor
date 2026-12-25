@@ -24,14 +24,15 @@ function Labels() {
   )
 }
 
-it('renders the modern UI by default and switches slots and tokens together', () => {
+it('renders the modern UI by default and switches slots and tokens together', async () => {
   render(<><LayoutSidebarShell /><Labels /></>)
   expect(screen.getByText('modern sidebar')).toBeInTheDocument()
   expect(screen.getByText('navigation.resources / Auto / Deep Solve')).toBeInTheDocument()
 
   act(() => writeStoredUiLayout('classic'))
 
-  expect(screen.getByText('classic sidebar')).toBeInTheDocument()
+  // 经典侧栏是换过去的时候才下载的。
+  expect(await screen.findByText('classic sidebar')).toBeInTheDocument()
   expect(screen.queryByText('modern sidebar')).not.toBeInTheDocument()
   expect(screen.getByText('Learning Space / Chat / Deep Solve')).toBeInTheDocument()
   expect(document.documentElement).toHaveAttribute('data-ui-layout', 'classic')
