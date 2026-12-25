@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminShell } from "@/components/admin/AdminShell";
 
-// 管理员壳：手机上侧栏变成顶栏，但 DOM 只有一套（一个导航地标、四个入口），
+// 管理员壳：手机上侧栏变成顶栏，但 DOM 只有一套（一个导航地标、八个入口），
 // 当前所在的栏目用 aria-current 标出来，非管理员和未登录的人进不去。
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the admin shell", () => {
-  it("has one navigation landmark with the seven admin sections and the page body", async () => {
+  it("has one navigation landmark with the eight admin sections and the page body", async () => {
     await mount("/admin");
 
     const navs = screen.getAllByRole("navigation");
@@ -55,6 +55,7 @@ describe("the admin shell", () => {
     expect(navs[0].getAttribute("aria-label")).toBe("Admin navigation");
     expect(within(navs[0]).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
       "/admin",
+      "/admin/data",
       "/admin/users",
       "/admin/signup",
       "/admin/access",

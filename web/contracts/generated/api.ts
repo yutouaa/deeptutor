@@ -7230,6 +7230,57 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/plans/admin/data": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Data Overview */
+    readonly get: operations["data_overview_api_plans_admin_data_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/plans/admin/data/export": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Export Data */
+    readonly get: operations["export_data_api_plans_admin_data_export_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/plans/admin/data/students/{account_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Student Data */
+    readonly get: operations["student_data_api_plans_admin_data_students__account_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/plans/admin/experience": {
     readonly parameters: {
       readonly query?: never;
@@ -15356,6 +15407,34 @@ export interface components {
        */
       readonly target_workspace_id: string;
     };
+    /** DataOverview */
+    readonly DataOverview: {
+      /** Daily */
+      readonly daily: readonly components["schemas"]["OverviewDay"][];
+      /** Days */
+      readonly days: number;
+      /** Disabled */
+      readonly disabled: number;
+      /** End Date */
+      readonly end_date: string;
+      /** Generated At */
+      readonly generated_at: string;
+      /** Models */
+      readonly models: readonly components["schemas"]["UsageShare"][];
+      /** Modes */
+      readonly modes: readonly components["schemas"]["ModeCount"][];
+      readonly previous: components["schemas"]["OverviewNumbers"];
+      /** Relays */
+      readonly relays: readonly components["schemas"]["UsageShare"][];
+      readonly removed: components["schemas"]["UsageNumbers"] | null;
+      /** Rows */
+      readonly rows: readonly components["schemas"]["StudentRow"][];
+      /** Start Date */
+      readonly start_date: string;
+      /** Students */
+      readonly students: number;
+      readonly total: components["schemas"]["OverviewNumbers"];
+    };
     /** DedupRequest */
     readonly DedupRequest: {
       /** Iterations */
@@ -17298,6 +17377,16 @@ export interface components {
        */
       readonly model_version: "pipeline" | "vlm";
     };
+    /** ModeCount */
+    readonly ModeCount: {
+      /**
+       * Mode
+       * @enum {string}
+       */
+      readonly mode: "chat" | "deep_solve" | "deep_question";
+      /** Questions */
+      readonly questions: number;
+    };
     /** ModelCapabilitiesQuery */
     readonly ModelCapabilitiesQuery: {
       /**
@@ -17861,6 +17950,62 @@ export interface components {
        * @default null
        */
       readonly url: string | null;
+    };
+    /** OverviewDay */
+    readonly OverviewDay: {
+      /** Active Students */
+      readonly active_students: number;
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Consumed Units */
+      readonly consumed_units: string;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Date */
+      readonly date: string;
+      /** Failed */
+      readonly failed: number;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** New Students */
+      readonly new_students: number;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Questions */
+      readonly questions: number;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
+    };
+    /** OverviewNumbers */
+    readonly OverviewNumbers: {
+      /** Active Students */
+      readonly active_students: number;
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Consumed Units */
+      readonly consumed_units: string;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Failed */
+      readonly failed: number;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** New Students */
+      readonly new_students: number;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Questions */
+      readonly questions: number;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
     };
     /** PageChatSessionRequest */
     readonly PageChatSessionRequest: {
@@ -19526,6 +19671,62 @@ export interface components {
        */
       readonly todo: string;
     };
+    /** StudentData */
+    readonly StudentData: {
+      /** Daily */
+      readonly daily: readonly components["schemas"]["StudentDay"][];
+      /** Days */
+      readonly days: number;
+      /** End Date */
+      readonly end_date: string;
+      readonly experience: components["schemas"]["StudentExperience"];
+      /** Generated At */
+      readonly generated_at: string;
+      /** Models */
+      readonly models: readonly components["schemas"]["UsageShare"][];
+      /** Modes */
+      readonly modes: readonly components["schemas"]["ModeCount"][];
+      /** Must Change Password */
+      readonly must_change_password: boolean;
+      /** Parent Link */
+      readonly parent_link: boolean | null;
+      readonly plan: components["schemas"]["PlanSnapshot"];
+      readonly previous: components["schemas"]["UsageNumbers"];
+      /** Previous Active Days */
+      readonly previous_active_days: number;
+      /** Relays */
+      readonly relays: readonly components["schemas"]["UsageShare"][];
+      /** Start Date */
+      readonly start_date: string;
+      readonly student: components["schemas"]["StudentRow"];
+      readonly study: components["schemas"]["StudyNumbers"] | null;
+      readonly wechat: components["schemas"]["WechatNumbers"] | null;
+    };
+    /** StudentDay */
+    readonly StudentDay: {
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Consumed Units */
+      readonly consumed_units: string;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Date */
+      readonly date: string;
+      /** Failed */
+      readonly failed: number;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Questions */
+      readonly questions: number;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
+    };
     /** StudentExperience */
     readonly StudentExperience: {
       /** Account Id */
@@ -19564,6 +19765,52 @@ export interface components {
     readonly StudentGradeRequest: {
       /** Grade */
       readonly grade?: number | null;
+    };
+    /** StudentRow */
+    readonly StudentRow: {
+      /** Account Id */
+      readonly account_id: string;
+      /** Active Days */
+      readonly active_days: number;
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Consumed Units */
+      readonly consumed_units: string;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Created At */
+      readonly created_at: string;
+      /** Disabled */
+      readonly disabled: boolean;
+      /** Failed */
+      readonly failed: number;
+      /** Grade */
+      readonly grade: number | null;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** Last Asked At */
+      readonly last_asked_at: string | null;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Questions */
+      readonly questions: number;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
+      /** Username */
+      readonly username: string;
+    };
+    /** StudyNumbers */
+    readonly StudyNumbers: {
+      /** Answered */
+      readonly answered: number;
+      /** First Try */
+      readonly first_try: number;
+      /** Full Solutions */
+      readonly full_solutions: number;
     };
     /** SubagentMessageRequest */
     readonly SubagentMessageRequest: {
@@ -20915,6 +21162,53 @@ export interface components {
        */
       readonly workspace_title: string;
     };
+    /** UsageNumbers */
+    readonly UsageNumbers: {
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Consumed Units */
+      readonly consumed_units: string;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Failed */
+      readonly failed: number;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Questions */
+      readonly questions: number;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
+    };
+    /**
+     * UsageShare
+     * @description 一个模型或一家中转站在这段时间里的用量。
+     */
+    readonly UsageShare: {
+      /** Cached Tokens */
+      readonly cached_tokens: number | null;
+      /** Calls */
+      readonly calls: number;
+      /** Cost Cny */
+      readonly cost_cny: string | null;
+      /** Cost Unknown */
+      readonly cost_unknown: number;
+      /** Input Tokens */
+      readonly input_tokens: number | null;
+      /** Key */
+      readonly key: string;
+      /** Label */
+      readonly label: string;
+      /** Output Tokens */
+      readonly output_tokens: number | null;
+      /** Tokens Unknown */
+      readonly tokens_unknown: number;
+    };
     /** UsageStatistics */
     readonly UsageStatistics: {
       /** Active Days */
@@ -21228,6 +21522,15 @@ export interface components {
       readonly source_id: string;
       /** State */
       readonly state: string;
+    };
+    /** WechatNumbers */
+    readonly WechatNumbers: {
+      /** Parents */
+      readonly parents: number;
+      /** Parents Waiting */
+      readonly parents_waiting: number;
+      /** Student */
+      readonly student: string | null;
     };
     /** WeekSnapshot */
     readonly WeekSnapshot: {
@@ -21547,6 +21850,7 @@ export type SchemaCreateWorkspacePayload =
 export type SchemaDailyUsage = components["schemas"]["DailyUsage"];
 export type SchemaDataMigrationPayload =
   components["schemas"]["DataMigrationPayload"];
+export type SchemaDataOverview = components["schemas"]["DataOverview"];
 export type SchemaDedupRequest = components["schemas"]["DedupRequest"];
 export type SchemaDeepDiveRequest = components["schemas"]["DeepDiveRequest"];
 export type SchemaDeeptutorApiRoutersBookProgressRequest =
@@ -21732,6 +22036,7 @@ export type SchemaMinerUModelDownloadPayload =
   components["schemas"]["MinerUModelDownloadPayload"];
 export type SchemaMinerUSettingsUpdate =
   components["schemas"]["MinerUSettingsUpdate"];
+export type SchemaModeCount = components["schemas"]["ModeCount"];
 export type SchemaModelCapabilitiesQuery =
   components["schemas"]["ModelCapabilitiesQuery"];
 export type SchemaModelIdentity = components["schemas"]["ModelIdentity"];
@@ -21767,6 +22072,8 @@ export type SchemaOrganizeNotesRequest =
   components["schemas"]["OrganizeNotesRequest"];
 export type SchemaOutgoingAttachment =
   components["schemas"]["OutgoingAttachment"];
+export type SchemaOverviewDay = components["schemas"]["OverviewDay"];
+export type SchemaOverviewNumbers = components["schemas"]["OverviewNumbers"];
 export type SchemaPageChatSessionRequest =
   components["schemas"]["PageChatSessionRequest"];
 export type SchemaPageIndexConfigUpdate =
@@ -21949,10 +22256,14 @@ export type SchemaSoulTemplateUpdateRequest =
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
+export type SchemaStudentData = components["schemas"]["StudentData"];
+export type SchemaStudentDay = components["schemas"]["StudentDay"];
 export type SchemaStudentExperience =
   components["schemas"]["StudentExperience"];
 export type SchemaStudentGradeRequest =
   components["schemas"]["StudentGradeRequest"];
+export type SchemaStudentRow = components["schemas"]["StudentRow"];
+export type SchemaStudyNumbers = components["schemas"]["StudyNumbers"];
 export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
 export type SchemaSubagentSettingsPayload =
@@ -22048,6 +22359,8 @@ export type SchemaUploadConflictBody =
 export type SchemaUpsertEntryRequest =
   components["schemas"]["UpsertEntryRequest"];
 export type SchemaUrlImportRequest = components["schemas"]["UrlImportRequest"];
+export type SchemaUsageNumbers = components["schemas"]["UsageNumbers"];
+export type SchemaUsageShare = components["schemas"]["UsageShare"];
 export type SchemaUsageStatistics = components["schemas"]["UsageStatistics"];
 export type SchemaUsageTotals = components["schemas"]["UsageTotals"];
 export type SchemaUserInfo = components["schemas"]["UserInfo"];
@@ -22072,6 +22385,7 @@ export type SchemaWebSourceScheduleUpdate =
   components["schemas"]["WebSourceScheduleUpdate"];
 export type SchemaWebSourceSyncJobInfo =
   components["schemas"]["WebSourceSyncJobInfo"];
+export type SchemaWechatNumbers = components["schemas"]["WechatNumbers"];
 export type SchemaWeekSnapshot = components["schemas"]["WeekSnapshot"];
 export type SchemaWhiteboardPinRequest =
   components["schemas"]["WhiteboardPinRequest"];
@@ -38167,6 +38481,111 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly data_overview_api_plans_admin_data_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly days?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["DataOverview"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly export_data_api_plans_admin_data_export_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly days?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly student_data_api_plans_admin_data_students__account_id__get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly days?: number;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly account_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["StudentData"];
         };
       };
       /** @description Validation Error */

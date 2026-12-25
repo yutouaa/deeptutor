@@ -158,13 +158,17 @@ describe("the admin overview", () => {
   it("sends each student to the plan page that fits their state", async () => {
     await mount();
 
-    const link = (name: string) => screen.getByText(name).closest("li")!.querySelector("a")!;
+    const card = (name: string) => screen.getByText(name).closest("li")!;
+    const link = (name: string) => card(name).querySelector<HTMLAnchorElement>('a[href^="/admin/plans"]')!;
     expect(link("chenjie").textContent).toBe("Set up a plan");
     expect(link("lihua").textContent).toBe("Add points or renew");
     expect(link("xiaoming").textContent).toBe("Plan details");
     expect(link("xiaoming").getAttribute("href")).toBe("/admin/plans?account=u1");
     // A disabled account has nothing to set up.
-    expect(screen.getByText("student2").closest("li")!.querySelector("a")).toBeNull();
+    expect(link("student2")).toBeNull();
+    // Every name, disabled or not, opens everything about that student.
+    expect(screen.getByRole("link", { name: "xiaoming" }).getAttribute("href")).toBe("/admin/data/u1");
+    expect(screen.getByRole("link", { name: "student2" }).getAttribute("href")).toMatch(/^\/admin\/data\//);
   });
 
   it("counts students, plans in force and what needs action", async () => {

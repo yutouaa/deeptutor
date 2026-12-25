@@ -88,6 +88,9 @@ jobs:
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
             deeptutor/services/study_summary.py \
+            deeptutor/services/student_experience.py \
+            deeptutor/services/admin_data.py \
+            deeptutor/services/admin_data_export.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \
@@ -123,6 +126,9 @@ jobs:
             deeptutor/api/routers/parent_view.py \
             deeptutor/services/parent_view.py \
             deeptutor/services/study_summary.py \
+            deeptutor/services/student_experience.py \
+            deeptutor/services/admin_data.py \
+            deeptutor/services/admin_data_export.py \
             deeptutor/services/wechat \
             deeptutor/api/routers/wechat.py \
             scripts/backup_data.py \

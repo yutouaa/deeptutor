@@ -9,6 +9,9 @@
 data/
 !docs/data/
 !docs/data/**
+# 后台「数据总览」页的地址是 /admin/data，这个目录是网页代码
+!web/app/(admin)/admin/data/
+!web/app/(admin)/admin/data/**
 /multi-user/
 # Public user documentation lives in docs/; developer/agent docs live in docs-for-dev/.
 # Keep obsolete local notes and downloaded references out of the repository.
