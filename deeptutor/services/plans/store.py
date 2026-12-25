@@ -1218,10 +1218,10 @@ class PlanStore:
         return history
 
     def turn_log(self, since: float) -> list[dict]:
-        """``since``（时间戳）以来所有账号的提问，给后台的「学生体验」页用，同样没有内容。
+        """``since``（时间戳）以来所有账号的提问，给后台的「学生体验」「数据总览」用，同样没有内容。
 
-        「问题」和 ``turn_history`` 是同一个口径，另外带上回合号、结束时间和问过哪几家中转站
-        （``relays``，去重后按先后；空表示请求没发出去，比如点数不够）。
+        「问题」和 ``turn_history`` 是同一个口径，另外带上回合号、结束时间、是不是管理员自己问的，
+        和问过哪几家中转站（``relays``，去重后按先后；空表示请求没发出去，比如点数不够）。
         """
         start = iso(since)
         with self._transaction(write=False) as db:
@@ -1250,6 +1250,7 @@ class PlanStore:
             log.append(
                 {
                     "account_id": row["account_id"],
+                    "is_admin": bool(body.get("is_admin")),
                     "turn_id": body.get("turn_id") or "",
                     "started_at": body["started_at"],
                     "finished_at": body.get("finished_at"),
@@ -1262,6 +1263,17 @@ class PlanStore:
             )
         log.sort(key=lambda item: item["started_at"])
         return log
+
+    def last_asked(self) -> dict[str, str]:
+        """每个账号最近一次提问的开始时间（不限时间段）；没提过问的账号不在里面。"""
+        with self._transaction(write=False) as db:
+            rows = db.execute(
+                "SELECT account_id, MAX(json_extract(body, '$.started_at')) AS at FROM executions "
+                "WHERE json_extract(body, '$.source') = 'turn' "
+                "AND COALESCE(json_extract(body, '$.parent_operation_id'), '') = '' "
+                "GROUP BY account_id"
+            ).fetchall()
+        return {row["account_id"]: row["at"] for row in rows if row["at"]}
 
     def finish_execution(self, identity: BillingIdentity, state="settled") -> None:
         with self._transaction() as db:
@@ -2206,11 +2218,18 @@ class PlanStore:
             return {"meter_id": meter_id, "restored": True}
 
     def _billed_attempts(self, since: str | None, until: str | None) -> list[dict]:
-        # shortcut: 每次全表读 attempts 再在内存里筛，内测几千条以内足够；量大后改成带索引的列。
+        # shortcut: 没有时间索引，每次扫一遍 attempts，在库里先按开始时间筛掉大半再取出来
+        # （4 万次调用取最近 60 天约 0.3 秒）；量再大就改成带索引的列。
         start = _instant(since) if since else None
         end = _instant(until) if until else None
         with self._transaction(write=False) as db:
-            rows = [self._body(row) for row in db.execute("SELECT body FROM attempts")]
+            rows = [
+                self._body(row)
+                for row in db.execute(
+                    "SELECT body FROM attempts WHERE json_extract(body, '$.created_at') >= ?",
+                    ("" if start is None else iso(start),),
+                )
+            ]
         result = []
         for a in rows:
             if a.get("status") == "maintenance" or "rate" not in a:
@@ -2226,6 +2245,9 @@ class PlanStore:
         # 换家时放弃的那次不收学生点数，但对方可能照样收钱：成本按它自己的真实用量算，没读到就是未知。
         spent = a["waived"]["cost_units"] if "waived" in a else consumed
         ppc = a["rate"].get("provenance", {}).get("points_per_cny")
+        # 对方报的用量分成互不重叠的几类；没有最终用量（待核对、人工处理、换家后没读到）就是 None。
+        usage = a.get("usage")
+        cached = usage.get("cache_read", 0) if usage else None
         cost = None
         if a["status"] in {"settled", "released"} and spent is not None:
             if spent == 0:
@@ -2238,8 +2260,14 @@ class PlanStore:
             "account_id": a["account_id"],
             "profile_id": a["rate"]["profile_id"],
             "model_id": a["rate"]["model_id"],
+            "model_label": a["rate"].get("label") or "",
             "meter_id": a["rate"]["meter_id"],
             "status": a["status"],
+            "input_tokens": usage.get("input", 0) + cached + usage.get("cache_write", 0)
+            if usage
+            else None,
+            "cached_tokens": cached,
+            "output_tokens": usage.get("output", 0) + usage.get("reasoning", 0) if usage else None,
             "upper_bound_units": a["upper_bound_units"],
             "consumed_units": consumed,
             "cost": cost,
@@ -2253,6 +2281,7 @@ class PlanStore:
     def usage_summary(self, since: str | None, until: str | None, group_by: str) -> dict:
         """按学生/模型/中转站汇总；成本只在每条已结算尝试都有换算时才给出，否则为 None（未知）。
 
+        ``input_tokens`` 包含命中缓存的 ``cached_tokens``；三个 token 数只加读到最终用量的那些次。
         ``waived`` 是换家时放弃、没收学生点数的次数（也算在 ``released`` 里），读到用量的计入成本；
         ``waived_unknown`` 是其中不知道花了多少的，没有计入。
         """
@@ -2269,6 +2298,9 @@ class PlanStore:
                 "running": 0,
                 "waived": 0,
                 "waived_unknown": 0,
+                "input_tokens": 0,
+                "cached_tokens": 0,
+                "output_tokens": 0,
                 "consumed_units": 0,
                 "cost": Decimal(0),
             }
@@ -2282,6 +2314,8 @@ class PlanStore:
                 key = {"pending_reconciliation": "pending", "settled": "settled"}.get(status)
                 bucket[key or ("released" if status == "released" else "running")] += 1
                 bucket["consumed_units"] += row["consumed_units"]
+                for key in ("input_tokens", "cached_tokens", "output_tokens"):
+                    bucket[key] += row[key] or 0
                 if row["waived"]:
                     bucket["waived"] += 1
                     bucket["waived_unknown"] += row["cost"] is None
@@ -2305,6 +2339,16 @@ class PlanStore:
                 key=lambda g: -int(g["consumed_units"]),
             ),
         }
+
+    def call_log(self, since: float) -> list[dict]:
+        """``since``（时间戳）以来学生的每一次模型调用，从早到晚，给后台的「数据总览」用。
+
+        每行和 ``usage_attempts`` 一样（``cost`` 是 ``Decimal`` 元，``None`` 是未知）；
+        管理员自己的调用不计费、没有价格，不在里面。
+        """
+        rows = [self._usage_row(a) for a in self._billed_attempts(iso(since), None)]
+        rows.sort(key=lambda r: r["created_at"] or "")
+        return rows
 
     def usage_attempts(
         self,

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b159f575e9555d93266e647936268d7c3cf3677093e9413811971682136fb5a2",
+  "fingerprint": "f64201b03e9d2cec0ee8ea8f3cc28a2e7be950389c4dc009e5f5492f1493d3b3",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -173,6 +173,30 @@
       {
         "path": "/admin/experience",
         "name": "student_experience",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/data",
+        "name": "data_overview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/data/export",
+        "name": "export_data",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/data/students/{account_id}",
+        "name": "student_data",
         "kind": "http",
         "methods": [
           "GET"

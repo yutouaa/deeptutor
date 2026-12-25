@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, cn, Dialog, EmptyState, Field, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
-import type { StatusTone } from "@/shared/ui";
 import { inputClass, selectClass } from "@/components/settings/shared";
 import {
   attemptReasonKey, fetchDisabledMeters, fetchPendingAttempts, fetchRelayStatus, fetchUsageAttempts, fetchUsageSummary,
   formatCny, formatPoints, meterReasonHint, planErrorKey, reconcileOperation, resolvePendingAttempt, restoreMeter,
 } from "./api";
+import { statusLabel, statusTone } from "./attempt-status";
 import type {
-  AttemptStatus, DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary,
+  DisabledMeter, PendingAction, PendingAttempt, RelayStatus, UsageAttempts, UsageGroupBy, UsageSummary,
 } from "./types";
 
 const PAGE = 50;
@@ -177,12 +177,6 @@ export function MetersPanel() {
   </section>;
 }
 
-const statusTone: Record<AttemptStatus, StatusTone> = {
-  reserved: "info", dispatching: "info", pending_reconciliation: "warning", settled: "success", released: "neutral",
-};
-const statusLabel: Record<AttemptStatus, string> = {
-  reserved: "Running", dispatching: "Running", pending_reconciliation: "Pending reconciliation", settled: "Settled", released: "Released",
-};
 const localInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const toIso = (value: string) => (value ? new Date(value).toISOString() : undefined);
 
@@ -251,10 +245,10 @@ export function UsagePanel() {
     <p className="text-xs text-muted-foreground">{t("Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.")}</p>
     {total && total.waived > 0 && <p className="text-xs text-muted-foreground">{t("{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.", { count: total.waived })}{total.waived_unknown > 0 && ` ${t("The usage of {{count}} of them never came back, so their cost is unknown and not included.", { count: total.waived_unknown })}`}</p>}
     {first && <Skeleton className="h-40 rounded-xl" />}
-    {summary && <Table busy={busy} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Points consumed"), t("Cost (CNY)")]}>
+    {summary && <Table busy={busy} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Input tokens"), t("Output tokens"), t("Points consumed"), t("Cost (CNY)")]}>
       {summary.groups.map(group => <tr key={group.key}>
         <td className={`${cell} break-all`}>{group.label ?? group.key}</td>
-        {[group.calls, group.settled, group.released, group.pending, group.running].map((value, index) => <td key={index} className={`${cell} tabular-nums`}>{value}</td>)}
+        {[group.calls, group.settled, group.released, group.pending, group.running, group.input_tokens, group.output_tokens].map((value, index) => <td key={index} className={`${cell} tabular-nums`}>{value.toLocaleString()}</td>)}
         <td className={`${cell} tabular-nums`}>{formatPoints(group.consumed_units)}</td>
         <td className={`${cell} tabular-nums`}>{formatCny(group.cost_cny, unknown)}</td>
       </tr>)}
@@ -267,12 +261,14 @@ export function UsagePanel() {
         <Field label={t("Status")}><select className={selectClass} value={filters.status} onChange={event => setFilter("status", event.target.value)}><option value="">{t("All")}</option>{(["settled", "released", "pending_reconciliation", "dispatching"] as const).map(value => <option key={value} value={value}>{t(statusLabel[value])}</option>)}</select></Field>
       </div>
       {first && <Skeleton className="h-64 rounded-xl" />}
-      {detail && <Table busy={busy} columns={[t("Time"), t("Student"), t("Model"), t("Status"), t("Held points"), t("Points consumed"), t("Cost (CNY)")]}>
+      {detail && <Table busy={busy} columns={[t("Time"), t("Student"), t("Model"), t("Status"), t("Input tokens"), t("Output tokens"), t("Held points"), t("Points consumed"), t("Cost (CNY)")]}>
         {detail.items.map(item => <tr key={item.attempt_id}>
           <td className={cell}>{time(item.created_at)}</td>
           <td className={cell}>{item.username ?? item.account_id}</td>
-          <td className={`${cell} break-all`}>{item.model_id}<div className="text-xs text-muted-foreground">{item.profile_id}</div></td>
+          <td className={`${cell} break-all`}>{item.model_name}<div className="text-xs text-muted-foreground">{item.relay_name}</div></td>
           <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.waived && <div className="mt-1 text-xs text-muted-foreground">{t("Switched to another relay; the student was not charged")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
+          <td className={`${cell} tabular-nums`}>{item.input_tokens?.toLocaleString() ?? "—"}</td>
+          <td className={`${cell} tabular-nums`}>{item.output_tokens?.toLocaleString() ?? "—"}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.upper_bound_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.consumed_units)}</td>
           <td className={`${cell} tabular-nums`}>{formatCny(item.cost_cny, unknown)}</td>

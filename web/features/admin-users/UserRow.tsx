@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { memo } from "react";
 import { CreditCard, KeyRound, Link2, SlidersHorizontal, Trash2, UserCheck, UserX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
+import { studentDataPath } from "@/features/admin-data/model";
 import { GradeSelect } from "@/features/student-shell/GradeSelect";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import type { UserRecord } from "@/lib/admin-api";
@@ -91,7 +93,16 @@ export const UserRow = memo(function UserRow({
           <span className="min-w-0">
             {/* 名字是分清两行的唯一依据，长了就换行，不截断。 */}
             <span className="block break-words font-medium text-[var(--foreground)] lg:max-xl:[overflow-wrap:anywhere] [@media(hover:none)]:lg:[overflow-wrap:anywhere]">
-              {user.username}
+              {user.id && user.role !== "admin" ? (
+                <Link
+                  href={studentDataPath(user.id)}
+                  className="hover:underline [@media(hover:none)]:-my-3 [@media(hover:none)]:inline-block [@media(hover:none)]:py-3"
+                >
+                  {user.username}
+                </Link>
+              ) : (
+                user.username
+              )}
               {isSelf && <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">{t("(you)")}</span>}
             </span>
             <span className="hidden text-[11px] text-[var(--muted-foreground)] sm:max-xl:block [@media(hover:none)]:lg:block">

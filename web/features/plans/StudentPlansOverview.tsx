@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { studentDataPath } from "@/features/admin-data/model";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import { normalizeLanguage } from "@/i18n/languages";
 import { getLocale } from "@/lib/datetime";
 import { formatPoints } from "./api";
-import type { StudentOverviewRow, StudentPlanState } from "./student-plan-state";
+import type { StudentOverviewRow, StudentPlanState, StudentPlanSummary } from "./student-plan-state";
 
 type Tone = "ok" | "warn" | "bad" | "muted";
 
@@ -105,66 +106,90 @@ export function AttentionPanel({
   );
 }
 
-/** 每位学生一张卡：账号状态、套餐、到期、剩余点数。手机上一列，宽屏两列。 */
-export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
+/** 套餐名、到期和剩余点数。总览的学生卡和单个学生的数据页共用；没开通过套餐时不要用。 */
+export function StudentPlanFigures({ summary }: { summary: StudentPlanSummary }) {
   const { t, i18n } = useTranslation();
   const locale = getLocale(normalizeLanguage(i18n.language));
   const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }), [locale]);
   const date = (value: string | null) => (value ? dateFormat.format(new Date(value)) : "—");
   const points = (units: string | null | undefined) => formatPoints(units, locale);
+  const { tone } = STATE_CHIP[summary.state];
+  const percent = summary.remainingPercent;
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-[var(--muted-foreground)]">
+        {summary.planName ?? "—"}
+        {summary.level !== null && ` · ${t("Plan level")} ${summary.level}`}
+        {summary.expiresAt && (
+          <>
+            {" · "}
+            <span className="whitespace-nowrap">{t("Expires {{date}}", { date: date(summary.expiresAt) })}</span>
+          </>
+        )}
+        {summary.state !== "expired" && summary.daysLeft !== null && (
+          <span className="whitespace-nowrap">
+            {" "}
+            ({summary.daysLeft === 0 ? t("Expires today") : t(summary.daysLeft === 1 ? "1 day left" : "{{count}} days left", { count: summary.daysLeft })})
+          </span>
+        )}
+      </p>
+      {summary.state !== "expired" && (
+        <>
+          {percent !== null && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--muted)]" aria-hidden>
+              <div className={`h-full rounded-full ${BAR_CLASS[tone]}`} style={{ width: `${percent}%` }} />
+            </div>
+          )}
+          <p className="tabular-nums">
+            {t("{{remaining}} of {{total}} points left", { remaining: points(summary.remainingUnits), total: points(summary.issuedUnits) })}
+            {summary.weekRemainingUnits !== null && summary.weekLimitUnits !== null && (
+              <span className="block text-xs text-[var(--muted-foreground)]">
+                {t("This week {{remaining}} of {{limit}}", { remaining: points(summary.weekRemainingUnits), limit: points(summary.weekLimitUnits) })}
+              </span>
+            )}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 套餐状态的小标签：停用的账号、没读到套餐的也有各自的一句。 */
+export function StudentPlanChip({ summary, disabled }: { summary: StudentPlanSummary | null; disabled: boolean }) {
+  const { t } = useTranslation();
+  const chip = disabled
+    ? { label: "Account disabled", tone: "muted" as Tone }
+    : summary
+      ? STATE_CHIP[summary.state]
+      : { label: "Plan status unavailable", tone: "muted" as Tone };
+  return (
+    <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE_CLASS[chip.tone]}`}>{t(chip.label)}</span>
+  );
+}
+
+/** 每位学生一张卡：账号状态、套餐、到期、剩余点数。手机上一列，宽屏两列。 */
+export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
+  const { t } = useTranslation();
 
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {rows.map((row) => {
         const summary = row.summary;
-        const chip = row.disabled
-          ? { label: "Account disabled", tone: "muted" as Tone }
-          : summary
-            ? STATE_CHIP[summary.state]
-            : { label: "Plan status unavailable", tone: "muted" as Tone };
-        const percent = summary?.remainingPercent ?? null;
         return (
           <li key={row.id} className={`rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 ${row.disabled ? "opacity-70" : ""}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="min-w-0 truncate font-medium">{row.username}</span>
-              <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${TONE_CLASS[chip.tone]}`}>{t(chip.label)}</span>
+              <Link
+                href={studentDataPath(row.id)}
+                className="inline-flex min-w-0 items-center font-medium hover:underline [@media(hover:none)]:-my-2.5 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11"
+              >
+                <span className="truncate">{row.username}</span>
+              </Link>
+              <StudentPlanChip summary={summary} disabled={row.disabled} />
             </div>
 
             {!row.disabled && summary && summary.state !== "none" && (
-              <div className="mt-3 space-y-2 text-sm">
-                <p className="text-[var(--muted-foreground)]">
-                  {summary.planName ?? "—"}
-                  {summary.level !== null && ` · ${t("Plan level")} ${summary.level}`}
-                  {summary.expiresAt && (
-                    <>
-                      {" · "}
-                      <span className="whitespace-nowrap">{t("Expires {{date}}", { date: date(summary.expiresAt) })}</span>
-                    </>
-                  )}
-                  {summary.state !== "expired" && summary.daysLeft !== null && (
-                    <span className="whitespace-nowrap">
-                      {" "}
-                      ({summary.daysLeft === 0 ? t("Expires today") : t(summary.daysLeft === 1 ? "1 day left" : "{{count}} days left", { count: summary.daysLeft })})
-                    </span>
-                  )}
-                </p>
-                {summary.state !== "expired" && (
-                  <>
-                    {percent !== null && (
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--muted)]" aria-hidden>
-                        <div className={`h-full rounded-full ${BAR_CLASS[chip.tone]}`} style={{ width: `${percent}%` }} />
-                      </div>
-                    )}
-                    <p className="tabular-nums">
-                      {t("{{remaining}} of {{total}} points left", { remaining: points(summary.remainingUnits), total: points(summary.issuedUnits) })}
-                      {summary.weekRemainingUnits !== null && summary.weekLimitUnits !== null && (
-                        <span className="block text-xs text-[var(--muted-foreground)]">
-                          {t("This week {{remaining}} of {{limit}}", { remaining: points(summary.weekRemainingUnits), limit: points(summary.weekLimitUnits) })}
-                        </span>
-                      )}
-                    </p>
-                  </>
-                )}
+              <div className="mt-3">
+                <StudentPlanFigures summary={summary} />
               </div>
             )}
 

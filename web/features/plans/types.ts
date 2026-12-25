@@ -123,6 +123,8 @@ export interface UsageBucket {
   waived: number;
   /** Those of `waived` whose real usage never came back; not in `cost_cny`. */
   waived_unknown: number;
+  /** Input includes the cached part; calls whose final usage was never read add nothing. */
+  input_tokens: number; cached_tokens: number; output_tokens: number;
   consumed_units: Units; cost_cny: string | null;
 }
 export interface UsageSummary {
@@ -133,6 +135,10 @@ export type AttemptStatus = "reserved" | "dispatching" | "pending_reconciliation
 export interface UsageAttempt {
   attempt_id: string; operation_id: string; account_id: string; username: string | null;
   profile_id: string; model_id: string; meter_id: string; status: AttemptStatus;
+  /** What the administrator called them in the model catalog. */
+  model_name: string; relay_name: string;
+  /** Null when the final usage was never read. */
+  input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null;
   upper_bound_units: Units; consumed_units: Units; cost_cny: string | null;
   created_at: string | null; settled_at: string | null; pending_reason: string | null;
   manual_action: PendingAction | null; waived: boolean;

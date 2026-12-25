@@ -4448,6 +4448,103 @@
         "title": "DataMigrationPayload",
         "type": "object"
       },
+      "DataOverview": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/ModeCount"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/OverviewNumbers"
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Relays",
+            "type": "array"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StudentRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/OverviewNumbers"
+          }
+        },
+        "required": [
+          "days",
+          "start_date",
+          "end_date",
+          "generated_at",
+          "students",
+          "disabled",
+          "total",
+          "previous",
+          "daily",
+          "modes",
+          "models",
+          "relays",
+          "rows",
+          "removed"
+        ],
+        "title": "DataOverview",
+        "type": "object"
+      },
       "DedupRequest": {
         "properties": {
           "iterations": {
@@ -8823,6 +8920,29 @@
         "title": "MinerUSettingsUpdate",
         "type": "object"
       },
+      "ModeCount": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "chat",
+              "deep_solve",
+              "deep_question"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "questions"
+        ],
+        "title": "ModeCount",
+        "type": "object"
+      },
       "ModelCapabilitiesQuery": {
         "properties": {
           "binding": {
@@ -9956,6 +10076,161 @@
           "type"
         ],
         "title": "OutgoingAttachment",
+        "type": "object"
+      },
+      "OverviewDay": {
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "new_students": {
+            "title": "New Students",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "new_students",
+          "active_students",
+          "date"
+        ],
+        "title": "OverviewDay",
+        "type": "object"
+      },
+      "OverviewNumbers": {
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "new_students": {
+            "title": "New Students",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "new_students",
+          "active_students"
+        ],
+        "title": "OverviewNumbers",
         "type": "object"
       },
       "PageChatSessionRequest": {
@@ -14023,6 +14298,196 @@
         "title": "StatusColors",
         "type": "object"
       },
+      "StudentData": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/StudentDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "experience": {
+            "$ref": "#/components/schemas/StudentExperience"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/ModeCount"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "must_change_password": {
+            "title": "Must Change Password",
+            "type": "boolean"
+          },
+          "parent_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Link"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanSnapshot"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/UsageNumbers"
+          },
+          "previous_active_days": {
+            "title": "Previous Active Days",
+            "type": "integer"
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Relays",
+            "type": "array"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "student": {
+            "$ref": "#/components/schemas/StudentRow"
+          },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wechat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WechatNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "days",
+          "start_date",
+          "end_date",
+          "generated_at",
+          "student",
+          "must_change_password",
+          "previous",
+          "previous_active_days",
+          "daily",
+          "modes",
+          "models",
+          "relays",
+          "plan",
+          "experience",
+          "study",
+          "parent_link",
+          "wechat"
+        ],
+        "title": "StudentData",
+        "type": "object"
+      },
+      "StudentDay": {
+        "properties": {
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "date"
+        ],
+        "title": "StudentDay",
+        "type": "object"
+      },
       "StudentExperience": {
         "properties": {
           "account_id": {
@@ -14150,6 +14615,143 @@
           }
         },
         "title": "StudentGradeRequest",
+        "type": "object"
+      },
+      "StudentRow": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "active_days": {
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "account_id",
+          "username",
+          "grade",
+          "disabled",
+          "created_at",
+          "last_asked_at",
+          "active_days"
+        ],
+        "title": "StudentRow",
+        "type": "object"
+      },
+      "StudyNumbers": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "first_try": {
+            "title": "First Try",
+            "type": "integer"
+          },
+          "full_solutions": {
+            "title": "Full Solutions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered",
+          "first_try",
+          "full_solutions"
+        ],
+        "title": "StudyNumbers",
         "type": "object"
       },
       "SubagentMessageRequest": {
@@ -17557,6 +18159,132 @@
         "title": "UrlImportRequest",
         "type": "object"
       },
+      "UsageNumbers": {
+        "properties": {
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units"
+        ],
+        "title": "UsageNumbers",
+        "type": "object"
+      },
+      "UsageShare": {
+        "description": "一个模型或一家中转站在这段时间里的用量。",
+        "properties": {
+          "cached_tokens": {
+            "title": "Cached Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "key",
+          "label"
+        ],
+        "title": "UsageShare",
+        "type": "object"
+      },
       "UsageStatistics": {
         "properties": {
           "active_days": {
@@ -18160,6 +18888,36 @@
           "next_run_at"
         ],
         "title": "WebSourceSyncJobInfo",
+        "type": "object"
+      },
+      "WechatNumbers": {
+        "properties": {
+          "parents": {
+            "title": "Parents",
+            "type": "integer"
+          },
+          "parents_waiting": {
+            "title": "Parents Waiting",
+            "type": "integer"
+          },
+          "student": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student"
+          }
+        },
+        "required": [
+          "student",
+          "parents",
+          "parents_waiting"
+        ],
+        "title": "WechatNumbers",
         "type": "object"
       },
       "WeekSnapshot": {
@@ -52060,6 +52818,239 @@
           }
         },
         "summary": "Administration",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/data": {
+      "get": {
+        "operationId": "data_overview_api_plans_admin_data_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Overview",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/data/export": {
+      "get": {
+        "operationId": "export_data_api_plans_admin_data_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Data",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/data/students/{account_id}": {
+      "get": {
+        "operationId": "student_data_api_plans_admin_data_students__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Student Data",
         "tags": [
           "plans"
         ]
