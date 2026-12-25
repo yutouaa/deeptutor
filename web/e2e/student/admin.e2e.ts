@@ -118,7 +118,7 @@ test.describe("管理员后台：数据总览", () => {
     // 账本在回答结束时才记完，没到就刷新再看。
     await expect(async () => {
       await page.getByRole("button", { name: "Refresh" }).click();
-      await expect(row.getByRole("cell").nth(1)).toContainText("1", { timeout: 2_000 });
+      await expect(row.getByRole("cell").first()).toContainText("1", { timeout: 2_000 });
     }).toPass({ timeout: 40_000 });
     await context.close();
 
@@ -133,7 +133,20 @@ test.describe("管理员后台：数据总览", () => {
     // 后台只看得到次数、用量和钱，看不到问了什么。
     await expect(page.getByText(question)).toHaveCount(0);
     await page.getByRole("link", { name: "Data overview" }).last().click();
-    await expect(page).toHaveURL(/\/admin\/data$/);
+    await expect(page).toHaveURL(/\/admin\/data(\?|$)/);
+
+    // 换成 30 天，点进学生再后退，还是 30 天；点导航里的「数据总览」回到默认的 7 天。
+    const month = page.getByRole("button", { name: "Last 30 days" });
+    await month.click();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await row.getByRole("link", { name: student.username }).click();
+    await expect(page.getByRole("heading", { level: 1, name: student.username })).toBeVisible();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await expect(row).toBeVisible();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: "Data overview" }).click();
+    await expect(page.getByRole("button", { name: "Last 7 days" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
