@@ -153,6 +153,11 @@ class SessionTitleService:
         if not title:
             return
 
+        # 起标题时学生可能已经接着问、下一轮先起好了，或者自己改过名字：不覆盖。
+        latest = await self.store.get_session(session_id)
+        if latest and str(latest.get("title") or "").strip() not in ("", "New conversation"):
+            return
+
         try:
             await self.store.update_session_title(session_id, title)
         except Exception:

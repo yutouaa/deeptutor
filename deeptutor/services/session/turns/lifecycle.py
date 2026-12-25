@@ -241,8 +241,30 @@ class TurnLifecycle:
                 failure_code=failure_code,
                 retryable=retryable,
             ):
+                await self._free_session(execution)
                 return True
         return False
+
+    async def _free_session(self, execution: _TurnExecution) -> None:
+        """回答写完就让这段对话接得住下一句，不等这一轮收尾。
+
+        收尾里有给新对话起标题的模型调用（最长 20 秒）和结算。以前这段时间一直占着对话，学生看到
+        回答写完、马上接着问，要干等 5 秒，然后被告知「未发送」。这一轮自己的租约还留着，标题、
+        结算事件照常发得出去。掌握度的回合除外：它的学习路径也占着，要到收尾完才放。
+        """
+        if (
+            self.coordinator is None
+            or execution.lease is None
+            or execution.payload.get("mastery_path_lease_managed")
+        ):
+            return
+        try:
+            await self.coordinator.free_session(execution.lease)
+        except Exception:
+            # 放不掉就和以前一样，等收尾完一起放。
+            logger.warning(
+                "Freeing the conversation of turn %s early failed", execution.turn_id, exc_info=True
+            )
 
     async def _coordinate_execution(self, execution: _TurnExecution) -> None:
         """Renew ownership and consume commands addressed to this worker."""

@@ -1908,8 +1908,11 @@ class SQLiteSessionStore:
                 )
             self._insert_turn_events(conn, fresh)
             if events:
+                # 已经结束的回合还会补写标题、结算事件；这时下一轮可能已经在跑了，时间不能跟着变新，
+                # 否则整段对话会被当成「已结束」（对话的状态取自时间最新的那一轮）。
                 conn.execute(
-                    "UPDATE turns SET updated_at = ? WHERE id = ?",
+                    "UPDATE turns SET updated_at = ? WHERE id = ?"
+                    " AND status IN ('queued', 'running', 'waiting_input')",
                     (now, turn_id),
                 )
         return payloads

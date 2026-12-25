@@ -133,6 +133,17 @@ class MemoryCoordinator:
             self._wake_event_waiters(lease.turn_id)
             return True
 
+    async def free_session(self, lease: TurnLease) -> bool:
+        async with self._lock:
+            current = self._turn_leases.get(lease.turn_id)
+            if current is None or (
+                current.owner_id != lease.owner_id or current.fencing_token != lease.fencing_token
+            ):
+                return False
+            if self._session_turns.get(lease.session_id) == lease.turn_id:
+                self._session_turns.pop(lease.session_id, None)
+            return True
+
     async def get_lease(self, turn_id: str) -> TurnLease | None:
         async with self._lock:
             lease = self._turn_leases.get(turn_id)
