@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { StudentSidebarShell } from "@/features/student-shell/StudentSidebarShell";
@@ -48,8 +49,8 @@ vi.mock("@/context/AppShellContext", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ fetchAuthStatus: async () => null }));
 vi.mock("@/components/auth/LogoutButton", () => ({ LogoutButton: () => null }));
-vi.mock("@/features/plans/MyPlanSection", () => ({ usePlanAdmission: () => ({ snapshot: null }) }));
 vi.mock("@/features/student-shell/QuotaCard", () => ({
+  QuotaProvider: ({ children }: { children: ReactNode }) => children,
   QuotaCard: () => null,
   QuotaMini: ({ onOpen }: { onOpen: () => void }) => <button onClick={onOpen}>quota</button>,
 }));
@@ -222,4 +223,27 @@ it("lets a wide screen fold the sidebar into the same rail and remembers it", ()
   expect(screen.queryByText("Fractions")).toBeNull();
   fireEvent.click(within(rail()!).getByRole("button", { name: "Expand sidebar" }));
   expect(mocks.setCollapsed).toHaveBeenLastCalledWith(false);
+});
+
+it("takes the keyboard focus along when the sidebar opens and closes", () => {
+  mocks.device = "tablet";
+  const { rerender } = render(shell());
+  const expand = () => within(rail()!).getByRole("button", { name: "Expand sidebar" });
+  act(() => expand().focus());
+  fireEvent.click(expand(), { detail: 0 });
+  expect(within(panel()).getByRole("button", { name: "Collapse sidebar" })).toHaveFocus();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(expand()).toHaveFocus();
+
+  // 手指点的不动焦点，不然每次打开都会弹出「收起侧栏」的提示。
+  act(() => expand().blur());
+  fireEvent.click(expand(), { detail: 1 });
+  expect(document.body).toHaveFocus();
+
+  mocks.device = "desktop";
+  rerender(shell());
+  fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }), { detail: 0 });
+  mocks.collapsed = true;
+  rerender(shell());
+  expect(expand()).toHaveFocus();
 });

@@ -121,17 +121,16 @@ export function PendingPanel() {
     <Messages error={target ? "" : error} notice={notice} />
     <Button variant="secondary" size="sm" className={refreshButton} disabled={busy} loading={loading} onClick={() => void refresh()}>{t("Refresh")}</Button>
     {!data && !error && <ListSkeleton />}
-    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Operation"), t("Action")]}>
+    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Action")]}>
       {data.map(row => <tr key={row.attempt_id}>
         <td className={cell}>{row.username ?? row.account_id}</td>
-        <td className={`${cell} break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div></td>
+        <td className={`${cell} min-w-[9rem] break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div><div className="font-mono text-xs text-muted-foreground">{row.operation_id}</div></td>
         <td className={cell}><ReasonText code={row.reason} /></td>
         <td className={`${cell} tabular-nums`}>{formatPoints(row.upper_bound_units)}</td>
         <td className={cell}>{time(row.created_at)}</td>
-        <td className={`${cell} break-all font-mono text-xs`}>{row.operation_id}</td>
         <td className={`${cell} space-y-2`}>
-          <Button size="sm" variant="secondary" disabled={busy} loading={acting === row.attempt_id} onClick={() => void reconcile(row)}>{t("Reconcile with receipt")}</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setAction("release"); choose(row); }}>{t("Resolve manually")}</Button>
+          <Button size="sm" variant="secondary" className="whitespace-nowrap" disabled={busy} loading={acting === row.attempt_id} onClick={() => void reconcile(row)}>{t("Reconcile with receipt")}</Button>
+          <Button size="sm" variant="ghost" className="whitespace-nowrap" disabled={busy} onClick={() => { setAction("release"); choose(row); }}>{t("Resolve manually")}</Button>
         </td>
       </tr>)}
     </Table>}

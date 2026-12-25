@@ -1045,6 +1045,9 @@ export default memo(function ChatComposer({
       }
       const submittedText = draftTextRef.current;
       const submittedLocation = draftLocationRef.current;
+      // Asked now, not after the wait: tapping Send takes the focus and the
+      // keyboard is on its way down by the time the turn is admitted.
+      const putKeyboardAway = onScreenKeyboardOpen();
       if ((await onSend(content)) === false) return false;
       // A slow admission must never clear the next draft or a new workspace.
       if (
@@ -1078,7 +1081,7 @@ export default memo(function ChatComposer({
       // a real keyboard attached.
       if (
         window.matchMedia?.("(pointer: coarse) and (max-width: 767px)").matches ||
-        onScreenKeyboardOpen()
+        putKeyboardAway
       ) {
         textareaRef.current?.blur();
       } else {

@@ -59,7 +59,7 @@ export function UsersTable({
         <thead className="max-lg:block">
           <tr className="border-b border-[var(--border)] text-left text-xs uppercase tracking-wider text-[var(--muted-foreground)] max-lg:block">
             <th className="w-12 px-5 py-3 max-lg:block max-lg:w-auto max-lg:p-0 lg:max-xl:pr-3">
-              <label className="max-lg:flex max-lg:min-h-11 max-lg:items-center max-lg:gap-3 max-lg:px-4">
+              <label className="max-lg:flex max-lg:min-h-11 max-lg:items-center max-lg:gap-3 max-lg:px-4 lg:-m-3 lg:inline-flex lg:cursor-pointer lg:p-3">
                 <input
                   type="checkbox"
                   checked={allSelected}
@@ -75,9 +75,9 @@ export function UsersTable({
             </th>
             <th className="whitespace-nowrap px-5 py-3 font-medium max-lg:hidden lg:max-xl:px-3">{t("Username")}</th>
             <th className="whitespace-nowrap px-5 py-3 font-medium max-lg:hidden lg:max-xl:px-3">{t("Status")}</th>
-            <th className={`whitespace-nowrap px-5 py-3 font-medium max-lg:hidden ${WIDE_COLUMN}`}>{t("Authorization summary")}</th>
+            <th className={`px-5 py-3 font-medium max-lg:hidden ${WIDE_COLUMN}`}>{t("Authorization summary")}</th>
             <th className="whitespace-nowrap px-5 py-3 font-medium max-lg:hidden lg:max-xl:px-3">{t("Grade")}</th>
-            <th className={`whitespace-nowrap px-5 py-3 font-medium max-lg:hidden ${WIDE_COLUMN}`}>{t("Joined")}</th>
+            <th className={`px-5 py-3 font-medium max-lg:hidden ${WIDE_COLUMN}`}>{t("Joined")}</th>
             <th className="whitespace-nowrap px-5 py-3 text-right font-medium max-lg:hidden lg:max-xl:px-3">{t("Actions")}</th>
           </tr>
         </thead>

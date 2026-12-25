@@ -195,7 +195,7 @@ export const MistakeCard = memo(function MistakeCard({
 
       {(explanation || (!hasOptions && !saved)) ? (
         <details className="mt-3 space-y-2">
-          <summary className="cursor-pointer py-1 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+          <summary className="cursor-pointer py-1 text-xs [@media(hover:none)]:py-3.5 font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
             {t("Answer and explanation")}
           </summary>
           {!hasOptions && !saved ? (

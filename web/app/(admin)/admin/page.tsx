@@ -183,7 +183,7 @@ export default function AdminOverviewPage() {
                   <p className="mt-1 text-sm text-[var(--muted-foreground)]" role="status">{t("Plan information could not be loaded, so only the accounts are shown.")}</p>
                 )}
               </div>
-              <Link href="/admin/users" className="text-sm font-medium text-[var(--primary)] hover:underline">{t("Manage students")}</Link>
+              <Link href="/admin/users" className="inline-flex items-center text-sm font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:-my-3 [@media(hover:none)]:min-h-11">{t("Manage students")}</Link>
             </div>
             {rows.length === 0 ? (
               <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">{t("No student users yet")}</p>

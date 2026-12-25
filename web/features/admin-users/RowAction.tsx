@@ -11,7 +11,7 @@ const BASE =
   // A wider touch screen (a tablet on its side) has no hover to show the tooltip either: there
   // the name goes under the icon.
   "max-lg:inline-flex max-lg:items-center max-lg:gap-1.5 max-lg:border max-lg:border-[var(--border)] max-lg:px-3 max-lg:py-2 max-lg:text-sm " +
-  "sm:max-lg:px-2.5 sm:max-lg:text-[13px] [@media(hover:none)]:min-h-11 [@media(hover:none)]:lg:inline-flex [@media(hover:none)]:lg:w-[52px] [@media(hover:none)]:lg:flex-col [@media(hover:none)]:lg:items-center [@media(hover:none)]:lg:justify-center [@media(hover:none)]:lg:gap-1 [@media(hover:none)]:lg:px-0 [@media(hover:none)]:lg:text-[11px] [@media(hover:none)]:lg:leading-tight";
+  "sm:max-lg:px-2.5 sm:max-lg:text-[13px] [@media(hover:none)]:min-h-11 [@media(hover:none)]:lg:inline-flex [@media(hover:none)]:lg:min-w-[52px] [@media(hover:none)]:lg:max-w-[76px] [@media(hover:none)]:lg:flex-col [@media(hover:none)]:lg:items-center [@media(hover:none)]:lg:justify-center [@media(hover:none)]:lg:gap-1 [@media(hover:none)]:lg:px-1 [@media(hover:none)]:lg:text-center [@media(hover:none)]:lg:text-[11px] [@media(hover:none)]:lg:leading-tight";
 const TONE = {
   default: "hover:bg-[var(--background)] hover:text-[var(--foreground)]",
   danger: "hover:bg-red-500/10 hover:text-red-500",

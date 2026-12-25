@@ -61,6 +61,19 @@ test.describe("平板：学生", () => {
     await expect(composer(page)).toHaveValue("写到一半");
   });
 
+  test("接着键盘用时，展开和收起侧栏焦点跟着走", async ({ page }) => {
+    const student = await createStudent({ passwordChanged: true });
+    await signInByApi(page, student);
+    await page.goto("/chat");
+    const expand = rail(page).getByRole("button", { name: /展开侧边栏|Expand sidebar/ });
+    await expect(expand).toBeVisible();
+    await expand.focus();
+    await page.keyboard.press("Enter");
+    await expect(button(page, "收起侧边栏", "Collapse sidebar")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(expand).toBeFocused();
+  });
+
   test("横着拿也有拍照按钮，照片能到模型", async ({ page }) => {
     await page.setViewportSize(SIDEWAYS);
     const student = await createStudent({ passwordChanged: true });
@@ -113,9 +126,13 @@ test.describe("平板：管理员", () => {
           const box = (await action.boundingBox())!;
           expect(box.height).toBeGreaterThanOrEqual(44);
           expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+          // 手指没有悬停提示，名字要直接写在按钮上。
+          await expect(action.locator("span").last()).toBeVisible();
         }
         await row.getByRole("button", { name: `Disable ${student.username}` }).tap();
-        await expect(page.getByRole("alertdialog")).toBeVisible();
+        const confirm = page.getByRole("alertdialog").getByRole("button").last();
+        await expect(confirm).toBeVisible();
+        expect(await confirm.evaluate((el: HTMLElement) => el.offsetHeight)).toBeGreaterThanOrEqual(44);
       });
     });
   }

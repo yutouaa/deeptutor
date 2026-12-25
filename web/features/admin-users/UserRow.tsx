@@ -35,7 +35,7 @@ export interface UserRowProps {
  * not stretch the columns of the first line.
  */
 const SECOND_LINE = "sm:max-lg:col-start-2 sm:max-lg:col-end-5 sm:max-lg:row-start-2";
-/** 「授权摘要」「注册时间」两列只在宽屏的电脑上单独占一列；平板横着拿时收到名字下面。 */
+/** 「授权摘要」「注册时间」只在用鼠标的宽屏上单独占一列；1280 以下、以及平板横着拿时收到名字下面。 */
 export const WIDE_COLUMN = "lg:max-xl:hidden [@media(hover:none)]:lg:hidden";
 
 /**
@@ -85,11 +85,12 @@ export const UserRow = memo(function UserRow({
           />
         </label>
       </td>
-      <td className="px-5 py-3 max-lg:min-w-0 max-lg:p-0 lg:w-full lg:max-w-0 lg:max-xl:px-3">
-        <div className="flex items-center gap-3">
+      <td className="px-5 py-3 max-lg:min-w-0 max-lg:p-0 lg:max-xl:w-full lg:max-xl:px-3 [@media(hover:none)]:lg:w-full">
+        <div className="flex items-center gap-3 lg:max-xl:min-w-[8.5rem] [@media(hover:none)]:lg:min-w-[8.5rem]">
           <UserAvatar username={user.username} userId={user.id} avatar={user.avatar} role={user.role} size={32} />
           <span className="min-w-0">
-            <span className="block truncate font-medium text-[var(--foreground)] lg:max-xl:whitespace-normal lg:max-xl:break-all">
+            {/* 名字是分清两行的唯一依据，长了就换行，不截断。 */}
+            <span className="block break-words font-medium text-[var(--foreground)] lg:max-xl:[overflow-wrap:anywhere] [@media(hover:none)]:lg:[overflow-wrap:anywhere]">
               {user.username}
               {isSelf && <span className="ml-2 text-xs font-normal text-[var(--muted-foreground)]">{t("(you)")}</span>}
             </span>
@@ -111,7 +112,7 @@ export const UserRow = memo(function UserRow({
         </span>
       </td>
       <td
-        className={`px-5 py-3 max-lg:col-span-3 max-lg:p-0 sm:max-lg:hidden ${WIDE_COLUMN} xl:whitespace-nowrap ${isStudent ? "max-lg:hidden" : ""}`}
+        className={`px-5 py-3 max-lg:col-span-3 max-lg:p-0 sm:max-lg:hidden ${WIDE_COLUMN} ${isStudent ? "max-lg:hidden" : ""}`}
       >
         <span className="inline-flex rounded-full bg-[var(--muted)]/50 px-2.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
           {summary}
@@ -132,7 +133,7 @@ export const UserRow = memo(function UserRow({
               value={user.grade}
               onChange={(grade) => onSetGrade(user, grade)}
               aria-label={t("Grade of {{username}}", { username: user.username })}
-              className="min-h-9 w-full max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:max-w-none sm:max-lg:w-32 lg:min-w-[7.5rem] [@media(hover:none)]:min-h-11"
+              className="min-h-9 w-full max-w-[9.5rem] rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 text-sm text-[var(--foreground)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] max-sm:max-w-none sm:max-lg:w-32 lg:max-xl:min-w-[7.5rem] [@media(hover:none)]:min-h-11 [@media(hover:none)]:lg:min-w-[7.5rem]"
             />
           </label>
         ) : (
@@ -140,7 +141,7 @@ export const UserRow = memo(function UserRow({
         )}
       </td>
       <td
-        className={`px-5 py-3.5 text-[var(--muted-foreground)] max-lg:col-span-3 max-lg:p-0 max-lg:text-xs ${SECOND_LINE} sm:max-lg:justify-self-start lg:whitespace-nowrap ${WIDE_COLUMN}`}
+        className={`px-5 py-3.5 text-[var(--muted-foreground)] max-lg:col-span-3 max-lg:p-0 max-lg:text-xs ${SECOND_LINE} sm:max-lg:justify-self-start ${WIDE_COLUMN}`}
       >
         <span className="lg:hidden">{t("Joined")}: </span>
         {joined}

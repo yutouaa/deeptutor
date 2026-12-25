@@ -1,13 +1,29 @@
 "use client";
 
+import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { usePlanAdmission } from "@/features/plans/MyPlanSection";
+import { usePlanAdmission } from "@/features/plans/MyPlanSection";
 import Tooltip from "@/shared/ui/Tooltip";
 import { quotaView, type QuotaState } from "./quota";
 import { formatQuotaDate, quotaBadge, quotaMessage } from "./quota-copy";
 
-/** 由侧栏读一次、两种样子共用：各读各的话，平板上每 15 秒就要多问一遍服务端。 */
 type Plan = ReturnType<typeof usePlanAdmission>;
+
+const QuotaContext = createContext<Plan>({
+  allowed: false,
+  snapshot: null,
+  checking: true,
+  failed: false,
+  reload: async () => undefined,
+});
+
+/**
+ * 额度读一次，窄条和卡片共用。单独包一层，是为了每 15 秒刷新时只重画这两块：
+ * 放在侧栏里读的话，几百条历史记录也跟着重画，慢的平板上正在出字的回答会顿一下。
+ */
+export function QuotaProvider({ children }: { children: ReactNode }) {
+  return <QuotaContext value={usePlanAdmission()}>{children}</QuotaContext>;
+}
 
 const BADGE_TONE: Record<QuotaState, string> = {
   ok: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
@@ -68,9 +84,9 @@ const NO_NUMBER: ReadonlySet<QuotaState> = new Set(["expired", "none", "held"]);
  * 窄条上的额度：剩得最少的那一项（总额度或本周）写成百分比，下面一条细杠。
  * 点开是完整的侧栏，两项额度和到期日在那里。
  */
-export function QuotaMini({ plan, onOpen }: { plan: Plan; onOpen: () => void }) {
+export function QuotaMini({ onOpen }: { onOpen: (event: MouseEvent) => void }) {
   const { t } = useTranslation();
-  const view = quotaView(plan.snapshot);
+  const view = quotaView(useContext(QuotaContext).snapshot);
   // 位置先留着：额度读到之前它下面的头像不能动。
   if (!view) return <div aria-hidden className="h-11 w-[52px] shrink-0" />;
 
@@ -121,9 +137,9 @@ export function QuotaMini({ plan, onOpen }: { plan: Plan; onOpen: () => void }) 
  * week, and when it ends. Percentages and dates only; points and tokens are the
  * administrator's business.
  */
-export function QuotaCard({ plan }: { plan: Plan }) {
+export function QuotaCard() {
   const { t, i18n } = useTranslation();
-  const { snapshot, checking, failed, reload } = plan;
+  const { snapshot, checking, failed, reload } = useContext(QuotaContext);
   const view = quotaView(snapshot);
 
   if (!view) {

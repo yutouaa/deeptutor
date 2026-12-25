@@ -169,7 +169,7 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
             )}
 
             {!row.disabled && (
-              <Link href={studentPlanPath(row.id)} className="mt-3 inline-flex text-sm font-medium text-[var(--primary)] hover:underline">
+              <Link href={studentPlanPath(row.id)} className="mt-3 inline-flex items-center text-sm font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:-mb-3 [@media(hover:none)]:mt-0 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11">
                 {t(planLinkLabel(summary?.state))}
               </Link>
             )}
