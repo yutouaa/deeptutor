@@ -14,6 +14,7 @@ from deeptutor.services.admin_data import (
     StudentData,
     build_data_overview,
     build_student_data,
+    group_labels,
     with_names,
 )
 from deeptutor.services.model_selection import list_llm_options
@@ -280,10 +281,9 @@ def usage_summary(
     group_by: Literal["account", "model", "relay"] = "account",
 ):
     result = _call(_store().usage_summary, since, until, group_by)
-    if group_by == "account":
-        names = _usernames()
-        for group in result["groups"]:
-            group["label"] = names.get(group["key"])
+    names = _usernames() if group_by == "account" else group_labels(result["groups"])
+    for group in result["groups"]:
+        group["label"] = names.get(group["key"])
     return result
 
 
@@ -317,7 +317,7 @@ def usage_attempts(
 def relay_status():
     from deeptutor.services.llm.routing import status_snapshot
 
-    return status_snapshot()
+    return with_names(status_snapshot())
 
 
 @router.get(

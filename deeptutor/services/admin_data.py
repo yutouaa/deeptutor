@@ -13,12 +13,14 @@
 * 日期一律按北京时间，「最近 7 天」是含今天在内的 7 个日历日，和家长页一致。
 * 「上一期」是往前挪同样天数、也只算到同一时刻：今天才过了一半，就不拿半天去比一整天。
 * 费用按调用时冻结的套餐价格折算，不是中转站的账单。算不出的单独记次数（``cost_unknown``），不当成 0；
-  一次都算不出时费用是空。没读到最终用量的调用同样单独记（``tokens_unknown``）。
+  一次都算不出时费用是空。没读到最终用量的调用同样单独记（``tokens_unknown``），一次都没读到时
+  Token 也是空。待核对的调用经管理员手工处理后，点数按他选的扣或退，真实花费仍然不知道。
 * 删掉账号后账本还在，钱也确实花了：总数照样包括，学生名单里合成一行（``removed``）。
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -48,10 +50,11 @@ _REMOVED = ""
 
 class CallNumbers(BaseModel):
     calls: int
-    #: 包含命中缓存的那部分（``cached_tokens``）。
-    input_tokens: int
-    cached_tokens: int
-    output_tokens: int
+    #: 包含命中缓存的那部分（``cached_tokens``）。三个数都只加读到最终用量的那些次；
+    #: 一次都没读到是空，不当成 0。
+    input_tokens: int | None
+    cached_tokens: int | None
+    output_tokens: int | None
     #: 没读到最终用量的调用次数，没有算进上面三个数。
     tokens_unknown: int
     #: 元；知道费用的那些次加起来。一次都不知道是空，不当成 0。
@@ -161,12 +164,22 @@ class StudentData(BaseModel):
     wechat: WechatNumbers | None
 
 
+def real_cost(row: Mapping[str, Any]) -> Decimal | None:
+    """这次调用花了多少（元），空是不知道。
+
+    待核对的调用由管理员手工处理时，点数按上限扣或全部退回，那是给学生记的账，
+    中转站到底收没收、收了多少仍然不知道。
+    """
+    return None if row["manual_action"] else row["cost"]
+
+
 @dataclass
 class _CallTally:
     calls: int = 0
     input_tokens: int = 0
     cached_tokens: int = 0
     output_tokens: int = 0
+    tokens_known: int = 0
     tokens_unknown: int = 0
     cost: Decimal = Decimal(0)
     cost_known: int = 0
@@ -176,25 +189,28 @@ class _CallTally:
         self.calls += 1
         # 还在跑的（已预占、已发出）说不上未知，等它结束；对方明确拒绝的没有用量，也不花钱。
         waiting = row["status"] == "pending_reconciliation"
+        cost = real_cost(row)
         if row["output_tokens"] is not None:
+            self.tokens_known += 1
             self.input_tokens += row["input_tokens"]
             self.cached_tokens += row["cached_tokens"]
             self.output_tokens += row["output_tokens"]
-        elif waiting or row["manual_action"] or (row["waived"] and row["cost"] is None):
+        elif waiting or row["manual_action"] or (row["waived"] and cost is None):
             self.tokens_unknown += 1
-        if row["cost"] is not None:
-            self.cost += row["cost"]
+        if cost is not None:
+            self.cost += cost
             self.cost_known += 1
-        elif waiting or row["waived"] or row["status"] == "settled":
+        elif waiting or row["manual_action"] or row["waived"] or row["status"] == "settled":
             self.cost_unknown += 1
 
     def call_numbers(self) -> dict[str, Any]:
         known = self.cost_known or not self.cost_unknown
+        read = self.tokens_known or not self.tokens_unknown
         return {
             "calls": self.calls,
-            "input_tokens": self.input_tokens,
-            "cached_tokens": self.cached_tokens,
-            "output_tokens": self.output_tokens,
+            "input_tokens": self.input_tokens if read else None,
+            "cached_tokens": self.cached_tokens if read else None,
+            "output_tokens": self.output_tokens if read else None,
             "tokens_unknown": self.tokens_unknown,
             "cost_cny": str(self.cost.quantize(Decimal("0.000001"))) if known else None,
             "cost_unknown": self.cost_unknown,
@@ -285,23 +301,30 @@ class _Names:
     """模型和中转站给人看的名字。
 
     账本里只有目录编号。同一个模型挂在几家中转站上是几个编号，名字相同就算同一个模型；
-    目录里已经删掉的，用套餐里冻结的叫法，再没有就用编号。
+    目录里已经删掉的，用套餐里冻结的叫法（对方的模型名），再没有就用编号。
     """
 
     def __init__(self) -> None:
         from deeptutor.multi_user.model_access import admin_catalog
         from deeptutor.services.model_selection import list_llm_options
 
+        catalog = admin_catalog()
         self._models: dict[tuple[str, str], str] = {}
-        self._relays: dict[str, str] = {}
-        for option in list_llm_options(admin_catalog()).get("options", []):
+        # 中转站还在、下面的模型删光了的，选项里没有它，名字要从目录里拿。
+        profiles = catalog.get("services", {}).get("llm", {}).get("profiles") or []
+        self._relays = {
+            str(p.get("id") or ""): str(p.get("name") or "")
+            for p in profiles
+            if isinstance(p, dict)
+        }
+        for option in list_llm_options(catalog).get("options", []):
             profile = str(option["profile_id"])
             self._models[profile, str(option["model_id"])] = str(option.get("model_name") or "")
             self._relays[profile] = str(option.get("profile_name") or "")
 
     def model(self, row: Mapping[str, Any]) -> tuple[str, str]:
         found = self._models.get((row["profile_id"], row["model_id"]))
-        name = found or row["model_label"] or row["model_id"]
+        name = found or row.get("model_label") or row["model_id"]
         return name, name
 
     def relay(self, row: Mapping[str, Any]) -> tuple[str, str]:
@@ -399,6 +422,16 @@ def _row(user: Mapping[str, Any], tally: _Tally, last_asked: Mapping[str, str]) 
 
 def build_data_overview(days: int, now: float | None = None) -> DataOverview:
     """最近 ``days`` 个日历日的总览；提问多的学生排在前面。"""
+    return overview_with_calls(days, now)[0]
+
+
+def overview_with_calls(
+    days: int, now: float | None = None
+) -> tuple[DataOverview, list[dict[str, Any]]]:
+    """总览，和这段时间里的每一次调用（从早到晚）。
+
+    账本只读一次：两边是同一批调用，导出的明细加起来才和合计对得上。
+    """
     from deeptutor.multi_user.identity import list_user_info
     from deeptutor.services.plans.store import get_plan_store
 
@@ -421,7 +454,8 @@ def build_data_overview(days: int, now: float | None = None) -> DataOverview:
     rows = [_row(user, got.accounts.get(user["id"], _Tally()), last_asked) for user in users]
     rows.sort(key=lambda row: (-row.questions, -int(row.consumed_units), row.username))
     removed = got.accounts.get(_REMOVED)
-    return DataOverview(
+    current = [call for call in calls if (period.place(call["created_at"]) or ("",))[0] == "now"]
+    report = DataOverview(
         **period.described(),
         students=len(users),
         disabled=sum(bool(user.get("disabled")) for user in users),
@@ -437,6 +471,7 @@ def build_data_overview(days: int, now: float | None = None) -> DataOverview:
         rows=rows,
         removed=None if removed is None else UsageNumbers(**removed.numbers()),
     )
+    return report, current
 
 
 def with_names(calls: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -448,11 +483,23 @@ def with_names(calls: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def calls_in_period(days: int, now: float) -> list[dict[str, Any]]:
-    """最近 ``days`` 个日历日里的每一次调用，从早到晚，带上名字。"""
-    from deeptutor.services.plans.store import get_plan_store
+def group_labels(groups: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """「用量与费用」按模型或中转站分组时每一组的名字：组的编号 → 名字。
 
-    return with_names(get_plan_store().call_log(_Period(days, now).start))
+    那里每个编号各占一行，同名的模型（挂在几家中转站上）后面写上中转站，不然分不清是哪一行。
+    """
+    names = _Names()
+    groups = list(groups)
+    if any("model_id" not in group for group in groups):
+        return {group["key"]: names.relay(group)[1] for group in groups}
+    labels = {group["key"]: names.model(group)[1] for group in groups}
+    repeated = Counter(labels.values())
+    return {
+        group["key"]: f"{labels[group['key']]}（{names.relay(group)[1]}）"
+        if repeated[labels[group["key"]]] > 1
+        else labels[group["key"]]
+        for group in groups
+    }
 
 
 def _study(account_id: str, turns: list[dict], period: _Period) -> StudyNumbers | None:
@@ -537,7 +584,9 @@ __all__ = [
     "StudentData",
     "build_data_overview",
     "build_student_data",
-    "calls_in_period",
+    "group_labels",
     "local_time",
+    "overview_with_calls",
+    "real_cost",
     "with_names",
 ]

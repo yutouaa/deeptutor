@@ -248,7 +248,7 @@ export function UsagePanel() {
     {summary && <Table busy={busy} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Input tokens"), t("Output tokens"), t("Points consumed"), t("Cost (CNY)")]}>
       {summary.groups.map(group => <tr key={group.key}>
         <td className={`${cell} break-all`}>{group.label ?? group.key}</td>
-        {[group.calls, group.settled, group.released, group.pending, group.running, group.input_tokens, group.output_tokens].map((value, index) => <td key={index} className={`${cell} tabular-nums`}>{value.toLocaleString()}</td>)}
+        {[group.calls, group.settled, group.released, group.pending, group.running, group.input_tokens, group.output_tokens].map((value, index) => <td key={index} className={`${cell} tabular-nums`}>{value?.toLocaleString() ?? "—"}</td>)}
         <td className={`${cell} tabular-nums`}>{formatPoints(group.consumed_units)}</td>
         <td className={`${cell} tabular-nums`}>{formatCny(group.cost_cny, unknown)}</td>
       </tr>)}
@@ -257,7 +257,7 @@ export function UsagePanel() {
       <h3 className="font-medium">{t("Call details")}</h3>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label={t("Student")}><select className={selectClass} value={filters.account_id} onChange={event => setFilter("account_id", event.target.value)}><option value="">{t("All")}</option>{options.accounts.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
-        <Field label={t("Model")}><select className={selectClass} value={filters.model_id} onChange={event => setFilter("model_id", event.target.value)}><option value="">{t("All")}</option>{options.models.map(item => <option key={item.key} value={item.key}>{item.key}</option>)}</select></Field>
+        <Field label={t("Model")}><select className={selectClass} value={filters.model_id} onChange={event => setFilter("model_id", event.target.value)}><option value="">{t("All")}</option>{options.models.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
         <Field label={t("Status")}><select className={selectClass} value={filters.status} onChange={event => setFilter("status", event.target.value)}><option value="">{t("All")}</option>{(["settled", "released", "pending_reconciliation", "dispatching"] as const).map(value => <option key={value} value={value}>{t(statusLabel[value])}</option>)}</select></Field>
       </div>
       {first && <Skeleton className="h-64 rounded-xl" />}
@@ -286,8 +286,8 @@ export function UsagePanel() {
       {first && <Skeleton className="h-28 rounded-xl" />}
       {relays && !relays.length ? <EmptyState title={t("No relay calls since the last restart")} /> : relays && <Table busy={busy} columns={[t("Relay"), t("Model"), t("Balance"), t("Availability"), t("Average time"), t("Failures in a row")]}>
         {relays.map(row => <tr key={`${row.profile_id}:${row.model_id}`}>
-          <td className={`${cell} break-all`}>{row.profile_id}</td>
-          <td className={`${cell} break-all`}>{row.model_id}</td>
+          <td className={`${cell} break-all`}>{row.relay_name}</td>
+          <td className={`${cell} break-all`}>{row.model_name}</td>
           <td className={`${cell} tabular-nums`}>{row.balance_ratio == null ? "—" : `${Math.round(row.balance_ratio * 100)}%`}</td>
           <td className={cell}>{row.unavailable_seconds > 0
             ? <StatusChip tone="warning">{t(`Relay paused: ${row.unavailable_reason ?? "unknown"}`)} · {Math.ceil(row.unavailable_seconds)}s</StatusChip>

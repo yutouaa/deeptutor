@@ -2223,15 +2223,13 @@ class PlanStore:
         start = _instant(since) if since else None
         end = _instant(until) if until else None
         with self._transaction(write=False) as db:
-            rows = [
-                self._body(row)
-                for row in db.execute(
-                    "SELECT body FROM attempts WHERE json_extract(body, '$.created_at') >= ?",
-                    ("" if start is None else iso(start),),
-                )
-            ]
+            rows = db.execute(
+                "SELECT body FROM attempts WHERE json_extract(body, '$.created_at') >= ?",
+                ("" if start is None else iso(start),),
+            ).fetchall()
+        # 解析放在事务外面：读着的时候学生的调用记不了账，要等它读完。
         result = []
-        for a in rows:
+        for a in map(self._body, rows):
             if a.get("status") == "maintenance" or "rate" not in a:
                 continue
             at = _instant(a["created_at"])
@@ -2244,7 +2242,9 @@ class PlanStore:
         consumed = a.get("consumed_units") or 0
         # 换家时放弃的那次不收学生点数，但对方可能照样收钱：成本按它自己的真实用量算，没读到就是未知。
         spent = a["waived"]["cost_units"] if "waived" in a else consumed
-        ppc = a["rate"].get("provenance", {}).get("points_per_cny")
+        provenance = a["rate"].get("provenance", {})
+        rate_source = provenance.get("source") or {}
+        ppc = provenance.get("points_per_cny")
         # 对方报的用量分成互不重叠的几类；没有最终用量（待核对、人工处理、换家后没读到）就是 None。
         usage = a.get("usage")
         cached = usage.get("cache_read", 0) if usage else None
@@ -2260,7 +2260,8 @@ class PlanStore:
             "account_id": a["account_id"],
             "profile_id": a["rate"]["profile_id"],
             "model_id": a["rate"]["model_id"],
-            "model_label": a["rate"].get("label") or "",
+            # 套餐里冻结的叫法：``label`` 一直等于编号，对方的模型名才认得出是哪个。
+            "model_label": (rate_source.get("supplier_model") or a["rate"].get("label") or ""),
             "meter_id": a["rate"]["meter_id"],
             "status": a["status"],
             "input_tokens": usage.get("input", 0) + cached + usage.get("cache_write", 0)
@@ -2281,7 +2282,8 @@ class PlanStore:
     def usage_summary(self, since: str | None, until: str | None, group_by: str) -> dict:
         """按学生/模型/中转站汇总；成本只在每条已结算尝试都有换算时才给出，否则为 None（未知）。
 
-        ``input_tokens`` 包含命中缓存的 ``cached_tokens``；三个 token 数只加读到最终用量的那些次。
+        ``input_tokens`` 包含命中缓存的 ``cached_tokens``；三个 token 数只加读到最终用量的那些次，
+        一次都没读到是 None（未知）。
         ``waived`` 是换家时放弃、没收学生点数的次数（也算在 ``released`` 里），读到用量的计入成本；
         ``waived_unknown`` 是其中不知道花了多少的，没有计入。
         """
@@ -2298,16 +2300,23 @@ class PlanStore:
                 "running": 0,
                 "waived": 0,
                 "waived_unknown": 0,
-                "input_tokens": 0,
-                "cached_tokens": 0,
-                "output_tokens": 0,
+                "input_tokens": None,
+                "cached_tokens": None,
+                "output_tokens": None,
                 "consumed_units": 0,
                 "cost": Decimal(0),
             }
 
         groups: dict[str, dict] = {}
+        named: dict[str, dict] = {}
         total = empty()
         for row in map(self._usage_row, self._billed_attempts(since, until)):
+            if group_by != "account":
+                # 给后台换成名字用的；同一组里取最近一次的。
+                known = {"profile_id": row["profile_id"]}
+                if group_by == "model":
+                    known |= {"model_id": row["model_id"], "model_label": row["model_label"]}
+                named[row[field]] = known
             for bucket in (groups.setdefault(row[field], empty()), total):
                 bucket["calls"] += 1
                 status = row["status"]
@@ -2315,7 +2324,8 @@ class PlanStore:
                 bucket[key or ("released" if status == "released" else "running")] += 1
                 bucket["consumed_units"] += row["consumed_units"]
                 for key in ("input_tokens", "cached_tokens", "output_tokens"):
-                    bucket[key] += row[key] or 0
+                    if row[key] is not None:
+                        bucket[key] = (bucket[key] or 0) + row[key]
                 if row["waived"]:
                     bucket["waived"] += 1
                     bucket["waived_unknown"] += row["cost"] is None
@@ -2335,7 +2345,10 @@ class PlanStore:
             "currency": "CNY",
             "total": public(total),
             "groups": sorted(
-                ({"key": key, **public(value)} for key, value in groups.items()),
+                (
+                    {"key": key, **named.get(key, {}), **public(value)}
+                    for key, value in groups.items()
+                ),
                 key=lambda g: -int(g["consumed_units"]),
             ),
         }

@@ -79,7 +79,7 @@ def get_link(student_id: str) -> ParentLink | None:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ParentLinkStorageError(f"cannot read {path.name}") from exc
     try:
         data: Any = json.loads(text)

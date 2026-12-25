@@ -17956,7 +17956,7 @@ export interface components {
       /** Active Students */
       readonly active_students: number;
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Consumed Units */
@@ -17970,11 +17970,11 @@ export interface components {
       /** Failed */
       readonly failed: number;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** New Students */
       readonly new_students: number;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Questions */
       readonly questions: number;
       /** Tokens Unknown */
@@ -17985,7 +17985,7 @@ export interface components {
       /** Active Students */
       readonly active_students: number;
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Consumed Units */
@@ -17997,11 +17997,11 @@ export interface components {
       /** Failed */
       readonly failed: number;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** New Students */
       readonly new_students: number;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Questions */
       readonly questions: number;
       /** Tokens Unknown */
@@ -19705,7 +19705,7 @@ export interface components {
     /** StudentDay */
     readonly StudentDay: {
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Consumed Units */
@@ -19719,9 +19719,9 @@ export interface components {
       /** Failed */
       readonly failed: number;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Questions */
       readonly questions: number;
       /** Tokens Unknown */
@@ -19773,7 +19773,7 @@ export interface components {
       /** Active Days */
       readonly active_days: number;
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Consumed Units */
@@ -19791,11 +19791,11 @@ export interface components {
       /** Grade */
       readonly grade: number | null;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** Last Asked At */
       readonly last_asked_at: string | null;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Questions */
       readonly questions: number;
       /** Tokens Unknown */
@@ -21165,7 +21165,7 @@ export interface components {
     /** UsageNumbers */
     readonly UsageNumbers: {
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Consumed Units */
@@ -21177,9 +21177,9 @@ export interface components {
       /** Failed */
       readonly failed: number;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Questions */
       readonly questions: number;
       /** Tokens Unknown */
@@ -21191,7 +21191,7 @@ export interface components {
      */
     readonly UsageShare: {
       /** Cached Tokens */
-      readonly cached_tokens: number;
+      readonly cached_tokens: number | null;
       /** Calls */
       readonly calls: number;
       /** Cost Cny */
@@ -21199,13 +21199,13 @@ export interface components {
       /** Cost Unknown */
       readonly cost_unknown: number;
       /** Input Tokens */
-      readonly input_tokens: number;
+      readonly input_tokens: number | null;
       /** Key */
       readonly key: string;
       /** Label */
       readonly label: string;
       /** Output Tokens */
-      readonly output_tokens: number;
+      readonly output_tokens: number | null;
       /** Tokens Unknown */
       readonly tokens_unknown: number;
     };

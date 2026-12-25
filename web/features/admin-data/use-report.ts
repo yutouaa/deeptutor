@@ -5,17 +5,16 @@ import { useSearchParams } from "next/navigation";
 import { periodFrom } from "./model";
 
 /**
- * 看哪个时间段：记在地址里，点进一位学生再退回来还是刚才那一段。
+ * 看哪个时间段：只记在地址里，点进一位学生再退回来、刷新，都还是刚才那一段；
+ * 点导航里的「数据总览」回到默认的。改地址用 `replaceState`，Next 会让 `useSearchParams` 跟着变。
  * 要用 `<Suspense>` 包着（`useSearchParams`）。
  */
 export function usePeriod(): [number, (days: number) => void] {
-  const search = useSearchParams();
-  const [days, setDays] = useState(() => periodFrom(search.get("days")));
+  const days = periodFrom(useSearchParams().get("days"));
   function choose(next: number) {
-    setDays(next);
     const url = new URL(window.location.href);
     url.searchParams.set("days", String(next));
-    window.history.replaceState(window.history.state, "", url);
+    window.history.replaceState(null, "", url);
   }
   return [days, choose];
 }

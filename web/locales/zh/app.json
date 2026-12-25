@@ -7891,6 +7891,7 @@
   "Yesterday": "昨天",
   "active on {{n}} of {{days}} days": "{{days}} 天里有 {{n}} 天提过问",
   "cost of {{n}} not known": "{{n}} 次费用未知",
+  "tokens not known": "Token 未知",
   "in {{input}}, out {{output}}": "输入 {{input}}，输出 {{output}}",
   "{{from}} to {{to}}, Beijing time": "{{from}}至{{to}}，北京时间",
   "{{n}} calls": "调用 {{n}} 次",

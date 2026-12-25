@@ -10085,8 +10085,15 @@
             "type": "integer"
           },
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -10120,16 +10127,30 @@
             "type": "integer"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "new_students": {
             "title": "New Students",
             "type": "integer"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "questions": {
             "title": "Questions",
@@ -10165,8 +10186,15 @@
             "type": "integer"
           },
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -10196,16 +10224,30 @@
             "type": "integer"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "new_students": {
             "title": "New Students",
             "type": "integer"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "questions": {
             "title": "Questions",
@@ -14421,8 +14463,15 @@
       "StudentDay": {
         "properties": {
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -14456,12 +14505,26 @@
             "type": "integer"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "questions": {
             "title": "Questions",
@@ -14628,8 +14691,15 @@
             "type": "integer"
           },
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -14678,8 +14748,15 @@
             "title": "Grade"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "last_asked_at": {
             "anyOf": [
@@ -14693,8 +14770,15 @@
             "title": "Last Asked At"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "questions": {
             "title": "Questions",
@@ -18162,8 +18246,15 @@
       "UsageNumbers": {
         "properties": {
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -18193,12 +18284,26 @@
             "type": "integer"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "questions": {
             "title": "Questions",
@@ -18228,8 +18333,15 @@
         "description": "一个模型或一家中转站在这段时间里的用量。",
         "properties": {
           "cached_tokens": {
-            "title": "Cached Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
           },
           "calls": {
             "title": "Calls",
@@ -18251,8 +18363,15 @@
             "type": "integer"
           },
           "input_tokens": {
-            "title": "Input Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
           },
           "key": {
             "title": "Key",
@@ -18263,8 +18382,15 @@
             "type": "string"
           },
           "output_tokens": {
-            "title": "Output Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
           },
           "tokens_unknown": {
             "title": "Tokens Unknown",

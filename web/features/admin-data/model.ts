@@ -56,8 +56,9 @@ export const pointsText = (units: string, locale: string) => smallText(Number(un
 export const costOf = (numbers: { cost_cny: string | null }): number | null =>
   numbers.cost_cny === null ? null : Number(numbers.cost_cny);
 
-export const tokensOf = (numbers: { input_tokens: number; output_tokens: number }): number =>
-  numbers.input_tokens + numbers.output_tokens;
+/** 输入加输出；空表示一次都没读到最终用量，同样不能当成 0。 */
+export const tokensOf = (numbers: { input_tokens: number | null; output_tokens: number | null }): number | null =>
+  numbers.input_tokens === null || numbers.output_tokens === null ? null : numbers.input_tokens + numbers.output_tokens;
 
 /* ---------- 走势里能看的几项 ---------- */
 
@@ -123,7 +124,7 @@ const time = (value: string | null) => (value ? Date.parse(value) || 0 : 0);
 const WEIGHT: Record<SortKey, (row: StudentRow) => number> = {
   questions: (row) => row.questions,
   cost: (row) => costOf(row) ?? 0,
-  tokens: tokensOf,
+  tokens: (row) => tokensOf(row) ?? 0,
   // 从没提过问的排在最前。
   quiet: (row) => -time(row.last_asked_at),
   newest: (row) => time(row.created_at),

@@ -10,7 +10,7 @@ import { formatWhen } from "@/features/wechat/copy";
 import { HAIRLINE, META_TEXT, ROW_TITLE } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { DataOverview, StudentRow, UsageNumbers } from "./api";
-import { arrangeRows, costOf, countText, daysQuiet, moneyText, pointsText, SORTS, studentDataPath, tokensOf, tokenText, type SortKey } from "./model";
+import { arrangeRows, costOf, countText, daysQuiet, metricText, moneyText, pointsText, SORTS, studentDataPath, tokensOf, tokenText, type SortKey } from "./model";
 
 /** 768 起是表格；再窄（手机、iPad mini 竖着拿）每行变成一张小卡，数字三个一排，各自带名字。 */
 const ROW = cn(HAIRLINE, "max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-2 max-md:py-3.5");
@@ -30,6 +30,7 @@ function UsageCells({ numbers, activeDays }: { numbers: UsageNumbers; activeDays
   const { t, i18n } = useTranslation();
   const locale = intlLocale(i18n.language);
   const cost = costOf(numbers);
+  const tokens = tokensOf(numbers);
   return (
     <>
       <Cell label={t("Questions asked")}>
@@ -42,14 +43,17 @@ function UsageCells({ numbers, activeDays }: { numbers: UsageNumbers; activeDays
       </Cell>
       <Cell label={t("Days active")}>{activeDays === null ? "—" : countText(activeDays, locale)}</Cell>
       <Cell label={t("Tokens")}>
-        {tokenText(tokensOf(numbers), locale)}
-        {tokensOf(numbers) > 0 ? (
+        {metricText("tokens", tokens, locale, t("Unknown cost"))}
+        {tokens ? (
           <span className={cn(SMALL, "max-md:hidden")}>
             {t("in {{input}}, out {{output}}", {
-              input: tokenText(numbers.input_tokens, locale),
-              output: tokenText(numbers.output_tokens, locale),
+              input: tokenText(numbers.input_tokens ?? 0, locale),
+              output: tokenText(numbers.output_tokens ?? 0, locale),
             })}
           </span>
+        ) : null}
+        {tokens !== null && numbers.tokens_unknown > 0 ? (
+          <span className={SMALL}>{t("{{n}} not known", { n: countText(numbers.tokens_unknown, locale) })}</span>
         ) : null}
       </Cell>
       <Cell label={t("Points consumed")}>{pointsText(numbers.consumed_units, locale)}</Cell>
@@ -81,12 +85,14 @@ function StudentLine({ row, days, now }: { row: StudentRow; days: number; now: s
         </Link>
         {about.length > 0 ? <span className={SMALL}>{about.join(" · ")}</span> : null}
       </th>
-      {/* 手机上「最近提问」提到名字右边：谁好几天没来，扫一眼就看得到。 */}
-      <td className="text-right text-[13px] text-[var(--foreground)] max-md:col-start-3 max-md:row-start-1 md:hidden">
-        <LastAsked quiet={quiet} />
-      </td>
       <UsageCells numbers={row} activeDays={row.active_days} />
-      <td className={cn(NUMBER, "whitespace-nowrap text-[13.5px] text-[var(--foreground)] max-md:hidden")}>
+      {/* 手机上「最近提问」画在名字右边：谁好几天没来，扫一眼就看得到。先后仍和表头一致，读屏才对得上。 */}
+      <td
+        className={cn(
+          NUMBER,
+          "text-[13px] text-[var(--foreground)] max-md:col-start-3 max-md:row-start-1 max-md:text-right md:whitespace-nowrap md:text-[13.5px]",
+        )}
+      >
         <LastAsked quiet={quiet} />
         {row.last_asked_at ? (
           <span className={cn(SMALL, "max-xl:hidden")}>{formatWhen(row.last_asked_at, i18n.language)}</span>

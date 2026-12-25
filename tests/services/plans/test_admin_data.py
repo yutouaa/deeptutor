@@ -201,7 +201,25 @@ def test_unknown_usage_is_counted_apart_and_never_shown_as_zero(world):
     assert (rows["ming"].cost_cny, rows["ming"].cost_unknown) == ("1.000000", 2)
     assert rows["ming"].tokens_unknown == 2 and rows["ming"].calls == 5
     assert (rows["hong"].cost_cny, rows["hong"].cost_unknown) == (None, 1)
+    # Token 也一样：一次都没读到就是不知道，不写 0。
+    assert (rows["hong"].input_tokens, rows["hong"].output_tokens) == (None, None)
+    assert rows["hong"].tokens_unknown == 1
+    assert seen.total.input_tokens == 1_000_000
+    student = dict(zip(world.workbook()[1]["学生"][0], world.workbook()[1]["学生"][2], strict=True))
+    assert (student["输入 Token"], student["费用（元）"]) == ("未知", "未知")
     assert (seen.total.cost_cny, seen.total.cost_unknown) == ("1.000000", 3)
+
+
+@pytest.mark.parametrize(("action", "points"), [("release", 0), ("charge_upper_bound", 50_000_000)])
+def test_settling_a_pending_call_by_hand_does_not_make_its_cost_known(world, action, points):
+    """手工处理只决定收学生多少点；中转站收了多少，仍然没人知道。"""
+    world.join("ming", ago(days=30))
+    made = world.call("ming", ago(hours=1), "pending")
+    world.store.resolve_pending(made["attempt_id"], "admin", action, "已核对")
+    total = world.overview().total
+    assert total.consumed_units == str(points)
+    assert (total.cost_cny, total.cost_unknown, total.tokens_unknown) == (None, 1, 1)
+    assert world.workbook()[1]["每次调用"][1][-1] == "未知"
 
 
 def test_the_administrator_is_nobodys_student(world):
@@ -305,6 +323,53 @@ def test_a_cut_call_list_says_so(world, monkeypatch):
     _, pages = world.workbook()
     assert [row[5] for row in pages["每次调用"][1:]] == [1, 2]
     assert "共 3 次，表里只列最近 2 次" in str(pages["说明"])
+
+
+def test_the_listed_calls_are_the_ones_in_the_totals(world):
+    """导出到一半又有学生在问：明细和合计还是同一批调用。"""
+    world.join("ming", ago(days=2))
+    world.call("ming", ago(hours=1), input=1)
+    world.call("ming", ago(hours=-1), input=2)
+    _, pages = world.workbook()
+    assert dict(zip(*pages["学生"], strict=True))["调用次数"] == len(pages["每次调用"]) - 1 == 1
+
+
+def test_what_left_the_catalog_keeps_a_readable_name(world, monkeypatch):
+    """模型删了用对方的模型名；中转站还在、只是下面没有模型了，仍然叫管理员起的名字。"""
+    catalog = {"services": {"llm": {"profiles": [{"id": "p", "name": "公司中转", "models": []}]}}}
+    world.join("ming", ago(days=30))
+    world.call("ming", ago(hours=1), input=1)
+    monkeypatch.setattr("deeptutor.multi_user.model_access.admin_catalog", lambda: catalog)
+    seen = world.overview()
+    assert [share.label for share in seen.relays] == ["公司中转"]
+    assert [share.label for share in seen.models] == ["gpt-4o-mini-2024-07-18"]
+
+
+def test_the_usage_page_names_its_groups(world, monkeypatch):
+    options = [
+        {"profile_id": p, "model_id": m, "model_name": name, "profile_name": relay}
+        for p, m, name, relay in (
+            ("p", "m", "小鲸鱼", "公司中转"),
+            ("q", "n", "小鲸鱼", "备用中转"),
+            ("q", "k", "大鲸鱼", "备用中转"),
+        )
+    ]
+    monkeypatch.setattr(
+        "deeptutor.services.model_selection.list_llm_options", lambda _: {"options": options}
+    )
+    world.join("ming", ago(days=30))
+    world.call("ming", ago(hours=1), input=1)
+    for by, label in (("model", "小鲸鱼"), ("relay", "公司中转")):
+        groups = world.store.usage_summary(None, None, by)["groups"]
+        assert admin_data.group_labels(groups) == {groups[0]["key"]: label}
+    rows = [
+        {"key": m, "profile_id": p, "model_id": m} for p, m in (("p", "m"), ("q", "n"), ("q", "k"))
+    ]
+    assert admin_data.group_labels(rows) == {
+        "m": "小鲸鱼（公司中转）",
+        "n": "小鲸鱼（备用中转）",
+        "k": "大鲸鱼",
+    }
 
 
 def test_calls_are_listed_under_the_names_in_the_catalog(world, monkeypatch):

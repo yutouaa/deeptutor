@@ -70,17 +70,21 @@ export function RecentCalls({
   const [offset, setOffset] = useState(0);
   // 借用 useReport 的「旧的留着、慢的不覆盖」：这里换的不是天数，是翻到第几条。
   const read = useCallback(
-    (from: number) =>
-      fetchUsageAttempts({
+    async (from: number) => {
+      const page = await fetchUsageAttempts({
         account_id: accountId,
         since: new Date(`${since}T00:00:00+08:00`).toISOString(),
         until,
         offset: from,
         limit: PAGE,
-      }),
+      });
+      return { ...page, from };
+    },
     [accountId, since, until],
   );
   const { data, error, loading, refresh } = useReport(read, offset);
+  // 翻页没读成时表里还是原来那一页：页码写表里真正的那一页，再按一次就是重试。
+  const turnTo = (from: number) => (from === offset ? refresh() : setOffset(from));
   const columns = ["Input tokens", "Output tokens", "Points consumed", "Cost"];
 
   return (
@@ -88,7 +92,7 @@ export function RecentCalls({
       title={t("Every model call")}
       description={t("Newest first. One question can take several calls: the answer, a title, suggestions, or a second relay.")}
     >
-      {error ? (
+      {error && !data ? (
         <p className="flex flex-wrap items-center gap-x-3 py-3 text-[13px] text-[var(--destructive)]" role="alert">
           {t("The calls could not be loaded.")}
           <button type="button" onClick={refresh} className="min-h-11 font-medium underline sm:[@media(hover:hover)]:min-h-8">{t("Retry")}</button>
@@ -118,13 +122,14 @@ export function RecentCalls({
           </table>
           {data.total > PAGE ? (
             <div className={cn(HAIRLINE, "flex items-center gap-3 py-3 text-[12.5px] text-[var(--muted-foreground)]")}>
-              <Button size="sm" variant="secondary" disabled={loading || offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+              <Button size="sm" variant="secondary" disabled={loading || data.from === 0} onClick={() => turnTo(Math.max(0, data.from - PAGE))}>
                 {t("Previous page")}
               </Button>
-              <span className="tabular-nums">{`${offset + 1}–${Math.min(offset + PAGE, data.total)} / ${data.total}`}</span>
-              <Button size="sm" variant="secondary" disabled={loading || offset + PAGE >= data.total} onClick={() => setOffset(offset + PAGE)}>
+              <span className="tabular-nums">{`${data.from + 1}–${Math.min(data.from + PAGE, data.total)} / ${data.total}`}</span>
+              <Button size="sm" variant="secondary" disabled={loading || data.from + PAGE >= data.total} onClick={() => turnTo(data.from + PAGE)}>
                 {t("Next page")}
               </Button>
+              {error ? <span role="alert" className="text-[var(--destructive)]">{t("The calls could not be loaded.")}</span> : null}
             </div>
           ) : null}
         </div>

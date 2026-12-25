@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { META_TEXT } from "@/features/wechat/ui";
@@ -68,6 +68,12 @@ export function DailyBars({ days, kind, label }: { days: readonly DayValue[]; ki
   const y = (value: number) => BASE - (value / top) * (BASE - TOP);
   const labelled = [...new Set([0, Math.floor((days.length - 1) / 2), days.length - 1])];
 
+  function pickAt(event: PointerEvent<SVGRectElement>) {
+    const area = event.currentTarget.getBoundingClientRect();
+    const at = Math.floor(((event.clientX - area.left) / (area.width || 1)) * days.length);
+    setPicked(days[Math.max(0, Math.min(days.length - 1, at))].date);
+  }
+
   return (
     <div ref={box}>
       <div className="mb-1 flex min-h-6 items-baseline justify-between gap-3" aria-live="polite">
@@ -130,19 +136,19 @@ export function DailyBars({ days, kind, label }: { days: readonly DayValue[]; ki
               {dayLabel(days[i].date, locale)}
             </text>
           ))}
-          {/* 能点的范围是一整条，比柱子宽，也比柱子高。 */}
-          {days.map((day, i) => (
-            <rect
-              key={day.date}
-              x={left + i * unit}
-              y={0}
-              width={unit}
-              height={HEIGHT}
-              fill="transparent"
-              onPointerMove={() => setPicked(day.date)}
-              onClick={() => setPicked(day.date)}
-            />
-          ))}
+          {/* 整张图都能点、能滑：90 天在手机上一天只有三四个像素宽，点不准，按着左右滑来找。
+              手指按下后浏览器一直把事件发给按下的那个元素，所以只放一块，自己算在哪一天。 */}
+          <rect
+            data-testid="day-picker"
+            x={left}
+            y={0}
+            width={right - left}
+            height={HEIGHT}
+            fill="transparent"
+            style={{ touchAction: "pan-y" }}
+            onPointerDown={pickAt}
+            onPointerMove={pickAt}
+          />
         </svg>
       </div>
     </div>

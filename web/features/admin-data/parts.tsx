@@ -180,10 +180,12 @@ export function UsageBreakdown({
       const cost = costOf(row);
       const notes = [
         t("{{n}} calls", { n: countText(row.calls, locale) }),
-        t("in {{input}}, out {{output}}", {
-          input: tokenText(row.input_tokens, locale),
-          output: tokenText(row.output_tokens, locale),
-        }),
+        row.input_tokens === null || row.output_tokens === null
+          ? t("tokens not known")
+          : t("in {{input}}, out {{output}}", {
+              input: tokenText(row.input_tokens, locale),
+              output: tokenText(row.output_tokens, locale),
+            }),
         row.cost_unknown > 0 ? t("cost of {{n}} not known", { n: countText(row.cost_unknown, locale) }) : "",
       ].filter(Boolean);
       return (

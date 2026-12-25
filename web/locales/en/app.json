@@ -7891,6 +7891,7 @@
   "Yesterday": "Yesterday",
   "active on {{n}} of {{days}} days": "active on {{n}} of {{days}} days",
   "cost of {{n}} not known": "cost of {{n}} not known",
+  "tokens not known": "tokens not known",
   "in {{input}}, out {{output}}": "in {{input}}, out {{output}}",
   "{{from}} to {{to}}, Beijing time": "{{from}} to {{to}}, Beijing time",
   "{{n}} calls": "{{n}} calls",

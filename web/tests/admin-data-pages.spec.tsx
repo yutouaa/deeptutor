@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,19 +9,32 @@ import { StudentDataPage } from "@/features/admin-data/StudentDataPage";
 
 // 后台「数据总览」和单个学生的数据页。走真实的页面和接口层，只换掉网络。
 
-const { fill, search } = vi.hoisted(() => ({
+const { fill } = vi.hoisted(() => ({
   fill: (key: string, options?: Record<string, string | number>) =>
     options ? key.replace(/\{\{(\w+)\}\}/g, (_m, name) => String(options[name] ?? "")) : key,
-  search: { value: "" },
 }));
 vi.mock("react-i18next", () => {
   const value = { t: fill, i18n: { language: "zh" } };
   return { useTranslation: () => value };
 });
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(search.value) }));
+// 和 Next 一样：`history.replaceState` 改了地址，`useSearchParams` 就跟着变。
+const moved = new Set<() => void>();
+const goTo = (address: string) => window.history.replaceState(null, "", address);
+vi.mock("next/navigation", () => ({
+  useSearchParams: () =>
+    new URLSearchParams(
+      useSyncExternalStore(
+        (changed) => {
+          moved.add(changed);
+          return () => moved.delete(changed);
+        },
+        () => window.location.search,
+      ),
+    ),
+}));
 
 const NOTHING = {
-  calls: 0, input_tokens: 0, cached_tokens: 0, output_tokens: 0, tokens_unknown: 0,
+  calls: 0, input_tokens: 0 as number | null, cached_tokens: 0 as number | null, output_tokens: 0 as number | null, tokens_unknown: 0,
   cost_cny: "0.000000" as string | null, cost_unknown: 0, questions: 0, failed: 0, consumed_units: "0",
 };
 const usage = (over: Partial<typeof NOTHING>) => ({ ...NOTHING, ...over });
@@ -81,7 +95,6 @@ let answers: Record<string, () => Response>;
 
 beforeEach(() => {
   asked = [];
-  search.value = "";
   answers = {
     "/usage/attempts": () => Response.json({ total: 21, currency: "CNY", items: [call(1), call(2)] }),
     "/data/students/": () => Response.json(STUDENT),
@@ -93,10 +106,16 @@ beforeEach(() => {
     asked.push(url);
     return answers[Object.keys(answers).find((part) => url.includes(part)) ?? ""]();
   }));
-  window.history.replaceState(null, "", "/admin/data");
+  goTo("/admin/data");
+  const replaceState = window.history.replaceState.bind(window.history);
+  vi.spyOn(window.history, "replaceState").mockImplementation((...args) => {
+    replaceState(...args);
+    moved.forEach((changed) => changed());
+  });
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -161,6 +180,39 @@ describe("the data overview page", () => {
     expect(asked.at(-1)).toContain("days=30");
     expect(window.location.search).toBe("?days=30");
     expect(within(screen.getAllByTestId("data-row")[0]).getByRole("link").getAttribute("href")).toBe("/admin/data/u_xiaoming?days=30");
+    // 点导航里的「数据总览」：地址回到默认的，页面也跟着回去。
+    await act(async () => goTo("/admin/data"));
+    expect(screen.getByRole("button", { name: "Last 7 days" }).getAttribute("aria-pressed")).toBe("true");
+    expect(asked.at(-1)).toContain("days=7");
+  });
+
+  it("lets a finger slide along the chart to find a day", async () => {
+    await mount(<DataOverviewPage />);
+    const picker = screen.getByTestId("day-picker");
+    picker.getBoundingClientRect = () => ({ left: 100, width: 200 }) as DOMRect;
+    const trend = screen.getByRole("region", { name: "Daily trend" });
+    fireEvent.pointerDown(picker, { clientX: 120 });
+    expect(trend.textContent).toContain("Questions asked 4");
+    fireEvent.pointerMove(picker, { clientX: 290 });
+    expect(trend.textContent).toContain("Questions asked 7");
+    fireEvent.pointerMove(picker, { clientX: 20 }); // 滑出左边：停在第一天
+    expect(trend.textContent).toContain("Questions asked 4");
+  });
+
+  it("does not write 0 for tokens nobody reported", async () => {
+    const lost = usage({ calls: 1, input_tokens: null, cached_tokens: null, output_tokens: null, tokens_unknown: 1, cost_cny: null, cost_unknown: 1 });
+    answers["/data?"] = () =>
+      Response.json({
+        ...OVERVIEW,
+        daily: [DAILY[0], { ...DAILY[1], ...lost }],
+        models: [{ ...lost, key: "m", label: "小鲸鱼" }],
+        rows: [row("xiaohong", lost)],
+      });
+    await mount(<DataOverviewPage />);
+    expect(within(screen.getByTestId("data-row")).getAllByText("Unknown cost")).toHaveLength(2);
+    expect(screen.getByText("1 calls · tokens not known · cost of 1 not known")).toBeTruthy();
+    const [, today] = within(screen.getByRole("table", { name: "Daily numbers", hidden: true })).getAllByRole("row", { hidden: true });
+    expect(today.textContent).toBe("12月25日周五0100Unknown costUnknown costUnknown cost");
   });
 
   it("keeps the last numbers when a refresh fails, and says so", async () => {
@@ -194,13 +246,12 @@ describe("the data overview page", () => {
     answers["/data/export"] = () => new Response("{}", { status: 500 });
     await click("Export to Excel");
     expect(screen.getByRole("alert").textContent).toContain("could not be made");
-    vi.restoreAllMocks();
   });
 });
 
 describe("the page of one student", () => {
   it("puts usage, plan, waits, practice, family and every call on one page", async () => {
-    search.value = "days=30";
+    goTo("/admin/data/u_xiaoming?days=30");
     await mount(<StudentDataPage accountId="u_xiaoming" />);
     expect(asked[0]).toContain("/data/students/u_xiaoming?days=30");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("xiaoming");
@@ -227,6 +278,20 @@ describe("the page of one student", () => {
     await click("Next page");
     expect(new URL(asked.at(-1) ?? "", "http://x").searchParams.get("offset")).toBe("20");
     expect(screen.getByText("21–21 / 21")).toBeTruthy();
+  });
+
+  it("does not call the old page the new one when turning the page fails", async () => {
+    await mount(<StudentDataPage accountId="u_xiaoming" />);
+    const works = answers["/usage/attempts"];
+    answers["/usage/attempts"] = () => new Response("{}", { status: 503 });
+    await click("Next page");
+    expect(screen.getByRole("alert").textContent).toBe("The calls could not be loaded.");
+    expect(screen.getByText("1–20 / 21")).toBeTruthy();
+    answers["/usage/attempts"] = works;
+    await click("Next page"); // 再按一次就是重试同一页，不会跳过去
+    expect(new URL(asked.at(-1) ?? "", "http://x").searchParams.get("offset")).toBe("20");
+    expect(screen.getByText("21–21 / 21")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("says the account is gone instead of asking to try again", async () => {

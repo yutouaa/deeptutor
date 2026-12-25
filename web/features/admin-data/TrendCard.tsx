@@ -8,7 +8,7 @@ import { HAIRLINE, META_TEXT } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { UsageNumbers } from "./api";
 import { CHART_COLOR, DailyBars, dayLabel } from "./DailyBars";
-import { costOf, countText, metricText, moneyText, type Metric } from "./model";
+import { costOf, metricText, type Metric } from "./model";
 
 /** 每日明细表里的列：除了走势里能看的几项，还有没答成的次数和输入、输出两种 Token。 */
 function DailyTable<Row extends UsageNumbers>({
@@ -20,7 +20,7 @@ function DailyTable<Row extends UsageNumbers>({
 }) {
   const { t, i18n } = useTranslation();
   const locale = intlLocale(i18n.language);
-  const count = (read: (row: Row) => number) => (row: Row) => countText(read(row), locale);
+  const count = (read: (row: Row) => number | null) => (row: Row) => metricText("count", read(row), locale, t("Unknown cost"));
   const columns: { label: string; text: (row: Row) => string }[] = metrics.flatMap((metric) => {
     if (metric.key === "tokens") {
       return [
@@ -29,13 +29,9 @@ function DailyTable<Row extends UsageNumbers>({
       ];
     }
     if (metric.key === "cost") {
-      const text = (row: Row) => {
-        const cost = costOf(row);
-        return cost === null ? t("Unknown cost") : moneyText(cost, locale);
-      };
-      return [{ label: t(metric.label), text }];
+      return [{ label: t(metric.label), text: (row: Row) => metricText("money", costOf(row), locale, t("Unknown cost")) }];
     }
-    const column = { label: t(metric.label), text: count((row) => metric.read(row) ?? 0) };
+    const column = { label: t(metric.label), text: count(metric.read) };
     return metric.key === "questions" ? [column, { label: t("Not answered"), text: count((row) => row.failed) }] : [column];
   });
   return (

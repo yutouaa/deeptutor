@@ -9,16 +9,16 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from io import BytesIO
-import time
 from typing import Any
 
 from deeptutor.multi_user.student_grades import GRADE_LABELS
 from deeptutor.services.admin_data import (
     CallNumbers,
     DataOverview,
-    build_data_overview,
-    calls_in_period,
     local_time,
+    overview_with_calls,
+    real_cost,
+    with_names,
 )
 from deeptutor.services.plans.points import POINT_SCALE
 
@@ -54,12 +54,16 @@ def _points(units: int | str) -> float:
     return float(Decimal(int(units)) / POINT_SCALE)
 
 
+def _known(value: int | None) -> Any:
+    return UNKNOWN if value is None else value
+
+
 def _usage(numbers: CallNumbers) -> list[Any]:
     return [
         numbers.calls,
-        numbers.input_tokens,
-        numbers.cached_tokens,
-        numbers.output_tokens,
+        _known(numbers.input_tokens),
+        _known(numbers.cached_tokens),
+        _known(numbers.output_tokens),
         numbers.tokens_unknown,
         _money(numbers.cost_cny),
         numbers.cost_unknown,
@@ -84,6 +88,7 @@ def _notes(report: DataOverview, calls: int) -> Iterable[tuple[str, Any]]:
     yield "费用（元）", _money(report.total.cost_cny)
     yield "", ""
     yield "费用", "按调用时套餐里的价格折算，不是中转站的账单；算不出的写「未知」，没有加进合计。"
+    yield "待核对", "手工处理过的，点数按处理结果记；真实花费没人知道，费用仍写「未知」。"
     yield "调用次数", "包括起标题、出建议这类系统自己发的调用，所以比提问次数多。"
     yield "范围", "管理员自己的使用不在里面；表里没有提问和回答的内容。"
     if calls > MAX_CALL_ROWS:
@@ -102,7 +107,7 @@ def _call_row(call: Mapping[str, Any], names: Mapping[str, str]) -> list[Any]:
         call["cached_tokens"] if known else "",
         call["output_tokens"] if known else "",
         _points(call["consumed_units"]),
-        "" if call["status"] in {"reserved", "dispatching"} else _money(call["cost"]),
+        "" if call["status"] in {"reserved", "dispatching"} else _money(real_cost(call)),
     ]
 
 
@@ -114,9 +119,8 @@ def build_data_workbook(days: int, now: float | None = None) -> tuple[str, bytes
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
 
-    now = time.time() if now is None else now
-    report = build_data_overview(days, now)
-    calls = calls_in_period(days, now)
+    report, calls = overview_with_calls(days, now)
+    listed = with_names(reversed(calls[-MAX_CALL_ROWS:]))
     names = {row.account_id: row.username for row in report.rows}
     book = Workbook(write_only=True)
 
@@ -195,7 +199,7 @@ def build_data_workbook(days: int, now: float | None = None) -> tuple[str, bytes
         "每次调用",
         ("时间", "学生", "模型", "中转站", "状态", "输入 Token", "其中命中缓存", "输出 Token")
         + ("扣掉的点数", "费用（元）"),
-        (_call_row(call, names) for call in reversed(calls[-MAX_CALL_ROWS:])),
+        (_call_row(call, names) for call in listed),
         (20, 20, 24, 20, 10, *[12] * 5),
     )
     output = BytesIO()
