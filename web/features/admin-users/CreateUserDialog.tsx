@@ -175,7 +175,7 @@ export function CreateUserDialog({
                   disabled={submitting}
                   aria-pressed={preset === value}
                   onClick={() => setPreset(value)}
-                  className={`min-h-8 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`min-h-8 rounded-lg px-2 text-xs font-medium transition-colors [@media(hover:none)]:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 ${
                     preset === value
                       ? "bg-background text-foreground shadow-sm"
                       : "text-muted-foreground hover:text-foreground"

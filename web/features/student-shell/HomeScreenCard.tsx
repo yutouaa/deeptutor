@@ -84,14 +84,14 @@ export function HomeScreenCard() {
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Add to home screen")}</h2>
           <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-            {t("Open DeepTutor from an icon on your phone, like any other app.")}
+            {t("Open DeepTutor from an icon on your phone or tablet, like any other app.")}
           </p>
 
           {prompt ? (
             <button
               type="button"
               onClick={() => void install()}
-              className="mt-3 min-h-11 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium sm:min-h-10 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
+              className="mt-3 min-h-11 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium sm:[@media(hover:hover)]:min-h-10 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
             >
               {t("Add to home screen")}
             </button>

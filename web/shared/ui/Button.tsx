@@ -25,9 +25,10 @@ const variants: Record<ButtonVariant, string> = {
     "text-muted-foreground hover:bg-muted hover:text-foreground active:bg-accent",
 };
 
+// 手指点的设备上不矮于 44px，不管屏幕多宽。
 const sizes: Record<ButtonSize, string> = {
-  sm: "min-h-8 rounded-lg px-3 text-xs",
-  md: "min-h-10 rounded-xl px-4 text-sm",
+  sm: "min-h-8 rounded-lg px-3 text-xs [@media(hover:none)]:min-h-11",
+  md: "min-h-10 rounded-xl px-4 text-sm [@media(hover:none)]:min-h-11",
   lg: "min-h-12 rounded-xl px-5 text-base",
 };
 

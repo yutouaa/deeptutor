@@ -55,7 +55,7 @@ export function AiNoticeConfirm({
 }) {
   const { t } = useTranslation();
   return (
-    <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--foreground)] sm:min-h-0">
+    <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-0">
       <input
         type="checkbox"
         checked={checked}

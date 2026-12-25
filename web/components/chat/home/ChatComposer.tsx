@@ -126,6 +126,7 @@ import type { AttachmentProcessingItem } from "@/features/chat/selectors/attachm
 import Tooltip from "@/shared/ui/Tooltip";
 import { useCapabilityLabel } from "@/features/ui-layout/tokens";
 import { usePageCustomization } from "@/context/PageCustomizationContext";
+import { useOnScreenKeyboard } from "@/hooks/useOnScreenKeyboard";
 import { useUiLayout } from "@/hooks/useUiLayout";
 import { useShellFeatures } from "@/features/student-shell/features";
 import { modelReadsImages } from "@/features/student-shell/model";
@@ -556,6 +557,7 @@ export default memo(function ChatComposer({
 }) {
   const { t } = useTranslation();
   const shell = useShellFeatures();
+  const onScreenKeyboardOpen = useOnScreenKeyboard();
   // A session surface owns the wide composer from its first paint; the home
   // screen keeps the narrower, centred one until the conversation starts.
   const conversationLayout = hasMessages || conversationShell;
@@ -1043,6 +1045,9 @@ export default memo(function ChatComposer({
       }
       const submittedText = draftTextRef.current;
       const submittedLocation = draftLocationRef.current;
+      // Asked now, not after the wait: tapping Send takes the focus and the
+      // keyboard is on its way down by the time the turn is admitted.
+      const putKeyboardAway = onScreenKeyboardOpen();
       if ((await onSend(content)) === false) return false;
       // A slow admission must never clear the next draft or a new workspace.
       if (
@@ -1072,8 +1077,12 @@ export default memo(function ChatComposer({
       // composer into the conversation layout. Restore it after that update
       // so the user can keep typing, including after switching back to the tab.
       // On a phone the caret brings the keyboard with it, and the answer would
-      // be written in the strip left above it.
-      if (window.matchMedia?.("(pointer: coarse) and (max-width: 767px)").matches) {
+      // be written in the strip left above it. Same on a tablet, unless it has
+      // a real keyboard attached.
+      if (
+        window.matchMedia?.("(pointer: coarse) and (max-width: 767px)").matches ||
+        putKeyboardAway
+      ) {
         textareaRef.current?.blur();
       } else {
         focusTextarea();
@@ -1081,7 +1090,7 @@ export default memo(function ChatComposer({
       return true;
     },
     [admissionBlocked, awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
-      cancelDraftSave, draftPersistence, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
+      cancelDraftSave, draftPersistence, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onScreenKeyboardOpen, onSend,
       inputDisabled, preparingImages, queueWhileStreaming],
   );
 
@@ -1968,7 +1977,7 @@ export default memo(function ChatComposer({
                     type="button"
                     onClick={handleSendButtonClick}
                     disabled={sendState === "idle" || (sendState === "streaming" && stopping)}
-                    className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform,opacity] duration-200 active:scale-95 ${SEND_STATE_CLASS[sendState]} ${
+                    className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform,opacity] duration-200 after:absolute after:-inset-1.5 after:content-[''] active:scale-95 ${SEND_STATE_CLASS[sendState]} ${
                       sendState === "streaming" && stopping ? "opacity-60" : ""
                     }`}
                     aria-label={sendLabel}

@@ -16,7 +16,7 @@ import { botStateText } from "./copy";
  */
 
 /** 按钮的尺寸和官方页面里的按钮一样（12.5px、中等字重、rounded-lg）；手机上高度不低于 44px。 */
-export const BUTTON_SIZE = "min-h-11 rounded-lg px-3.5 text-[12.5px] sm:min-h-10";
+export const BUTTON_SIZE = "min-h-11 rounded-lg px-3.5 text-[12.5px] sm:[@media(hover:hover)]:min-h-10";
 
 /** 官方设置页里两行之间的细线（SettingRow 用的同一条）。 */
 export const HAIRLINE = "border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)]";
@@ -88,7 +88,7 @@ export function ConnectionRow({
       <div className={cn("min-w-0", actions ? "sm:col-start-1 sm:row-start-1" : undefined)}>
         {/* 宽屏上这一行和右边的按钮一样高，名字正好和按钮的字在同一条线上。
             状态会在后台刷新时变（等待配对 → 已连接），所以设成礼貌播报。 */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:-mb-2 sm:min-h-10" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:-mb-2 sm:min-h-11 sm:[@media(hover:hover)]:min-h-10" aria-live="polite">
           <Title className={cn(ROW_TITLE, "break-all")}>{title}</Title>
           {status}
         </div>

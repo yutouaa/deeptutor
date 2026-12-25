@@ -21,7 +21,7 @@ import { mistakeFilter, practicePrompt, type MistakeTab } from "./model";
 
 type LoadState = "loading" | "ready" | "error";
 
-const TAB_BASE = "min-h-11 rounded-lg px-3.5 text-[13px] transition-colors sm:min-h-10";
+const TAB_BASE = "min-h-11 rounded-lg px-3.5 text-[13px] transition-colors sm:[@media(hover:hover)]:min-h-10";
 
 /**
  * 学生的错题本页：「待复习」和「已掌握」两栏，各一串题。两栏一次取回来（各最多 200 条），
@@ -209,7 +209,7 @@ export function MistakeBook() {
           <button
             type="button"
             onClick={retry}
-            className="min-h-11 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] sm:min-h-10"
+            className="min-h-11 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] sm:[@media(hover:hover)]:min-h-10"
           >
             {t("Try again")}
           </button>

@@ -40,7 +40,7 @@ export function StudentModeSwitch({
               aria-checked={selected}
               disabled={disabled}
               onClick={() => onChange(mode.capability)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors disabled:opacity-50 ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors disabled:opacity-50 [@media(hover:none)]:h-11 [@media(hover:none)]:px-4 ${
                 selected
                   ? "bg-[var(--primary)]/10 font-medium text-[var(--primary)]"
                   : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"

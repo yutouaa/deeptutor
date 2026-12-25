@@ -21,7 +21,7 @@ const head = "px-3 py-2 text-left font-medium text-muted-foreground";
 /** 重新读取时旧数字还在，但变淡：和刚读到的分得开。 */
 const dimmed = (busy: boolean) => cn("transition-opacity", busy && "opacity-60");
 /** 手机上够手指点，电脑上还是小按钮。 */
-const refreshButton = "min-h-11 sm:min-h-8";
+const refreshButton = "min-h-11 sm:[@media(hover:hover)]:min-h-8";
 
 function Table({ columns, busy, children }: { columns: string[]; busy: boolean; children: ReactNode }) {
   return <div aria-busy={busy || undefined} className={cn("overflow-x-auto rounded-xl border border-border", dimmed(busy))}><table className="w-full min-w-[640px] text-sm">
@@ -121,17 +121,16 @@ export function PendingPanel() {
     <Messages error={target ? "" : error} notice={notice} />
     <Button variant="secondary" size="sm" className={refreshButton} disabled={busy} loading={loading} onClick={() => void refresh()}>{t("Refresh")}</Button>
     {!data && !error && <ListSkeleton />}
-    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Operation"), t("Action")]}>
+    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Action")]}>
       {data.map(row => <tr key={row.attempt_id}>
         <td className={cell}>{row.username ?? row.account_id}</td>
-        <td className={`${cell} break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div></td>
+        <td className={`${cell} min-w-[9rem] break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div><div className="font-mono text-xs text-muted-foreground">{row.operation_id}</div></td>
         <td className={cell}><ReasonText code={row.reason} /></td>
         <td className={`${cell} tabular-nums`}>{formatPoints(row.upper_bound_units)}</td>
         <td className={cell}>{time(row.created_at)}</td>
-        <td className={`${cell} break-all font-mono text-xs`}>{row.operation_id}</td>
         <td className={`${cell} space-y-2`}>
-          <Button size="sm" variant="secondary" disabled={busy} loading={acting === row.attempt_id} onClick={() => void reconcile(row)}>{t("Reconcile with receipt")}</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setAction("release"); choose(row); }}>{t("Resolve manually")}</Button>
+          <Button size="sm" variant="secondary" className="whitespace-nowrap" disabled={busy} loading={acting === row.attempt_id} onClick={() => void reconcile(row)}>{t("Reconcile with receipt")}</Button>
+          <Button size="sm" variant="ghost" className="whitespace-nowrap" disabled={busy} onClick={() => { setAction("release"); choose(row); }}>{t("Resolve manually")}</Button>
         </td>
       </tr>)}
     </Table>}
@@ -232,16 +231,16 @@ export function UsagePanel() {
   const setFilter = (key: keyof typeof filters, value: string) => { setOffset(0); setFilters(current => ({ ...current, [key]: value })); };
   return <section className="space-y-6">
     {error && <InlineAlert tone="danger">{t(error)}</InlineAlert>}
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Field label={t("From")}><input type="datetime-local" className={inputClass} value={since} onChange={event => { setOffset(0); setSince(event.target.value); }} /></Field>
       <Field label={t("To (exclusive)")}><input type="datetime-local" className={inputClass} value={until} onChange={event => { setOffset(0); setUntil(event.target.value); }} /></Field>
       <Field label={t("Group by")}><select className={selectClass} value={groupBy} onChange={event => setGroupBy(event.target.value as UsageGroupBy)}>
         <option value="account">{t("Student")}</option><option value="model">{t("Model")}</option><option value="relay">{t("Relay")}</option>
       </select></Field>
-      <div className="flex items-end"><Button variant="secondary" className="min-h-11 sm:min-h-10" loading={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
+      <div className="flex items-end"><Button variant="secondary" className="min-h-11 sm:[@media(hover:hover)]:min-h-10" loading={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
     </div>
-    {first && <div role="status" aria-label={t("Loading")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{[0, 1, 2, 3, 4, 5].map(index => <Skeleton key={index} className="h-[82px] rounded-xl" />)}</div>}
-    {total && <div aria-busy={busy || undefined} className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6", dimmed(busy))}>
+    {first && <div role="status" aria-label={t("Loading")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{[0, 1, 2, 3, 4, 5].map(index => <Skeleton key={index} className="h-[82px] rounded-xl" />)}</div>}
+    {total && <div aria-busy={busy || undefined} className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6", dimmed(busy))}>
       <Stat label={t("Calls")} value={String(total.calls)} />
       <Stat label={t("Settled")} value={String(total.settled)} />
       <Stat label={t("Released after failure")} value={String(total.released)} />
