@@ -53,6 +53,10 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Composer hint",
     detail: "Predicts the line you are likely to type next.",
   },
+  student_memory: {
+    label: "Student learning notes",
+    detail: "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default.",
+  },
   mastery_goal_name: {
     label: "Mastery goal names",
     detail: "Turns what you asked to learn into a short name.",

@@ -5,6 +5,7 @@ import { Link2, Plus, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { inputClass, subPanelClass } from "@/components/settings/shared";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { AccountSection } from "@/features/student-shell/AccountSection";
 import { unbindWechatBot, WechatApiError, type WechatBot } from "@/lib/wechat-api";
 import { Button, cn } from "@/shared/ui";
 import { BindPanel } from "./BindPanel";
@@ -145,16 +146,13 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
   const studentRescan = studentBot?.state === "needs_rescan" ? studentBot : null;
 
   return (
-    <section
-      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
-      data-testid="wechat-card"
+    <AccountSection
+      testId="wechat-card"
+      className="dt-detail-in"
+      title={t("Study on WeChat")}
+      description={t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
     >
-      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Study on WeChat")}</h2>
-      <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-        {t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
-      </p>
-
-      <div className="mt-3">
+      <div>
         <section className="py-4">
           <ConnectionRow
             heading
@@ -372,7 +370,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
           ) : null}
         </section>
 
-        <p className={cn(HAIRLINE, META_TEXT, "pt-4")}>
+        <p className={cn(HAIRLINE, META_TEXT, "py-3")}>
           {t("WeChat can change or stop this feature at any time. The website always works.")}
         </p>
       </div>
@@ -402,6 +400,6 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
           </p>
         ) : null}
       </ConfirmDialog>
-    </section>
+    </AccountSection>
   );
 }
