@@ -220,7 +220,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
             ) : null}
 
             {studentRescan ? (
-              <InlineAlert tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
+              <InlineAlert role="alert" tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
                 {t("The connection has expired. Scan the QR code again to continue.")}
               </InlineAlert>
             ) : null}
@@ -316,7 +316,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
                       <p className={cn(META_TEXT, "mt-1")}>{lastMessage(bot)}</p>
                     ) : null}
                     {bot.state === "needs_rescan" ? (
-                      <InlineAlert tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
+                      <InlineAlert role="alert" tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
                         {t("The connection has expired. Scan the QR code again to continue.")}
                       </InlineAlert>
                     ) : null}

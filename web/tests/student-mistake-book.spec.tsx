@@ -48,7 +48,11 @@ vi.mock("@/components/common/rich-markdown-loader", () => ({
 vi.mock("@/components/common/markdown-math-loader", () => ({
   preloadMarkdownMath: mocks.loadMath,
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => {
+  // 和真的一样：语言没换，每次拿到的是同一个 t。
+  const t = (key: string) => key;
+  return { useTranslation: () => ({ t }) };
+});
 
 function entry(id: number, patch: Record<string, unknown> = {}) {
   return {
@@ -98,8 +102,8 @@ describe("MistakeBook", () => {
     render(<MistakeBook />);
 
     expect(await screen.findAllByTestId("mistake-card")).toHaveLength(2);
-    expect(screen.getByRole("tab", { name: /To review · 2/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Mastered questions · 1/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /To review 2/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Mastered questions 1/ })).toBeTruthy();
     // 只问答错的、没有分类和练习队列这些别的筛选。
     expect(mocks.list).toHaveBeenCalledWith(
       expect.objectContaining({ is_correct: false, resolved: false }),
@@ -128,12 +132,12 @@ describe("MistakeBook", () => {
     fireEvent.click(screen.getByRole("button", { name: /Mark as mastered/ }));
     await waitFor(() => expect(screen.getByTestId("mistakes-empty")).toBeTruthy());
     expect(mocks.update).toHaveBeenCalledWith(1, { resolved: true });
-    expect(screen.getByRole("tab", { name: /Mastered questions · 1/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Mastered questions 1/ })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /Mastered questions/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Move back to review/ }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(1, { resolved: false }));
-    await waitFor(() => expect(screen.getByRole("tab", { name: /To review · 1/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("tab", { name: /To review 1/ })).toBeTruthy());
   });
 
   it("keeps the question and says so when the change does not go through", async () => {
@@ -193,11 +197,13 @@ describe("MistakeBook", () => {
 
     fireEvent.click(within(cards[0]!).getByRole("button", { name: "Delete" }));
     expect(mocks.remove).not.toHaveBeenCalled();
-    fireEvent.click(within(cards[0]!).getByRole("button", { name: "Keep it" }));
+    const ask = () => within(screen.getByRole("alertdialog", { name: "Delete this question?" }));
+    fireEvent.click(ask().getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(mocks.remove).not.toHaveBeenCalled();
 
     fireEvent.click(within(cards[0]!).getByRole("button", { name: "Delete" }));
-    fireEvent.click(within(cards[0]!).getByRole("button", { name: "Yes, delete" }));
+    fireEvent.click(ask().getByRole("button", { name: "Yes, delete" }));
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.getAllByTestId("mistake-card")).toHaveLength(1));
     expect(screen.getByText("第 2 题")).toBeTruthy();

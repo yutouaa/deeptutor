@@ -274,7 +274,7 @@ describe("the WeChat admin page", () => {
     expect(screen.getByTestId("wechat-site-address-status")).toHaveTextContent(
       "Parent links are built on https://study.example.com.",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    expect(screen.getByText("Saved")).toHaveAttribute("role", "status");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 

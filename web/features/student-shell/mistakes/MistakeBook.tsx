@@ -189,12 +189,12 @@ export function MistakeBook() {
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
-              {key === "open" ? t("To review") : t("Mastered questions")}
+              {key === "open" ? t("To review") : t("Mastered questions")}{" "}
               {/* 数量没取到也先占着位置，不然它一出来，旁边那一栏就从手指底下挪开。 */}
               <span
                 aria-hidden={state !== "ready" || undefined}
                 className={cn(
-                  "ml-2 inline-block min-w-[1.25em] text-left text-[12px] tabular-nums text-muted-foreground",
+                  "ml-1 inline-block min-w-[1.25em] text-left text-[12px] tabular-nums text-muted-foreground",
                   state !== "ready" && "invisible",
                 )}
               >

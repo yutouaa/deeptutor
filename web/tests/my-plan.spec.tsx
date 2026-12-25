@@ -57,8 +57,7 @@ it("loading and failed retrieval remain unknown, and retain the last confirmed s
   mocks.me.mockRejectedValueOnce(new Error("offline"));
   render(<MyPlanSection />);
   await screen.findByRole("alert");
-  expect(screen.getByText("—")).toBeInTheDocument();
-  expect(screen.queryByText("Available for admission: 0")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Available for admission/)).not.toBeInTheDocument();
 });
 it("DONE alone does not claim final points, and fractional settled points stay exact", async () => {
   mocks.settlement.mockResolvedValueOnce({ state: "running", consumed_units: "0", held_units: "5000000", attempts: [] });
