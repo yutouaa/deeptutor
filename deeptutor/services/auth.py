@@ -446,7 +446,7 @@ def authenticate_pb(username: str, password: str) -> tuple[TokenPayload, str] | 
             username=str(username), role=normalize_role(str(role)), user_id=user_id
         ), token
     except Exception as exc:
-        logger.warning(f"PocketBase authentication failed: {exc}")
+        logger.warning("PocketBase authentication failed (%s)", type(exc).__name__)
         return None
 
 

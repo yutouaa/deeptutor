@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import stat
-import sys
 
 import pytest
 
@@ -16,6 +14,7 @@ from deeptutor.services.mcp.secrets import (
     secret_reference,
     store_secrets,
 )
+from tests.secret_file_assertions import assert_owner_only
 
 
 @pytest.fixture
@@ -42,11 +41,12 @@ def test_values_land_outside_every_sandbox_mounted_tree(system_root: Path) -> No
         assert "workspace" not in path.parts
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_the_secrets_file_is_owner_only(system_root: Path) -> None:
     store_secrets("u_ada", "notion", {"api_key": "sk-live-1"})
     path = _secret_files(system_root)[0]
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert_owner_only(path)
+    store_secrets("u_ada", "notion", {"api_key": "updated"})
+    assert_owner_only(path)
 
 
 def test_configured_fields_reports_presence_not_values(system_root: Path) -> None:

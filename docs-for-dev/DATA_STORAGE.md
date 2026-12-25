@@ -46,6 +46,21 @@ using the same `notebook/` and `co-writer/documents/` subdirectories. Back up
 the full workspace, including hidden `.deeptutor` files, to preserve both the
 learning records and the note/favorite content.
 
+## Private Credential Files
+
+DeepTutor writes `data/system/auth/auth_secret` and per-owner MCP credentials
+(`data/system/user-secrets/<owner>/private/mcp/<server>.json`) through a
+same-directory temporary file. The file is private from creation: mode `0600`
+on POSIX, or a protected owner-only access control list on Windows. Windows
+requires a volume that supports persistent ACLs, such as NTFS. A failed write
+does not replace the previous file.
+
+These permissions apply to new or rewritten files, including the destination
+of a legacy auth-secret migration. Reading an existing file does not change
+its permissions. Restrict the runtime home and backups to the service account;
+file permissions do not encrypt the contents or isolate processes running as
+the same OS user.
+
 ## Database Support
 
 SQLite is the supported local backend. There is no supported PostgreSQL or

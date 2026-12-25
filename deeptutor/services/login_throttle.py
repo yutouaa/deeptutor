@@ -66,30 +66,38 @@ class LoginThrottle:
             remaining = entry[1] - self._clock()
             return math.ceil(remaining) if remaining > 0 else 0
 
+    def begin_attempt(self, name: str) -> int:
+        """原子地检查并预占一次验证机会；返回非零秒数时不再验证。"""
+        wait, _ = self._record_attempt(name)
+        return wait
+
     def record_failure(self, name: str) -> int:
         """记一次失败；这一次触发了锁定就返回锁定秒数，否则返回 0。"""
+        _, lockout = self._record_attempt(name)
+        return lockout
+
+    def _record_attempt(self, name: str) -> tuple[int, int]:
+        """分别返回已有锁的等待时间和本次新触发的锁定时间。"""
         key = self._key(name)
-        now = self._clock()
         with self._lock:
-            failures, locked_until = self._entries.pop(key, ([], 0.0))
+            now = self._clock()
+            failures, locked_until = self._entries.get(key, ([], 0.0))
+            if locked_until > now:
+                return math.ceil(locked_until - now), 0
             failures = [moment for moment in failures if now - moment < self._window]
             failures.append(now)
-            if len(failures) >= self._max_failures and locked_until <= now:
+            locked_now = len(failures) >= self._max_failures
+            if locked_now:
                 locked_until = now + self._lockout
                 failures = []
-                locked_now = True
-            else:
-                locked_now = False
             self._entries[key] = (failures, locked_until)
+            self._entries.move_to_end(key)
             self._evict(now)
         if locked_now:
-            logger.warning(
-                "Sign-in for '%s' is locked for %d seconds after repeated wrong passwords",
-                key,
-                int(self._lockout),
-            )
-            return int(self._lockout)
-        return 0
+            seconds = math.ceil(self._lockout)
+            logger.warning("Verification attempt limit reached; cooldown=%d seconds", seconds)
+            return 0, seconds
+        return 0, 0
 
     def record_success(self, name: str) -> None:
         """输对密码，或管理员重置了密码：清掉这个用户名的失败记录和锁定。"""

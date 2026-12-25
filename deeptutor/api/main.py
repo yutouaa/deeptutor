@@ -77,6 +77,13 @@ def validate_tool_consistency():
 
 def _build_cors_settings() -> dict[str, object]:
     """Build CORS settings for both localhost and remote Docker deployments."""
+    if app.state.require_secure_api:
+        # Use the exact origins checked at startup, including an empty same-origin list.
+        return {
+            "allow_origins": app.state.secure_cors_origins,
+            "allow_origin_regex": None,
+            "mode": "explicit",
+        }
     system_settings = load_system_settings()
     auth_settings = load_auth_settings()
     frontend_port = str(system_settings["frontend_port"])
@@ -446,6 +453,12 @@ async def json_error_boundary(request: Request, call_next):
             exc,
             exc_info=True,
         )
+        if request.app.state.require_secure_api:
+            return JSONResponse(
+                status_code=500,
+                content={"detail": "Internal server error", "type": "InternalServerError"},
+                headers={"Cache-Control": "no-store"},
+            )
         return JSONResponse(
             status_code=500,
             content={
@@ -512,9 +525,9 @@ async def selective_access_log(request, call_next):
 
 _cors_settings = _build_cors_settings()
 logger.info(
-    "CORS configured: mode=%s allow_origins=%s allow_origin_regex=%s",
+    "CORS configured: mode=%s origin_count=%d allow_origin_regex=%s",
     _cors_settings["mode"],
-    _cors_settings["allow_origins"],
+    len(_cors_settings["allow_origins"]),
     _cors_settings["allow_origin_regex"],
 )
 app.add_middleware(
@@ -576,6 +589,7 @@ _router_loader.include(
     tags=["parent-view"],
 )
 mount_module_routes(app, _router_loader)
+
 
 @app.get("/")
 async def root():

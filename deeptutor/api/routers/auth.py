@@ -1094,6 +1094,17 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
     _require_private_frontend(request)
     _no_store(response)
 
+    # Reserve before verification, including slow checks. A successful check
+    # releases the charge. PocketBase email identities are case insensitive.
+    login_key = body.username.casefold() if POCKETBASE_ENABLED else body.username
+    wait = LOGIN_THROTTLE.begin_attempt(login_key)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many failed sign-in attempts. Try again in {max(1, -(-wait // 60))} min.",
+            headers={"Retry-After": str(wait), "Cache-Control": "no-store"},
+        )
+
     if POCKETBASE_ENABLED:
         # PocketBase mode: email = username field for backwards-compat with the
         # existing LoginRequest schema; users can pass their email as "username".
@@ -1102,10 +1113,12 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Incorrect email or password",
+                headers={"Cache-Control": "no-store"},
             )
+        LOGIN_THROTTLE.record_success(login_key)
         payload, pb_token = pb_result
         response.set_cookie(value=pb_token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
-        logger.info(f"User '{payload.username}' logged in via PocketBase (role={payload.role!r})")
+        logger.info("PocketBase sign-in succeeded (role=%s)", payload.role)
         return {
             "ok": True,
             "user_id": payload.user_id,
@@ -1114,40 +1127,28 @@ async def login(body: LoginRequest, request: Request, response: Response) -> dic
             "is_admin": payload.role == "admin",
         }
 
-    # Standard JWT + bcrypt mode
-    wait = LOGIN_THROTTLE.retry_after(body.username)
-    if wait:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=f"Too many failed sign-in attempts. Try again in {max(1, -(-wait // 60))} min.",
-            headers={"Retry-After": str(wait)},
-        )
-    # The attempt is counted before the slow check, not after it. bcrypt takes
-    # about 300 ms and runs in a worker thread so one sign-in does not freeze
-    # every student's chat stream; guesses sent at the same moment would then
-    # all read "not locked yet" before any of them failed. A right password
-    # clears the count again below, so an honest sign-in is not charged.
-    LOGIN_THROTTLE.record_failure(body.username)
     try:
         result = await asyncio.to_thread(authenticate, body.username, body.password)
     except AccountDisabledError:
         # The password was right, so this is not a guess worth counting.
-        LOGIN_THROTTLE.record_success(body.username)
+        LOGIN_THROTTLE.record_success(login_key)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account has been disabled. Please contact the administrator.",
+            headers={"Cache-Control": "no-store"},
         ) from None
     if not result:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
+            headers={"Cache-Control": "no-store"},
         )
-    LOGIN_THROTTLE.record_success(body.username)
+    LOGIN_THROTTLE.record_success(login_key)
 
     token = create_token(result.username, result.role, result.user_id)
     response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
 
-    logger.info(f"User '{result.username}' logged in (role={result.role!r})")
+    logger.info("Local sign-in succeeded (role=%s)", result.role)
     return {
         "ok": True,
         "user_id": result.user_id,
@@ -1193,7 +1194,7 @@ async def device_login(body: DeviceLoginRequest, response: Response) -> dict:
         device_session_nonce=payload.device_session_nonce,
     )
     response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
-    logger.info(f"User '{payload.username}' logged in with a device credential")
+    logger.info("Device sign-in succeeded")
     return {
         "ok": True,
         "user_id": payload.user_id,
@@ -2093,14 +2094,13 @@ async def change_password(
     # signing in is. A key of its own: the owner's own sign-in must not be
     # locked because someone else is guessing here.
     guess_key = f"change-password:{current.username}"
-    wait = LOGIN_THROTTLE.retry_after(guess_key)
+    wait = LOGIN_THROTTLE.begin_attempt(guess_key)
     if wait:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Too many failed attempts. Try again in {max(1, -(-wait // 60))} min.",
-            headers={"Retry-After": str(wait)},
+            headers={"Retry-After": str(wait), "Cache-Control": "no-store"},
         )
-    LOGIN_THROTTLE.record_failure(guess_key)
     if not await asyncio.to_thread(verify_password, body.current_password, record.get("hash", "")):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

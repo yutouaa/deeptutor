@@ -4,6 +4,23 @@ from deeptutor.multi_user import identity, paths
 from deeptutor.multi_user.context import reset_current_user, set_current_user
 from deeptutor.multi_user.models import CurrentUser, UserScope
 from deeptutor.services.path_service import get_path_service
+from tests.secret_file_assertions import assert_owner_only
+
+
+def test_generated_auth_secret_is_private_and_stable(mu_isolated_root):
+    generated = identity.load_or_create_auth_secret()
+
+    assert generated
+    assert_owner_only(identity.SECRET_FILE)
+    assert identity.load_or_create_auth_secret() == generated
+
+
+def test_migrating_auth_secret_preserves_value_with_private_permissions(mu_isolated_root):
+    identity.LEGACY_SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+    identity.LEGACY_SECRET_FILE.write_text("test-legacy-secret", encoding="utf-8")
+
+    assert identity.load_or_create_auth_secret() == "test-legacy-secret"
+    assert_owner_only(identity.SECRET_FILE)
 
 
 def test_identity_migrates_legacy_users_with_stable_uid(tmp_path, monkeypatch):

@@ -65,6 +65,44 @@ If `enabled` is true and `fastapi-guard` is not installed, the backend refuses t
 
 The limit counts **every** HTTP request from one client address, including the frontend's background polling (several panels poll every 1 to 5 seconds). 300 per 60 seconds leaves room for a few open panels, whereas the 10 per 60 seconds that fastapi-guard 8.1.1 uses when nothing is configured would trip on normal use. The Next.js frontend serves its static assets itself, so those requests do not reach the backend and are not counted.
 
+## Require a protected API at startup
+
+For an HTTPS deployment, install the guard extra above and set
+`DEEPTUTOR_REQUIRE_SECURE_API=true` in the **API process environment**. This
+optional startup assertion is independent of settings overrides, even when
+`DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES=1`. It does not edit saved settings.
+Leave it unset for local development. A misspelled boolean stops startup.
+
+Before enabling it, provision administrator access and merge these settings
+into the existing files under `data/user/settings/`:
+
+- `auth.json`: set `enabled` and `cookie_secure` to `true`.
+- `system.json`: keep `disable_ssl_verify=false` and `ssrf_protection_enabled=true`.
+  Set `security_guard.enabled=true`, `security_guard.exempt_ips=[]` and
+  `security_guard.whitelist=[]` so HTTP clients are subject to the rate limit.
+  Choose `rate_limit`, `rate_limit_window` and `trusted_proxies` for your deployment.
+- Leave both CORS settings empty for same-origin use, or set `cors_origins` to
+  explicit HTTPS origins only. The strict mode adds no localhost origins.
+
+Restart the API after changing settings. Failed checks list the required
+options, not their configured values. In this mode unhandled HTTP errors return
+a generic JSON 500 response; use protected server logs for diagnosis. The
+assertion does not provide a TLS endpoint, check the reverse proxy, or limit
+WebSocket connections. When the bundled frontend hides client addresses, its
+users share a single rate-limit bucket. Apply per-client limits at the public
+proxy and size the backend limit for aggregate traffic, including health checks.
+
+The local and PocketBase password sign-in paths also reserve attempts per
+account before verification, independently of the HTTP guard. The default is
+eight attempts in ten minutes with a ten-minute cooldown. Success clears the
+counter. Both limits are process-local, not shared across workers or replicas.
+
+DeepTutor's console, JSONL and streamed process-log outputs mask common
+credential fields, authorization headers, cookies and signed URL parameters.
+This is a fallback: never log raw credentials, request bodies or private
+documents. Unlabelled values and third-party logging pipelines are outside
+this protection.
+
 ## Client address and proxies
 
 The guard identifies a client by the socket peer of the request. It believes `X-Forwarded-For` only when the peer is listed in `trusted_proxies` (default: loopback only). A request from any other peer has its `X-Forwarded-For` ignored.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from deeptutor.services.login_throttle import LoginThrottle
 
 
@@ -32,6 +34,21 @@ def test_the_failure_that_reaches_the_limit_locks_the_name() -> None:
     assert throttle.retry_after("a") == 0
     assert throttle.record_failure("a") == 120
     assert throttle.retry_after("a") == 120
+
+
+def test_attempts_share_one_budget_across_threads_without_extending_lockout(caplog):
+    clock = _Clock()
+    throttle = _throttle(clock)
+    name = "student@example.test"
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        waits = list(pool.map(throttle.begin_attempt, [name] * 6))
+    assert sorted(waits) == [0, 0, 0, 120, 120, 120]
+    assert "cooldown=120" in caplog.text
+    assert name not in caplog.text
+    clock.now += 30
+    assert throttle.begin_attempt(name) == 90
+    clock.now += 90
+    assert throttle.begin_attempt(name) == 0
 
 
 def test_the_lock_counts_down_and_then_lifts() -> None:
