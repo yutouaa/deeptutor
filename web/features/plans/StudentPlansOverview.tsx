@@ -1,40 +1,40 @@
-'use client'
+"use client"
 
-import Link from 'next/link'
-import { useMemo } from 'react'
-import { useTranslation } from 'react-i18next'
-import { HAIRLINE, ROW_TITLE, TEXT_LINK } from '@/components/ui/page-kit'
-import { studentDataPath } from '@/features/admin-data/model'
-import { studentPlanPath } from '@/features/student-shell/invite'
-import { normalizeLanguage } from '@/i18n/languages'
-import { getLocale } from '@/lib/datetime'
-import { cn, InlineAlert, StatusChip, type StatusTone } from '@/shared/ui'
-import { formatPoints } from './api'
-import type { StudentOverviewRow, StudentPlanState, StudentPlanSummary } from './student-plan-state'
+import Link from "next/link"
+import { useMemo } from "react"
+import { useTranslation } from "react-i18next"
+import { HAIRLINE, ROW_TITLE, TEXT_LINK } from "@/components/ui/page-kit"
+import { studentDataPath } from "@/features/admin-data/model"
+import { studentPlanPath } from "@/features/student-shell/invite"
+import { normalizeLanguage } from "@/i18n/languages"
+import { getLocale } from "@/lib/datetime"
+import { cn, InlineAlert, StatusChip, type StatusTone } from "@/shared/ui"
+import { formatPoints } from "./api"
+import type { StudentOverviewRow, StudentPlanState, StudentPlanSummary } from "./student-plan-state"
 
-type Tone = Exclude<StatusTone, 'info'>
+type Tone = Exclude<StatusTone, "info">
 
 const BAR_CLASS: Record<Tone, string> = {
-  success: 'bg-success',
-  warning: 'bg-warning',
-  danger: 'bg-destructive',
-  neutral: 'bg-muted-foreground',
+  success: "bg-success",
+  warning: "bg-warning",
+  danger: "bg-destructive",
+  neutral: "bg-muted-foreground",
 }
 
 const STATE_CHIP: Record<StudentPlanState, { label: string; tone: Tone }> = {
-  none: { label: 'No plan yet', tone: 'danger' },
-  expired: { label: 'Plan expired', tone: 'danger' },
-  exhausted: { label: 'Points used up', tone: 'danger' },
-  expiring: { label: 'Expires soon', tone: 'warning' },
-  week_exhausted: { label: 'Weekly allowance used up', tone: 'warning' },
-  low: { label: 'Running low', tone: 'warning' },
-  active: { label: 'Plan in use', tone: 'success' },
+  none: { label: "No plan yet", tone: "danger" },
+  expired: { label: "Plan expired", tone: "danger" },
+  exhausted: { label: "Points used up", tone: "danger" },
+  expiring: { label: "Expires soon", tone: "warning" },
+  week_exhausted: { label: "Weekly allowance used up", tone: "warning" },
+  low: { label: "Running low", tone: "warning" },
+  active: { label: "Plan in use", tone: "success" },
 }
 
 /** 没有套餐或已过期的去「开通」，点数或时间快用完的去「加点或续费」，正常的看详情。 */
 function planLinkLabel(state: StudentPlanState | undefined): string {
-  if (!state || state === 'none' || state === 'expired') return 'Set up a plan'
-  return state === 'active' ? 'Plan details' : 'Add points or renew'
+  if (!state || state === "none" || state === "expired") return "Set up a plan"
+  return state === "active" ? "Plan details" : "Add points or renew"
 }
 
 /** 总览里最要紧的几件事：待核对的扣点、被自动停用的计量器。没有就明说「没有要处理的」。 */
@@ -53,41 +53,41 @@ export function AttentionPanel({
   const items: Array<{ key: string; text: string; href: string; action: string }> = []
   if (pending) {
     items.push({
-      key: 'pending',
+      key: "pending",
       text: t(
         pending === 1
-          ? '1 point deduction is waiting to be reconciled.'
-          : '{{count}} point deductions are waiting to be reconciled.',
-        { count: pending }
+          ? "1 point deduction is waiting to be reconciled."
+          : "{{count}} point deductions are waiting to be reconciled.",
+        { count: pending },
       ),
-      href: '/admin/plans?tab=pending',
-      action: t('Go and check'),
+      href: "/admin/plans?tab=pending",
+      action: t("Go and check"),
     })
   }
   if (meters) {
     items.push({
-      key: 'meters',
+      key: "meters",
       text: t(
         meters === 1
-          ? '1 meter was switched off automatically. Students cannot use the model behind it until it is restored.'
-          : '{{count}} meters were switched off automatically. Students cannot use the models behind them until they are restored.',
-        { count: meters }
+          ? "1 meter was switched off automatically. Students cannot use the model behind it until it is restored."
+          : "{{count}} meters were switched off automatically. Students cannot use the models behind them until they are restored.",
+        { count: meters },
       ),
-      href: '/admin/plans?tab=meters',
-      action: t('Go and restore'),
+      href: "/admin/plans?tab=meters",
+      action: t("Go and restore"),
     })
   }
 
   if (items.length === 0 && !unreadable) {
     return (
       <InlineAlert tone="success" className="mb-4">
-        {t('No point deductions are waiting and no meters are switched off.')}
+        {t("No point deductions are waiting and no meters are switched off.")}
       </InlineAlert>
     )
   }
   return (
-    <section aria-label={t('Needs your attention')} className="mb-4 space-y-2">
-      {items.map(item => (
+    <section aria-label={t("Needs your attention")} className="mb-4 space-y-2">
+      {items.map((item) => (
         <InlineAlert
           key={item.key}
           tone="warning"
@@ -103,7 +103,7 @@ export function AttentionPanel({
       ))}
       {unreadable && (
         <InlineAlert tone="info">
-          {t('Pending reconciliations and meters could not be read just now.')}
+          {t("Pending reconciliations and meters could not be read just now.")}
         </InlineAlert>
       )}
     </section>
@@ -115,29 +115,29 @@ function PlanAndExpiry({ summary }: { summary: StudentPlanSummary }) {
   const { t, i18n } = useTranslation()
   const locale = getLocale(normalizeLanguage(i18n.language))
   const dateFormat = useMemo(
-    () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }),
-    [locale]
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
+    [locale],
   )
-  const date = (value: string | null) => (value ? dateFormat.format(new Date(value)) : '—')
+  const date = (value: string | null) => (value ? dateFormat.format(new Date(value)) : "—")
   return (
     <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-      {summary.planName ?? '—'}
-      {summary.level !== null && ` · ${t('Plan level')} ${summary.level}`}
+      {summary.planName ?? "—"}
+      {summary.level !== null && ` · ${t("Plan level")} ${summary.level}`}
       {summary.expiresAt && (
         <>
-          {' · '}
+          {" · "}
           <span className="whitespace-nowrap">
-            {t('Expires {{date}}', { date: date(summary.expiresAt) })}
+            {t("Expires {{date}}", { date: date(summary.expiresAt) })}
           </span>
         </>
       )}
-      {summary.state !== 'expired' && summary.daysLeft !== null && (
+      {summary.state !== "expired" && summary.daysLeft !== null && (
         <span className="whitespace-nowrap">
-          {' '}
+          {" "}
           (
           {summary.daysLeft === 0
-            ? t('Expires today')
-            : t(summary.daysLeft === 1 ? '1 day left' : '{{count}} days left', {
+            ? t("Expires today")
+            : t(summary.daysLeft === 1 ? "1 day left" : "{{count}} days left", {
                 count: summary.daysLeft,
               })}
           )
@@ -154,7 +154,7 @@ function PointsLeft({ summary }: { summary: StudentPlanSummary }) {
   const points = (units: string | null | undefined) => formatPoints(units, locale)
   const { tone } = STATE_CHIP[summary.state]
   const percent = summary.remainingPercent
-  if (summary.state === 'expired') return null
+  if (summary.state === "expired") return null
   return (
     <div className="space-y-1.5 text-[13px]">
       {percent !== null && (
@@ -166,13 +166,13 @@ function PointsLeft({ summary }: { summary: StudentPlanSummary }) {
         </div>
       )}
       <p className="tabular-nums">
-        {t('{{remaining}} of {{total}} points left', {
+        {t("{{remaining}} of {{total}} points left", {
           remaining: points(summary.remainingUnits),
           total: points(summary.issuedUnits),
         })}
         {summary.weekRemainingUnits !== null && summary.weekLimitUnits !== null && (
           <span className="block text-xs text-[var(--muted-foreground)]">
-            {t('This week {{remaining}} of {{limit}}', {
+            {t("This week {{remaining}} of {{limit}}", {
               remaining: points(summary.weekRemainingUnits),
               limit: points(summary.weekLimitUnits),
             })}
@@ -203,10 +203,10 @@ export function StudentPlanChip({
 }) {
   const { t } = useTranslation()
   const chip = disabled
-    ? { label: 'Account disabled', tone: 'neutral' as Tone }
+    ? { label: "Account disabled", tone: "neutral" as Tone }
     : summary
       ? STATE_CHIP[summary.state]
-      : { label: 'Plan status unavailable', tone: 'neutral' as Tone }
+      : { label: "Plan status unavailable", tone: "neutral" as Tone }
   return (
     <StatusChip tone={chip.tone} className="shrink-0">
       {t(chip.label)}
@@ -223,16 +223,16 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
 
   return (
     <ul>
-      {rows.map(row => {
+      {rows.map((row) => {
         const summary = row.summary
-        const plan = !row.disabled && summary && summary.state !== 'none' ? summary : null
+        const plan = !row.disabled && summary && summary.state !== "none" ? summary : null
         return (
           <li
             key={row.id}
             className={cn(
               HAIRLINE,
-              'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3.5 first:border-t-0 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)_7rem] md:gap-x-8',
-              row.disabled && 'opacity-70'
+              "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-3.5 first:border-t-0 md:grid-cols-[minmax(0,1fr)_minmax(0,17rem)_7rem] md:gap-x-8",
+              row.disabled && "opacity-70",
             )}
           >
             <div className="min-w-0">
@@ -241,7 +241,7 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
                   href={studentDataPath(row.id)}
                   className={cn(
                     ROW_TITLE,
-                    'inline-flex min-w-0 items-center hover:underline [@media(hover:none)]:-my-2.5 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11'
+                    "inline-flex min-w-0 items-center hover:underline [@media(hover:none)]:-my-2.5 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11",
                   )}
                 >
                   <span className="truncate">{row.username}</span>
@@ -259,7 +259,7 @@ export function StudentPlanList({ rows }: { rows: StudentOverviewRow[] }) {
                 href={studentPlanPath(row.id)}
                 className={cn(
                   TEXT_LINK,
-                  'self-start justify-self-end md:col-start-3 md:row-start-1 md:self-center'
+                  "self-start justify-self-end md:col-start-3 md:row-start-1 md:self-center",
                 )}
               >
                 {t(planLinkLabel(summary?.state))}
