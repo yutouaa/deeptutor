@@ -163,7 +163,7 @@ test.describe("学生自助注册（邀请码）", () => {
     await student.locator("#signup-code").fill("ABCD-EFGH-JKMN");
     await submitSignup(student, username);
 
-    await expect(student.locator('p[role="alert"]')).toContainText(/邀请码|invite code/i);
+    await expect(student.locator('form [role="alert"]')).toContainText(/邀请码|invite code/i);
     await expect(student).toHaveURL(/\/register/);
 
     // 那个用户名没有被建出来：用它登录是 401。
@@ -188,7 +188,7 @@ test.describe("学生自助注册（邀请码）", () => {
     const latecomer = uniqueId("late");
     await secondPage.goto(`/register?code=${code}`);
     await submitSignup(secondPage, latecomer);
-    await expect(secondPage.locator('p[role="alert"]')).toContainText(/用完|used up/i);
+    await expect(secondPage.locator('form [role="alert"]')).toContainText(/用完|used up/i);
     await expect(secondPage).toHaveURL(/\/register/);
 
     const attempt = await secondPage.request.post("/api/auth/login", {
@@ -238,7 +238,7 @@ test.describe("学生自助注册（邀请码）", () => {
     });
     await student.goto(`/register?code=${code}`);
     await submitSignup(student, uniqueId("typo"), "not-the-same-9");
-    await expect(student.locator('p[role="alert"]')).toContainText(/不一致|do not match/i);
+    await expect(student.locator('form [role="alert"]')).toContainText(/不一致|do not match/i);
     expect(signupCalls).toBe(0);
     await context.close();
   });

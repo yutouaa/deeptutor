@@ -19,7 +19,7 @@ import {
   inheritLoginHash,
   normalizeInternalReturnPath,
 } from "@/shared/auth/return-url";
-import { cn } from "@/shared/ui";
+import { cn, InlineAlert } from "@/shared/ui";
 
 function LoginPageContent() {
   const { t } = useTranslation();
@@ -183,17 +183,14 @@ function LoginPageContent() {
           {/* Error message. While another try is on its way it only turns invisible, so the
               button stays under the finger; the key makes a repeated refusal be announced again. */}
           {error && (
-            <p
+            <InlineAlert
               key={error.attempt}
-              role="alert"
+              tone="danger"
               aria-hidden={loading || undefined}
-              className={cn(
-                "dt-detail-in rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 transition-opacity dark:text-red-300",
-                loading && "opacity-0",
-              )}
+              className={cn("dt-detail-in transition-opacity", loading && "opacity-0")}
             >
               {error.text}
-            </p>
+            </InlineAlert>
           )}
 
           {/* Submit */}

@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
 import { changeOwnPassword, getProfile, setOwnGrade, type ProfileInfo } from "@/lib/profile-api";
 import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
-import { cn, Skeleton } from "@/shared/ui";
-import { AiNoticeConfirm, AiNoticePanel } from "./AiNotice";
+import { ActionButton, HAIRLINE, inputClass, META_TEXT, ROW_TEXT, SECTION_BODY, selectClass } from "@/components/ui/page-kit";
+import { cn, InlineAlert, Skeleton } from "@/shared/ui";
+import { AccountSection } from "./AccountSection";
+import { AiNoticeConfirm, AiNoticeList } from "./AiNotice";
 import { GradeSelect } from "./GradeSelect";
 import {
   acknowledgeAiNotice,
@@ -18,13 +20,13 @@ import {
   markPasswordChanged,
 } from "./first-login";
 import { HomeScreenCard } from "./HomeScreenCard";
+import { LearningNotesCard } from "./LearningNotesCard";
 import { ParentLinkNotice } from "./ParentLinkNotice";
 import { STUDENT_HOME } from "./routes";
 
-const INPUT_CLASS =
-  "mt-1 w-full rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] outline-none focus:border-[var(--ring)]";
+const FIELD_LABEL = "block text-[12px] font-medium text-[var(--foreground)]";
 
-/** 家长链接、微信这两张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
+/** 学习情况、家长链接、微信这几张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
 const CARDS_WAIT_MS = 1_500;
 
 /**
@@ -54,9 +56,11 @@ export function AccountPanel() {
   const [signingOut, setSigningOut] = useState(false);
   const [parentLinkKnown, setParentLinkKnown] = useState(false);
   const [wechatKnown, setWechatKnown] = useState(false);
+  const [notesKnown, setNotesKnown] = useState(false);
   const [waitedEnough, setWaitedEnough] = useState(false);
   const onParentLinkKnown = useCallback(() => setParentLinkKnown(true), []);
   const onWechatKnown = useCallback(() => setWechatKnown(true), []);
+  const onNotesKnown = useCallback(() => setNotesKnown(true), []);
 
   useEffect(() => {
     let alive = true;
@@ -90,7 +94,7 @@ export function AccountPanel() {
   const canEnter = passwordDone && acknowledged;
   const profilePending = profile === null && !profileFailed;
   // 下面几张卡片各取各的数据：一起放出来，「退出登录」也等到那时，免得被一张张往下顶。
-  const cardsShown = firstLogin || waitedEnough || (parentLinkKnown && wechatKnown);
+  const cardsShown = firstLogin || waitedEnough || (notesKnown && parentLinkKnown && wechatKnown);
 
   const submit = useCallback(async () => {
     setError(null);
@@ -158,8 +162,9 @@ export function AccountPanel() {
   }, [router]);
 
   return (
-    <div className="mx-auto w-full max-w-[640px] space-y-4 px-6 py-10">
-      <header className="flex items-center gap-3">
+    // 每张卡片自己带下边距（官方 SettingSection 的写法），这一层不再加间距。
+    <div className="mx-auto w-full max-w-[640px] px-6 py-10">
+      <header className="mb-5 flex items-center gap-3">
         {profile?.username ? (
           <UserAvatar
             username={profile.username}
@@ -173,12 +178,17 @@ export function AccountPanel() {
           <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
         ) : null}
         <div className="min-w-0">
-          <h1 className="font-serif text-xl font-semibold text-[var(--foreground)]">{t("My account")}</h1>
+          {/* eslint-disable-next-line own-pages/page-frame -- 官方页头（SettingsPageHeader）放不下头像，照它的字号写在这里 */}
+          <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[var(--foreground)]">
+            {t("My account")}
+          </h1>
           {profile?.username ? (
-            <p className="truncate text-sm text-[var(--muted-foreground)]">{profile.username}</p>
+            <p className="mt-1 truncate text-[12.5px] leading-5 text-[var(--muted-foreground)]">
+              {profile.username}
+            </p>
           ) : profilePending ? (
-            // 和用户名那一行一样高（text-sm 的行高 20px），名字来了下面不动。
-            <div className="flex h-5 items-center">
+            // 和用户名那一行一样高，名字来了下面不动。
+            <div className="mt-1 flex h-5 items-center">
               <Skeleton className="h-3.5 w-24" />
             </div>
           ) : null}
@@ -186,62 +196,42 @@ export function AccountPanel() {
       </header>
 
       {firstLogin && !passwordDone ? (
-        <div
-          role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400"
-        >
+        <InlineAlert tone="warning" className="mb-4">
           {t("You are still using the password an administrator gave you. Please set your own below.")}
-        </div>
+        </InlineAlert>
       ) : null}
 
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
-        <label htmlFor="student-grade" className="text-sm font-semibold text-[var(--foreground)]">
-          {t("Grade")}
-        </label>
-        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-          {t("Tell the tutor your grade so the explanations fit what you are learning.")}
-        </p>
-        <div className="mt-3 flex items-center gap-3">
+      <AccountSection
+        title={t("Grade")}
+        description={t("Tell the tutor your grade so the explanations fit what you are learning.")}
+      >
+        <div className={cn(SECTION_BODY, "flex items-center gap-3")}>
           <GradeSelect
-            id="student-grade"
+            aria-label={t("Grade")}
             value={profile?.grade}
             onChange={changeGrade}
             disabled={profile === null || gradeStatus === "saving"}
             // 还不知道年级时只留空框，不先写「没选」再跳成真的年级。
-            className={cn(
-              INPUT_CLASS,
-              "mt-0 max-w-[12rem] bg-[var(--card)]",
-              profilePending && "text-transparent",
-            )}
+            className={cn(selectClass, "max-w-[12rem]", profilePending && "text-transparent")}
           />
-          <span role="status" className="text-xs text-[var(--muted-foreground)]">
+          <span role="status" className={META_TEXT}>
             {gradeStatus === "saved" ? t("Saved") : gradeStatus === "failed" ? t("Could not save. Please try again.") : ""}
           </span>
         </div>
-      </section>
+      </AccountSection>
 
       {canChangePassword ? (
-        <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
-          <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Password")}</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{t("Change your password")}</p>
-          {error ? (
-            <div role="alert" className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
-              {error}
-            </div>
-          ) : null}
-          {notice ? (
-            <div role="status" className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-400">
-              {notice}
-            </div>
-          ) : null}
+        <AccountSection title={t("Password")} description={t("Change your password")}>
           <form
-            className="mt-3 grid gap-3"
+            className={cn(SECTION_BODY, "grid gap-3")}
             onSubmit={(event) => {
               event.preventDefault();
               void submit();
             }}
           >
-            <label className="block text-xs text-[var(--muted-foreground)]">
+            {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+            {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
+            <label className={FIELD_LABEL}>
               {t("Current password")}
               <input
                 type="password"
@@ -249,10 +239,10 @@ export function AccountPanel() {
                 onChange={(event) => setCurrentPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="current-password"
-                className={INPUT_CLASS}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
-            <label className="block text-xs text-[var(--muted-foreground)]">
+            <label className={FIELD_LABEL}>
               {t("New password")}
               <input
                 type="password"
@@ -260,10 +250,10 @@ export function AccountPanel() {
                 onChange={(event) => setNewPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
-                className={INPUT_CLASS}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
-            <label className="block text-xs text-[var(--muted-foreground)]">
+            <label className={FIELD_LABEL}>
               {t("Confirm new password")}
               <input
                 type="password"
@@ -271,78 +261,65 @@ export function AccountPanel() {
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
-                className={INPUT_CLASS}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
             <div>
-              <button
+              <ActionButton
                 type="submit"
-                disabled={busy || !currentPassword || !newPassword || !confirmPassword}
-                aria-busy={busy || undefined}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 text-sm text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:[@media(hover:hover)]:min-h-10"
+                variant="secondary"
+                loading={busy}
+                disabled={!currentPassword || !newPassword || !confirmPassword}
               >
-                {busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : null}
                 {t("Update password")}
-              </button>
+              </ActionButton>
             </div>
           </form>
-        </section>
+        </AccountSection>
       ) : null}
 
-      <AiNoticePanel />
+      <AccountSection title={t("Before you start")}>
+        <AiNoticeList className={cn(ROW_TEXT, "pb-4 pt-1")} />
+        {/* 第一次登录：看完须知，就在同一张卡片里打勾、进去。 */}
+        {firstLogin ? (
+          <div className={cn(HAIRLINE, "space-y-3 py-4")}>
+            <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
+            <ActionButton onClick={enter} disabled={!canEnter} className="w-full">
+              {t("Start learning")}
+            </ActionButton>
+            {!passwordDone ? <p className={META_TEXT}>{t("Set your own password first.")}</p> : null}
+          </div>
+        ) : null}
+      </AccountSection>
 
-      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。
-          三张都没有内容时这一层是空的，`empty:hidden` 让它不占那道间距。 */}
+      {/* 第一次登录那一页先把密码和须知办完，微信和桌面图标的事放在之后。 */}
       {firstLogin ? null : (
-        <div hidden={!cardsShown} className="space-y-4 empty:hidden">
+        <div hidden={!cardsShown}>
+          <LearningNotesCard onSettled={onNotesKnown} />
           <ParentLinkNotice onSettled={onParentLinkKnown} />
           <StudentWechatCard onSettled={onWechatKnown} />
           <HomeScreenCard />
         </div>
       )}
 
-      {firstLogin ? (
-        <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
-          <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
-          <button
-            type="button"
-            onClick={enter}
-            disabled={!canEnter}
-            className="w-full rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {t("Start learning")}
-          </button>
-          {!passwordDone ? (
-            <p className="text-xs text-[var(--muted-foreground)]">{t("Set your own password first.")}</p>
-          ) : null}
-        </section>
-      ) : null}
-
-      <section
-        className={cn(
-          "flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm",
-          cardsShown ? "dt-detail-in" : "invisible",
-        )}
+      <AccountSection
+        testId="sign-out"
+        className={cardsShown ? "dt-detail-in" : "invisible"}
+        title={t("Sign out")}
+        description={t("End your session on this device")}
       >
-        <div>
-          <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Sign out")}</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{t("End your session on this device")}</p>
+        <div className={SECTION_BODY}>
+          <ActionButton
+            variant="secondary"
+            onClick={() => void signOut()}
+            loading={signingOut}
+            icon={<LogOut aria-hidden className="h-3.5 w-3.5" />}
+            className="text-destructive"
+          >
+            {t("Sign out")}
+          </ActionButton>
         </div>
-        <button
-          type="button"
-          onClick={() => void signOut()}
-          disabled={signingOut}
-          aria-busy={signingOut || undefined}
-          className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-red-500/40 px-3 text-sm text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400 sm:[@media(hover:hover)]:min-h-10"
-        >
-          {signingOut ? (
-            <Loader2 size={14} aria-hidden className="animate-spin" />
-          ) : (
-            <LogOut size={14} aria-hidden />
-          )}
-          {t("Sign out")}
-        </button>
-      </section>
+      </AccountSection>
     </div>
   );
 }

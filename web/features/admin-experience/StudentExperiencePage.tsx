@@ -1,44 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { RangeButtons } from "@/components/admin/RangeButtons";
 import { pageActionClass } from "@/components/layout/FeaturePage";
 import { SettingSection, SettingsPageHeader } from "@/components/settings/shared";
+import { studentDataPath } from "@/features/admin-data/model";
 import { formatWhen } from "@/features/wechat/copy";
 import { HAIRLINE, META_TEXT, ROW_TITLE, StatusLabel } from "@/features/wechat/ui";
 import { cn, InlineAlert } from "@/shared/ui";
-import { fetchExperience, type ExperienceNumbers, type ExperienceReport, type StudentExperience } from "./api";
-import { modeLabel, percentText, PERIODS, troubleText, verdict, waitText } from "./model";
-
-/** 五个数排成一行（手机上两行）：全体和每位学生用同一种排法，上下对得齐。 */
-function Numbers({ numbers }: { numbers: ExperienceNumbers }) {
-  const { t } = useTranslation();
-  const items = [
-    { label: t("Questions asked"), value: numbers.questions },
-    { label: t("Not answered"), value: numbers.failed, bad: numbers.failed > 0 },
-    { label: t("Usual wait"), value: waitText(t, numbers.typical_wait_seconds) },
-    { label: t("Longest wait"), value: waitText(t, numbers.slowest_wait_seconds) },
-    { label: t("Cache hits"), value: percentText(numbers.cache_hit_rate) },
-  ];
-  return (
-    <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5">
-      {items.map((item) => (
-        <div key={item.label} className="min-w-0">
-          <dt className={META_TEXT}>{item.label}</dt>
-          <dd
-            className={cn(
-              "text-[14px] font-medium tabular-nums",
-              item.bad ? "text-[var(--destructive)]" : "text-[var(--foreground)]",
-            )}
-          >
-            {item.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+import { fetchExperience, type ExperienceReport, type StudentExperience } from "./api";
+import { PERIODS, verdict } from "./model";
+import { ExperienceNumbersRow, TroubledQuestions } from "./parts";
 
 function StudentRow({ student }: { student: StudentExperience }) {
   const { t, i18n } = useTranslation();
@@ -53,40 +28,24 @@ function StudentRow({ student }: { student: StudentExperience }) {
   return (
     <li className={cn(HAIRLINE, "grid gap-2.5 py-4 first:border-t-0")} data-testid="experience-row">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h3 className={cn(ROW_TITLE, "min-w-0 truncate")}>{student.username}</h3>
+        <h3 className={cn(ROW_TITLE, "min-w-0")}>
+          <Link
+            href={studentDataPath(student.account_id)}
+            className="inline-flex max-w-full items-center hover:underline [@media(hover:none)]:-my-2.5 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11"
+          >
+            <span className="truncate">{student.username}</span>
+          </Link>
+        </h3>
         <StatusLabel tone={tone}>{t(label)}</StatusLabel>
       </div>
-      {student.questions > 0 ? <Numbers numbers={student} /> : null}
+      {student.questions > 0 ? <ExperienceNumbersRow numbers={student} /> : null}
       {notes.length > 0 ? <p className={META_TEXT}>{notes.join(" · ")}</p> : null}
       {student.unreadable ? (
         <p className="text-[12px] leading-5 text-amber-700 dark:text-amber-400">
           {t("This student's call records could not be read, so waits and cache hits are missing.")}
         </p>
       ) : null}
-      {student.troubles.length > 0 ? (
-        <details className="group">
-          <summary
-            className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden"
-            aria-label={t("Which questions of {{name}}", { name: student.username })}
-          >
-            {t("Which questions")}
-            <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-          </summary>
-          <ul className="mt-1 grid gap-1.5">
-            {student.troubles.map((question) => (
-              <li
-                key={question.started_at}
-                className="flex flex-wrap gap-x-3 text-[13px] leading-relaxed text-[var(--muted-foreground)]"
-              >
-                <span className="tabular-nums">{formatWhen(question.started_at, i18n.language)}</span>
-                <span>{t(modeLabel(question.mode))}</span>
-                <span className="text-[var(--foreground)]">{troubleText(t, question)}</span>
-                {question.relays > 1 ? <span>{t("switched relay")}</span> : null}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      <TroubledQuestions student={student} />
     </li>
   );
 }
@@ -158,23 +117,12 @@ export function StudentExperiencePage() {
         }
       />
 
-      <div role="group" aria-label={t("Time range")} className="mb-4 flex flex-wrap gap-2">
-        {PERIODS.map((period) => (
-          <button
-            key={period.days}
-            type="button"
-            aria-pressed={period.days === days}
-            onClick={() => choose(period.days)}
-            className={cn(
-              "min-h-11 rounded-lg border px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:[@media(hover:hover)]:min-h-9",
-              period.days === days
-                ? "border-[var(--foreground)] text-[var(--foreground)]"
-                : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-            )}
-          >
-            {t(period.label)}
-          </button>
-        ))}
+      <div className="mb-4">
+        <RangeButtons
+          options={PERIODS.map((period) => ({ value: period.days, label: t(period.label) }))}
+          value={days}
+          onChoose={choose}
+        />
       </div>
 
       {failed ? (
@@ -200,7 +148,7 @@ export function StudentExperiencePage() {
             )}
           >
             <div className="py-3.5">
-              <Numbers numbers={report.total} />
+              <ExperienceNumbersRow numbers={report.total} />
             </div>
           </SettingSection>
           <SettingSection

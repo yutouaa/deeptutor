@@ -562,6 +562,27 @@ async def test_a_student_turn_gets_past_the_servers_model_gate(world, monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_a_student_turn_carries_the_learning_notes_and_an_admin_turn_does_not(
+    world, monkeypatch
+):
+    """网页、微信都走同一个执行器：学生不用勾选，AI 记下的学习情况每轮都带上。"""
+    from deeptutor.services.student_memory import prompt, store
+
+    offer(monkeypatch, {"m1": False})
+    note = store.Note(1, "weak_point", "数学", "移项忘了变号", "weak", 1, 0.0, 0.0)
+    asked_for = []
+    monkeypatch.setattr(
+        prompt, "current_notes", lambda student_id, _now: asked_for.append(student_id) or (note,)
+    )
+    await student_runner(world).run(job(submission="wx-notes"))
+    await world.runner.run(job(submission="wx-admin"))
+    student_turn, admin_turn = world.engine.contexts
+    assert "移项忘了变号" in student_turn.memory_context
+    assert asked_for == [STUDENT_ID]
+    assert admin_turn.memory_context == ""
+
+
+@pytest.mark.asyncio
 async def test_a_follow_up_stays_on_the_conversations_model(world, monkeypatch):
     used = offer(monkeypatch, {"m1": False, "m2": False}, active="m1")
     runner = student_runner(world)

@@ -3,16 +3,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { inputClass, SettingRow } from "@/components/settings/shared";
+import { ActionButton, inputClass, META_TEXT, SettingRow } from "@/components/ui/page-kit";
 import {
   setWechatPublicUrl,
   WechatApiError,
   type WechatAdminView,
   type WechatPublicUrlState,
 } from "@/lib/wechat-api";
-import { Button, cn } from "@/shared/ui";
 import { wechatProblemText } from "./copy";
-import { BUTTON_SIZE, META_TEXT } from "./ui";
 
 /** 输入框里的示例（不是界面文案，不用翻译）。 */
 const EXAMPLE_ADDRESS = "https://study.example.com";
@@ -77,26 +75,21 @@ export function SiteAddressRow({
             placeholder={EXAMPLE_ADDRESS}
             aria-label={t("Site address for parent links")}
             data-testid="wechat-site-address"
-            className={cn(inputClass, "min-h-11 w-full text-base sm:[@media(hover:hover)]:min-h-10 sm:text-[13px]")}
+            className={inputClass}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              onClick={() => void save()}
-              disabled={busy || unchanged}
-              className={BUTTON_SIZE}
-            >
-              {busy ? t("Saving…") : t("Save")}
-            </Button>
-            <Button
+            <ActionButton onClick={() => void save()} disabled={unchanged} loading={busy}>
+              {t("Save")}
+            </ActionButton>
+            <ActionButton
               variant="ghost"
               onClick={() => {
                 setDraft(window.location.origin);
                 setSaved(false);
               }}
-              className={BUTTON_SIZE}
             >
               {t("Use this page's address")}
-            </Button>
+            </ActionButton>
             {saved ? (
               <span role="status" className={META_TEXT}>
                 {t("Saved")}
@@ -117,7 +110,7 @@ export function SiteAddressRow({
           ) : view.enabled ? (
             <p
               data-testid="wechat-site-address-status"
-              className="text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400"
+              className="text-[12.5px] leading-relaxed text-warning-foreground"
             >
               {t("No address yet. Parents who connect will not get the web link, only the bot's reports.")}
             </p>

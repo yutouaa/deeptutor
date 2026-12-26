@@ -302,6 +302,7 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     from deeptutor.modules.services import module_service_callbacks
     from deeptutor.runtime.background_leader import BackgroundLeaderSupervisor
     from deeptutor.services.codex_auth.scheduler import CodexCatalogRefreshScheduler
+    from deeptutor.services.student_memory.service import StudentMemoryService
     from deeptutor.services.wechat.gateway import WechatGateway
     from deeptutor.services.wechat.runtime import close_ilink_client
 
@@ -309,6 +310,8 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     # 微信机器人网关：和别的后台服务一样只在领导进程里跑；总开关默认关，关着时什么也不做。
     wechat_gateway = WechatGateway(ApplicationTurnRunner(application_container))
     cleanup.push_async_callback(_stop_resource, "wechat client", close_ilink_client)
+    # 自动整理学生的薄弱点和常错题型，也只在领导进程里跑；没有学生账号时什么也不做。
+    student_memory = StudentMemoryService()
     background_supervisor = BackgroundLeaderSupervisor(
         application_container.coordinator,
         application_container.worker_id,
@@ -316,11 +319,13 @@ async def _start_api_services(app, application_container, cleanup, progress_port
             *module_service_callbacks("start", application_container),
             catalog_scheduler.start,
             wechat_gateway.start,
+            student_memory.start,
         ],
         stop_callbacks=[
             *module_service_callbacks("stop", application_container),
             catalog_scheduler.stop,
             wechat_gateway.stop,
+            student_memory.stop,
         ],
         recovery_callback=application_container.recover_once,
         control_callback=_handle_background_command,
@@ -358,6 +363,20 @@ async def _start_api_services(app, application_container, cleanup, progress_port
             migrate_partner_surface_if_needed()
     except Exception as e:
         logger.warning(f"v1 memory migration failed: {e}")
+
+    # 记录服务器的 CPU、内存和后端停顿，后台「服务器」页看。放在最后：启动时一次次导入
+    # 本来就占着循环，不算停顿。
+    try:
+        from deeptutor.services.server_load.recorder import start_recorder
+
+        load_recorder = await start_recorder(
+            application_container.worker_id,
+            application_container.runtime_registry.owner_turn_count,
+        )
+        if load_recorder is not None:
+            cleanup.push_async_callback(_stop_resource, "server load", load_recorder.stop)
+    except Exception:
+        logger.exception("Server load is not being recorded")
 
 
 async def _close_runtime_clients():
@@ -523,6 +542,12 @@ async def selective_access_log(request, call_next):
     return response
 
 
+# 「服务器」页的请求计时：从进来到开始应答，前面那些检查花的时间也算在内。要加在 CORS 之前，
+# CORS 必须留在最外层（见上面的说明）。
+from deeptutor.services.server_load.requests import RequestMeterMiddleware  # noqa: E402
+
+app.add_middleware(RequestMeterMiddleware)
+
 _cors_settings = _build_cors_settings()
 logger.info(
     "CORS configured: mode=%s origin_count=%d allow_origin_regex=%s",
@@ -580,6 +605,12 @@ _router_loader.include(
     "deeptutor.api.routers.wechat:router",
     prefix="/api/wechat",
     tags=["wechat"],
+    dependencies=_auth,
+)
+_router_loader.include(
+    "deeptutor.api.routers.server_load:router",
+    prefix="/api/server-load",
+    tags=["server-load"],
     dependencies=_auth,
 )
 # 家长凭链接口令看孩子的使用情况：不用登录，口令自己就是凭据，没有口令认证通过的请求读不到任何东西。

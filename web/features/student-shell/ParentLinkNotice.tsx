@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ROW_TEXT } from "@/components/ui/page-kit";
 import { getOwnParentLinkActive } from "@/lib/profile-api";
+import { AccountSection } from "./AccountSection";
 
 /**
  * 管理员给这个学生开了家长链接时，账号页上说一声：家长能看到什么、看不到什么。
@@ -34,16 +36,12 @@ export function ParentLinkNotice({ onSettled }: { onSettled?: () => void } = {})
 
   if (!active) return null;
   return (
-    <section
-      data-testid="parent-link-notice"
-      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
-    >
-      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Parent link")}</h2>
-      <p className="mt-0.5 text-sm leading-relaxed text-[var(--muted-foreground)]">
+    <AccountSection testId="parent-link-notice" className="dt-detail-in" title={t("Parent link")}>
+      <p className={`${ROW_TEXT} pb-4 pt-1`}>
         {t(
           "A parent link is switched on. A parent who has it can see how many questions you ask each day, how many practice questions you got right on the first try, how often you opened a full solution and how much quota is used. They cannot see your chats or photos.",
         )}
       </p>
-    </section>
+    </AccountSection>
   );
 }

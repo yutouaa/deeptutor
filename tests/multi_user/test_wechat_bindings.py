@@ -361,9 +361,10 @@ def test_a_damaged_bots_file_is_an_error_not_an_empty_list():
         wb.list_bots()
     with pytest.raises(wb.BindingStorageError):
         wb.is_enabled()
-    (wb.wechat_root() / "bots.json").write_text("[1, 2]", encoding="utf-8")
-    with pytest.raises(wb.BindingStorageError):
-        wb.list_bots()
+    for damaged in (b"[1, 2]", b"\xff\xfe\x00{"):
+        (wb.wechat_root() / "bots.json").write_bytes(damaged)
+        with pytest.raises(wb.BindingStorageError):
+            wb.list_bots()
 
 
 def test_removing_a_student_removes_everything_of_theirs():

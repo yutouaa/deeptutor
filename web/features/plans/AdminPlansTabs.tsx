@@ -3,7 +3,8 @@
 import { Suspense, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { cn } from "@/shared/ui";
+import { SettingsPageHeader } from "@/components/ui/page-kit";
+import { cn, Skeleton } from "@/shared/ui";
 import { MetersPanel, PendingPanel, UsagePanel } from "./AdminOps";
 import PlansWorkspace from "./PlansWorkspace";
 
@@ -27,10 +28,11 @@ function PlansTabs() {
   const panels: Record<Tab, () => ReactNode> = {
     plans: () => <PlansWorkspace />, pending: () => <PendingPanel />, meters: () => <MetersPanel />, usage: () => <UsagePanel />,
   };
-  return <div className="space-y-6">
-    <div role="tablist" aria-label={t("Plan administration")} className="flex flex-wrap gap-1 border-b border-border">
+  return <div>
+    <SettingsPageHeader title={t("Plans and add-ons")} description={t("Manage saved templates and record approved offline activations.")} />
+    <div role="tablist" aria-label={t("Plan administration")} className="mb-5 flex flex-wrap gap-1 border-b border-border">
       {TABS.map(([id, label]) => <button key={id} id={`plans-tab-${id}`} type="button" role="tab" aria-selected={tab === id} aria-controls={`plans-panel-${id}`}
-        className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors [@media(hover:none)]:min-h-11", tab === id ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+        className={cn("-mb-px border-b-2 px-3 pb-2.5 pt-2 text-[12.5px] transition-colors [@media(hover:none)]:min-h-11", tab === id ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
         onClick={() => open(id)}>{t(label)}</button>)}
     </div>
     {TABS.map(([id]) => opened.has(id) && <div key={id} id={`plans-panel-${id}`} role="tabpanel" aria-labelledby={`plans-tab-${id}`} hidden={tab !== id}>{panels[id]()}</div>)}
@@ -41,7 +43,7 @@ function PlansTabs() {
 export default function AdminPlansTabs() {
   const { t } = useTranslation();
   return (
-    <Suspense fallback={<p role="status" className="py-16 text-center text-sm text-muted-foreground">{t("Loading admin workspace")}</p>}>
+    <Suspense fallback={<div role="status" aria-label={t("Loading admin workspace")} className="space-y-4"><Skeleton className="h-12 w-72 max-w-full" /><Skeleton className="h-80 rounded-xl" /></div>}>
       <PlansTabs />
     </Suspense>
   );

@@ -3,33 +3,33 @@
 import { useEffect, useId, useState } from "react";
 import { Link2, Plus, Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { inputClass, subPanelClass } from "@/components/settings/shared";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { unbindWechatBot, WechatApiError, type WechatBot } from "@/lib/wechat-api";
-import { Button, cn } from "@/shared/ui";
-import { BindPanel } from "./BindPanel";
-import { formatWhen, wechatProblemText } from "./copy";
 import {
-  BotStatus,
   BUTTON_SIZE,
-  ConnectionRow,
+  CHECK_CLASS,
   HAIRLINE,
+  inputClass,
   META_TEXT,
   ROW_TEXT,
   ROW_TITLE,
   StatusLabel,
-} from "./ui";
+  subPanelClass,
+} from "@/components/ui/page-kit";
+import { AccountSection } from "@/features/student-shell/AccountSection";
+import { unbindWechatBot, WechatApiError, type WechatBot } from "@/lib/wechat-api";
+import { Button, cn, InlineAlert } from "@/shared/ui";
+import { BindPanel } from "./BindPanel";
+import { formatWhen, wechatProblemText } from "./copy";
+import { BotStatus, ConnectionRow } from "./ui";
 import { useBindingFlow } from "./use-binding-flow";
 import { useWechatOverview } from "./use-overview";
-
-const ERROR = "text-[12.5px] leading-relaxed text-red-600 dark:text-red-400";
 
 /**
  * 学生账号页里的「微信」卡片：绑自己的学习机器人，也可以请家长绑一个，
  * 家长在微信里收到学习情况的简报。总开关没开、或这不是学生账号时整张卡片不出现。
  *
  * 外观沿用官方：卡片和同一页的其他卡片一样；里面的行、说明字号、状态点、按钮和
- * 二维码面板都是官方设置页、官方扫码面板的写法（见 `./ui.tsx`）。
+ * 二维码面板都是官方设置页、官方扫码面板的写法（见 `components/ui/page-kit.tsx`）。
  *
  * `onSettled`：有没有这张卡片已经知道了（或读不到），账号页等它，好把几张卡片一起放出来。
  */
@@ -98,9 +98,9 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
 
   const startFailure = (role: "student" | "parent") =>
     binding.startFailure && binding.startFailure.role === role ? (
-      <p role="alert" className={cn(ERROR, "mt-3")}>
+      <InlineAlert tone="danger" className="mt-3 px-3 py-2 text-[12.5px]">
         {wechatProblemText(t, binding.startFailure.code)}
-      </p>
+      </InlineAlert>
     ) : null;
 
   const panel = (role: "student" | "parent") =>
@@ -130,7 +130,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
       }
       className={cn(
         BUTTON_SIZE,
-        "hover:text-red-600 dark:hover:text-red-400",
+        "hover:text-destructive",
         // 只有这一个文字按钮时，让它的字和上面的说明左对齐
         alone && "-ml-3.5 sm:ml-0 sm:-mr-3.5",
       )}
@@ -145,16 +145,13 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
   const studentRescan = studentBot?.state === "needs_rescan" ? studentBot : null;
 
   return (
-    <section
-      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
-      data-testid="wechat-card"
+    <AccountSection
+      testId="wechat-card"
+      className="dt-detail-in"
+      title={t("Study on WeChat")}
+      description={t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
     >
-      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Study on WeChat")}</h2>
-      <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-        {t("Chat with the tutor in WeChat, and let a parent see how much you study.")}
-      </p>
-
-      <div className="mt-3">
+      <div>
         <section className="py-4">
           <ConnectionRow
             heading
@@ -192,6 +189,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
                     <p
                       className={cn(
                         subPanelClass,
+                        // eslint-disable-next-line own-pages/text-size -- 四位配对数字要照着打进另一部手机，写大
                         "py-4 text-center text-4xl font-semibold tabular-nums tracking-[0.35em] text-[var(--foreground)]",
                       )}
                       data-testid="wechat-pair-code"
@@ -222,9 +220,9 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
             ) : null}
 
             {studentRescan ? (
-              <p role="alert" className={cn(ROW_TEXT, "mt-1")}>
+              <InlineAlert role="alert" tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
                 {t("The connection has expired. Scan the QR code again to continue.")}
-              </p>
+              </InlineAlert>
             ) : null}
 
             {/* 扫码面板出来时说明还留着，只收起勾选和按钮，下面少挪一点。 */}
@@ -242,7 +240,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
                       type="checkbox"
                       checked={guardianTick}
                       onChange={(event) => setGuardianTick(event.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                      className={cn(CHECK_CLASS, "mt-0.5")}
                     />
                     <span>
                       {t(
@@ -318,9 +316,9 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
                       <p className={cn(META_TEXT, "mt-1")}>{lastMessage(bot)}</p>
                     ) : null}
                     {bot.state === "needs_rescan" ? (
-                      <p role="alert" className={cn(ROW_TEXT, "mt-1")}>
+                      <InlineAlert role="alert" tone="warning" className="mt-2 px-3 py-2 text-[12.5px]">
                         {t("The connection has expired. Scan the QR code again to continue.")}
-                      </p>
+                      </InlineAlert>
                     ) : null}
                   </ConnectionRow>
                 </li>
@@ -349,8 +347,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
                   autoComplete="off"
                   enterKeyHint="done"
                   maxLength={12}
-                  // 手机上字号不小于 16px，否则 iPhone 一点输入框页面就会被放大。
-                  className={cn(inputClass, "mt-1.5 text-base sm:text-[14px]")}
+                  className={cn(inputClass, "mt-1.5")}
                 />
               </label>
               <Button
@@ -372,7 +369,7 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
           ) : null}
         </section>
 
-        <p className={cn(HAIRLINE, META_TEXT, "pt-4")}>
+        <p className={cn(HAIRLINE, META_TEXT, "py-3")}>
           {t("WeChat can change or stop this feature at any time. The website always works.")}
         </p>
       </div>
@@ -402,6 +399,6 @@ export function StudentWechatCard({ onSettled }: { onSettled?: () => void } = {}
           </p>
         ) : null}
       </ConfirmDialog>
-    </section>
+    </AccountSection>
   );
 }

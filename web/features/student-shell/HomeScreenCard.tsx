@@ -1,8 +1,9 @@
 "use client";
 
-import { Smartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ActionButton, ROW_TEXT, SECTION_BODY } from "@/components/ui/page-kit";
+import { AccountSection } from "./AccountSection";
 import {
   detectHomeScreenEnvironment,
   inAppBrowserName,
@@ -31,7 +32,7 @@ function readEnvironment(): { env: HomeScreenEnvironment; userAgent: string } {
   };
 }
 
-const STEP_CLASS = "list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--muted-foreground)]";
+const STEP_CLASS = `list-decimal space-y-1.5 pl-5 ${ROW_TEXT}`;
 
 /**
  * 账号页里的「放到手机桌面」：加到主屏幕后点一下就开，不用每次再找网址。
@@ -75,45 +76,32 @@ export function HomeScreenCard() {
 
   const app = inAppBrowserName(state.userAgent);
   return (
-    <section
-      aria-label={t("Add to home screen")}
-      className="dt-detail-in rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm"
+    <AccountSection
+      className="dt-detail-in"
+      title={t("Add to home screen")}
+      description={t("Open DeepTutor from an icon on your phone or tablet, like any other app.")}
     >
-      <div className="flex items-start gap-3">
-        <Smartphone size={18} strokeWidth={1.7} className="mt-0.5 shrink-0 text-[var(--muted-foreground)]" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Add to home screen")}</h2>
-          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-            {t("Open DeepTutor from an icon on your phone or tablet, like any other app.")}
+      <div className={SECTION_BODY}>
+        {prompt ? (
+          <ActionButton onClick={() => void install()}>{t("Add to home screen")}</ActionButton>
+        ) : state.env === "in-app-browser" ? (
+          <p className={ROW_TEXT}>
+            {t("You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.", { app })}
           </p>
-
-          {prompt ? (
-            <button
-              type="button"
-              onClick={() => void install()}
-              className="mt-3 min-h-11 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium sm:[@media(hover:hover)]:min-h-10 text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
-            >
-              {t("Add to home screen")}
-            </button>
-          ) : state.env === "in-app-browser" ? (
-            <p className="mt-3 text-sm leading-relaxed text-[var(--muted-foreground)]">
-              {t("You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.", { app })}
-            </p>
-          ) : state.env === "ios" ? (
-            <ol className={`mt-3 ${STEP_CLASS}`}>
-              <li>{t("Tap the Share button in your browser (a square with an arrow pointing up).")}</li>
-              <li>{t("Scroll down and tap \"Add to Home Screen\".")}</li>
-              <li>{t("Tap \"Add\" at the top right. The icon now sits on your home screen.")}</li>
-            </ol>
-          ) : (
-            <ol className={`mt-3 ${STEP_CLASS}`}>
-              <li>{t("Tap the menu button of your browser (usually three dots at the top right).")}</li>
-              <li>{t("Choose \"Add to home screen\" (some browsers call it \"Install app\").")}</li>
-              <li>{t("Confirm. The icon now sits on your home screen.")}</li>
-            </ol>
-          )}
-        </div>
+        ) : state.env === "ios" ? (
+          <ol className={STEP_CLASS}>
+            <li>{t("Tap the Share button in your browser (a square with an arrow pointing up).")}</li>
+            <li>{t("Scroll down and tap \"Add to Home Screen\".")}</li>
+            <li>{t("Tap \"Add\" at the top right. The icon now sits on your home screen.")}</li>
+          </ol>
+        ) : (
+          <ol className={STEP_CLASS}>
+            <li>{t("Tap the menu button of your browser (usually three dots at the top right).")}</li>
+            <li>{t("Choose \"Add to home screen\" (some browsers call it \"Install app\").")}</li>
+            <li>{t("Confirm. The icon now sits on your home screen.")}</li>
+          </ol>
+        )}
       </div>
-    </section>
+    </AccountSection>
   );
 }

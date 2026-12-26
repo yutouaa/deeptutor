@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
+import { BookMarked } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { SettingsPageHeader } from "@/components/settings/shared";
+import { SettingsPageHeader } from "@/components/ui/page-kit";
+import { useConfirm } from "@/components/ui/useConfirm";
 import {
   deleteNotebookEntry,
   listNotebookEntries,
@@ -12,7 +14,7 @@ import {
   type NotebookEntry,
 } from "@/lib/notebook-api";
 import { setPendingPrompt } from "@/lib/pending-prompt";
-import { cn, Skeleton } from "@/shared/ui";
+import { Button, cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
 import { STUDENT_HOME } from "../routes";
 import { formulasReady } from "./formulas-ready";
 import { leaveList } from "./leave-motion";
@@ -20,8 +22,6 @@ import { MistakeCard, type CardPhase } from "./MistakeCard";
 import { mistakeFilter, practicePrompt, type MistakeTab } from "./model";
 
 type LoadState = "loading" | "ready" | "error";
-
-const TAB_BASE = "min-h-11 rounded-lg px-3.5 text-[13px] transition-colors sm:[@media(hover:hover)]:min-h-10";
 
 /**
  * 学生的错题本页：「待复习」和「已掌握」两栏，各一串题。两栏一次取回来（各最多 200 条），
@@ -43,6 +43,7 @@ export function MistakeBook() {
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [opening, startOpening] = useTransition();
   const listRef = useRef<HTMLUListElement>(null);
+  const [confirm, confirmDialog] = useConfirm();
 
   useEffect(() => {
     let alive = true;
@@ -130,7 +131,14 @@ export function MistakeBook() {
   );
 
   const remove = useCallback(
-    (entry: NotebookEntry) => {
+    async (entry: NotebookEntry) => {
+      const confirmed = await confirm({
+        title: t("Delete this question?"),
+        body: t("It leaves your mistake book. This cannot be undone."),
+        confirmLabel: t("Yes, delete"),
+        tone: "danger",
+      });
+      if (!confirmed) return;
       void change(
         entry,
         () => deleteNotebookEntry(entry.id),
@@ -140,7 +148,7 @@ export function MistakeBook() {
         },
       );
     },
-    [change],
+    [change, confirm, t],
   );
 
   const practiceAgain = useCallback(
@@ -156,13 +164,14 @@ export function MistakeBook() {
   const shown = tab === "open" ? open : mastered;
 
   return (
-    <div className="mx-auto w-full max-w-[640px] space-y-4 px-6 py-10">
+    <div className="mx-auto w-full max-w-[640px] px-6 py-10">
       <SettingsPageHeader
         title={t("Mistake book")}
         description={t("Questions you got wrong and answers you saved, to go over again.")}
       />
 
-      <div role="tablist" aria-label={t("Mistake book")} className="flex gap-1.5">
+      {/* 官方练习页（PracticePage）的下划线标签。 */}
+      <div role="tablist" aria-label={t("Mistake book")} className="mb-5 flex gap-5 border-b border-border">
         {(["open", "mastered"] as const).map((key) => {
           const active = tab === key;
           const count = key === "open" ? open.length : mastered.length;
@@ -173,22 +182,23 @@ export function MistakeBook() {
               role="tab"
               aria-selected={active}
               onClick={() => setTab(key)}
-              className={`${TAB_BASE} ${
+              className={cn(
+                "-mb-px border-b-2 px-1 pb-3 text-[14px] [@media(hover:none)]:min-h-11",
                 active
-                  ? "bg-[var(--accent)] font-medium text-[var(--foreground)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] hover:text-[var(--foreground)]"
-              }`}
+                  ? "border-primary font-semibold text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
+              )}
             >
               {key === "open" ? t("To review") : t("Mastered questions")}{" "}
               {/* 数量没取到也先占着位置，不然它一出来，旁边那一栏就从手指底下挪开。 */}
               <span
                 aria-hidden={state !== "ready" || undefined}
                 className={cn(
-                  "inline-block min-w-[1.75em] text-left tabular-nums",
+                  "ml-1 inline-block min-w-[1.25em] text-left text-[12px] tabular-nums text-muted-foreground",
                   state !== "ready" && "invisible",
                 )}
               >
-                · {count}
+                {count}
               </span>
             </button>
           );
@@ -202,27 +212,28 @@ export function MistakeBook() {
           <Skeleton className="h-72 rounded-xl" />
         </div>
       ) : state === "error" ? (
-        <div className="space-y-3 py-8 text-center">
-          <p className="text-sm text-[var(--muted-foreground)]">
-            {t("Could not load your mistake book.")}
-          </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="min-h-11 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] sm:[@media(hover:hover)]:min-h-10"
-          >
-            {t("Try again")}
-          </button>
-        </div>
-      ) : shown.length === 0 ? (
-        <p
-          data-testid="mistakes-empty"
-          className="dt-detail-in rounded-xl border border-dashed border-[var(--border)] px-4 py-10 text-center text-sm text-[var(--muted-foreground)]"
+        <InlineAlert
+          tone="danger"
+          action={
+            <Button variant="secondary" size="sm" onClick={retry}>
+              {t("Try again")}
+            </Button>
+          }
         >
-          {tab === "open"
-            ? t("Nothing to review. A question you get wrong in practice lands here, and you can save any answer with the bookmark under it in a chat.")
-            : t("Nothing marked as mastered yet.")}
-        </p>
+          {t("Could not load your mistake book.")}
+        </InlineAlert>
+      ) : shown.length === 0 ? (
+        <div data-testid="mistakes-empty" className="dt-detail-in">
+          {tab === "open" ? (
+            <EmptyState
+              icon={<BookMarked aria-hidden size={18} />}
+              title={t("Nothing to review")}
+              description={t("A question you get wrong in practice lands here, and you can save any answer with the bookmark under it in a chat.")}
+            />
+          ) : (
+            <EmptyState icon={<BookMarked aria-hidden size={18} />} title={t("Nothing marked as mastered yet.")} />
+          )}
+        </div>
       ) : (
         // 一道题正在离开时整串先不收点击：第二下会落到刚滑上来的下一道题上。
         <ul
@@ -245,6 +256,7 @@ export function MistakeBook() {
           ))}
         </ul>
       )}
+      {confirmDialog}
     </div>
   );
 }

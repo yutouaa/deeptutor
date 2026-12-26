@@ -1,12 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, RefreshCw, Unlink } from "lucide-react";
+import { Unlink } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { pageActionClass } from "@/components/layout/FeaturePage";
-import { SettingRow, SettingSection, SettingsPageHeader } from "@/components/settings/shared";
 import { Toggle } from "@/components/settings/Toggle";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  BUTTON_SIZE,
+  HAIRLINE,
+  META_TEXT,
+  RefreshButton,
+  ROW_TEXT,
+  SettingRow,
+  SettingSection,
+  SettingsPageHeader,
+  StatusLabel,
+} from "@/components/ui/page-kit";
 import {
   adminUnbindWechatBot,
   getWechatAdmin,
@@ -16,10 +25,10 @@ import {
   type WechatAdminView,
   type WechatBotState,
 } from "@/lib/wechat-api";
-import { Button, cn, InlineAlert } from "@/shared/ui";
+import { Button, cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
 import { formatWhen, wechatProblemText } from "./copy";
 import { SiteAddressRow } from "./SiteAddressRow";
-import { BotStatus, BUTTON_SIZE, ConnectionRow, HAIRLINE, META_TEXT, ROW_TEXT, StatusLabel } from "./ui";
+import { BotStatus, ConnectionRow } from "./ui";
 
 /** 需要人处理的排前面：要重新扫码的，其次还在等对方的，正常的放最后（同一档保持服务器给的顺序）。 */
 const URGENCY: Record<WechatBotState, number> = { needs_rescan: 0, pending: 1, active: 2 };
@@ -105,28 +114,13 @@ export function AdminWechat() {
   );
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <SettingsPageHeader
         title={t("WeChat bots")}
         description={t(
           "Students connect their own WeChat to study there, and a parent can follow how much they study.",
         )}
-        actions={
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            aria-busy={loading || undefined}
-            className={pageActionClass("secondary")}
-          >
-            {loading ? (
-              <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-            )}
-            {t("Refresh")}
-          </button>
-        }
+        actions={<RefreshButton loading={loading} onClick={refresh} />}
       />
 
       {error ? (
@@ -136,10 +130,11 @@ export function AdminWechat() {
       ) : null}
 
       {!view && loading ? (
-        <p className="flex items-center gap-2 text-[12.5px] text-[var(--muted-foreground)]">
-          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-          {t("Loading…")}
-        </p>
+        <div className="space-y-4" role="status" aria-label={t("Loading…")}>
+          <Skeleton className="h-44 rounded-xl" />
+          <Skeleton className="h-48 rounded-xl" />
+          <Skeleton className="h-32 rounded-xl" />
+        </div>
       ) : null}
 
       {view ? (
@@ -171,12 +166,11 @@ export function AdminWechat() {
                     </span>
                   </>
                 ) : (
-                  <p className="flex items-start gap-2 text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400">
-                    <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-red-400" />
+                  <InlineAlert tone="warning" className="w-full">
                     {t(
                       "The gateway is not responding. Check that the server is running; it may also be restarting.",
                     )}
-                  </p>
+                  </InlineAlert>
                 )}
               </div>
             ) : null}
@@ -191,12 +185,11 @@ export function AdminWechat() {
 
           <SettingSection title={t("Connections")}>
             {rows.length === 0 ? (
-              <div className="pb-4 pt-2">
-                <p className="text-[13px] font-medium text-[var(--foreground)]">{t("No WeChat connections yet.")}</p>
-                <p className={cn(ROW_TEXT, "mt-1")}>
-                  {t("A student connects from their own account page, and the bot shows up here.")}
-                </p>
-              </div>
+              <EmptyState
+                compact
+                title={t("No WeChat connections yet.")}
+                description={t("A student connects from their own account page, and the bot shows up here.")}
+              />
             ) : (
               <ul>
                 {rows.map((bot) => {
@@ -223,7 +216,7 @@ export function AdminWechat() {
                             })}
                             className={cn(
                               BUTTON_SIZE,
-                              "-ml-3.5 hover:text-red-600 sm:ml-0 sm:-mr-3.5 dark:hover:text-red-400",
+                              "-ml-3.5 hover:text-destructive sm:ml-0 sm:-mr-3.5",
                             )}
                           >
                             {t("Disconnect")}

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b159f575e9555d93266e647936268d7c3cf3677093e9413811971682136fb5a2",
+  "fingerprint": "04d41680936ea8f76f8e749e1690f6bd80edc71ef658814e9fb1729428c6b5df",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -177,6 +177,30 @@
         "methods": [
           "GET"
         ]
+      },
+      {
+        "path": "/admin/data",
+        "name": "data_overview",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/data/export",
+        "name": "export_data",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/admin/data/students/{account_id}",
+        "name": "student_data",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
       }
     ],
     "deeptutor.api.routers.courses:router": [
@@ -340,6 +364,40 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.server_load:router": [
+      {
+        "path": "",
+        "name": "server_load",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/moment",
+        "name": "server_moment",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/incidents/{incident_id}",
+        "name": "server_incident",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/export",
+        "name": "export_server_load",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],
@@ -656,6 +714,30 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes",
+        "name": "get_own_learning_notes",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes/{note_id}",
+        "name": "delete_own_learning_note",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/profile/learning-notes",
+        "name": "clear_own_learning_notes",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {

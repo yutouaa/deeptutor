@@ -91,18 +91,18 @@ it("lights up what was tapped and leaves the drawer to close with the new page",
   const { rerender } = render(shell({ onSelectSession }));
 
   fireEvent.click(mistakes());
-  expect(mistakes()).toHaveClass("bg-[var(--accent)]");
+  expect(mistakes()).toHaveClass("is-active");
   expect(mocks.close).not.toHaveBeenCalled();
 
   mocks.pathname = "/mistakes";
   rerender(shell({ onSelectSession }));
-  expect(mistakes()).toHaveClass("bg-[var(--accent)]");
+  expect(mistakes()).toHaveClass("is-active");
 
   await act(async () => {
     fireEvent.click(screen.getByText("Photosynthesis"));
   });
   expect(onSelectSession).toHaveBeenCalledWith("s2");
-  expect(mistakes()).not.toHaveClass("bg-[var(--accent)]");
+  expect(mistakes()).not.toHaveClass("is-active");
   expect(screen.getByText("Photosynthesis")).toHaveClass("dt-breathing-text");
 
   mocks.pathname = "/chat/s2";
@@ -123,9 +123,9 @@ it("stops waiting for a page the student no longer wants", async () => {
   expect(mocks.close).toHaveBeenCalledTimes(1);
 
   fireEvent.click(mistakes());
-  expect(mistakes()).toHaveClass("bg-[var(--accent)]");
+  expect(mistakes()).toHaveClass("is-active");
   fireEvent.click(screen.getByRole("button", { name: /Q&A/ }));
-  expect(mistakes()).not.toHaveClass("bg-[var(--accent)]");
+  expect(mistakes()).not.toHaveClass("is-active");
 });
 
 it("closes the drawer at once when the tapped page is already open", () => {

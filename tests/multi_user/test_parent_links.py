@@ -307,9 +307,11 @@ def test_the_stored_record_holds_no_secret(world, mu_isolated_root):
 def test_a_damaged_record_reads_as_no_link_instead_of_crashing(world, mu_isolated_root):
     token = world.link("xiaoming")
     uid = world.ids["xiaoming"]
-    (mu_isolated_root / "data" / "system" / "parent-links" / f"{uid}.json").write_text("{nope")
-    assert _view(world, token).status_code == 404
-    assert world.client.get("/api/auth/users/xiaoming/parent-link").status_code == 503
+    file = mu_isolated_root / "data" / "system" / "parent-links" / f"{uid}.json"
+    for damaged in (b"{nope", b"\xff\xfe\x00{"):
+        file.write_bytes(damaged)
+        assert _view(world, token).status_code == 404
+        assert world.client.get("/api/auth/users/xiaoming/parent-link").status_code == 503
 
 
 # ---------------------------------------------------------------------------

@@ -4448,6 +4448,103 @@
         "title": "DataMigrationPayload",
         "type": "object"
       },
+      "DataOverview": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/ModeCount"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/OverviewNumbers"
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Relays",
+            "type": "array"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StudentRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "students": {
+            "title": "Students",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/OverviewNumbers"
+          }
+        },
+        "required": [
+          "days",
+          "start_date",
+          "end_date",
+          "generated_at",
+          "students",
+          "disabled",
+          "total",
+          "previous",
+          "daily",
+          "modes",
+          "models",
+          "relays",
+          "rows",
+          "removed"
+        ],
+        "title": "DataOverview",
+        "type": "object"
+      },
       "DedupRequest": {
         "properties": {
           "iterations": {
@@ -6626,6 +6723,75 @@
         "title": "ImportedSession",
         "type": "object"
       },
+      "IncidentScene": {
+        "properties": {
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Seconds"
+          },
+          "gc_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gc Seconds"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/LoadIncident"
+          },
+          "moment": {
+            "$ref": "#/components/schemas/ServerMoment"
+          },
+          "others": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "stacks": {
+            "items": {
+              "$ref": "#/components/schemas/SeenStack"
+            },
+            "title": "Stacks",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingRequest"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "incident",
+          "moment",
+          "cpu_seconds",
+          "gc_seconds",
+          "stacks",
+          "others",
+          "waiting",
+          "text"
+        ],
+        "title": "IncidentScene",
+        "type": "object"
+      },
       "IndexingLLMSelectionRequest": {
         "description": "Secret-free catalog identity for an empty LightRAG knowledge base.",
         "properties": {
@@ -8053,6 +8219,186 @@
         "title": "LlamaIndexConfigUpdate",
         "type": "object"
       },
+      "LoadIncident": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code_busy",
+                  "code_waiting",
+                  "native",
+                  "gc",
+                  "starved",
+                  "ours",
+                  "others",
+                  "stolen",
+                  "clean",
+                  "killed",
+                  "crashed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "culprit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Culprit"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "stall",
+              "cpu",
+              "memory",
+              "disk",
+              "restart"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "times": {
+            "title": "Times",
+            "type": "integer"
+          },
+          "worst": {
+            "title": "Worst",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "ended_at",
+          "times",
+          "worst",
+          "cause",
+          "culprit"
+        ],
+        "title": "LoadIncident",
+        "type": "object"
+      },
+      "LoadPoint": {
+        "description": "图上的一个点。除了 ``at`` 都可能是空：那段时间没有记录，不是 0。",
+        "properties": {
+          "app_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Cpu"
+          },
+          "app_memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Memory"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "cpu_peak": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Peak"
+          },
+          "lag": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "turns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turns"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "LoadPoint",
+        "type": "object"
+      },
       "LoginRequest": {
         "description": "Payload for the POST /login endpoint.",
         "properties": {
@@ -8821,6 +9167,29 @@
           }
         },
         "title": "MinerUSettingsUpdate",
+        "type": "object"
+      },
+      "ModeCount": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "chat",
+              "deep_solve",
+              "deep_question"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "questions"
+        ],
+        "title": "ModeCount",
         "type": "object"
       },
       "ModelCapabilitiesQuery": {
@@ -9956,6 +10325,203 @@
           "type"
         ],
         "title": "OutgoingAttachment",
+        "type": "object"
+      },
+      "OverviewDay": {
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "new_students": {
+            "title": "New Students",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "new_students",
+          "active_students",
+          "date"
+        ],
+        "title": "OverviewDay",
+        "type": "object"
+      },
+      "OverviewNumbers": {
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "new_students": {
+            "title": "New Students",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "new_students",
+          "active_students"
+        ],
+        "title": "OverviewNumbers",
         "type": "object"
       },
       "PageChatSessionRequest": {
@@ -11295,6 +11861,39 @@
         "title": "ProbeWeKnoraRequest",
         "type": "object"
       },
+      "ProgramLoad": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "cpu": {
+            "title": "Cpu",
+            "type": "number"
+          },
+          "memory": {
+            "title": "Memory",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ours": {
+            "title": "Ours",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "cpu",
+          "memory",
+          "count",
+          "ours"
+        ],
+        "title": "ProgramLoad",
+        "type": "object"
+      },
       "ProviderEditPayload": {
         "properties": {
           "activate": {
@@ -11627,6 +12226,59 @@
           }
         },
         "title": "QuestionBankStats",
+        "type": "object"
+      },
+      "QuestionThen": {
+        "description": "当时还没答完的一次提问；没有内容。",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "account_id",
+          "username",
+          "is_admin",
+          "mode",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "QuestionThen",
         "type": "object"
       },
       "QuizAnswerItem": {
@@ -13082,6 +13734,159 @@
         "title": "RuntimeStatus",
         "type": "object"
       },
+      "SeenStack": {
+        "properties": {
+          "frames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen",
+          "frames"
+        ],
+        "title": "SeenStack",
+        "type": "object"
+      },
+      "ServerLoad": {
+        "properties": {
+          "end_at": {
+            "title": "End At",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "incident_count": {
+            "title": "Incident Count",
+            "type": "integer"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/LoadIncident"
+            },
+            "title": "Incidents",
+            "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServerMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/LoadPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "range": {
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "recording": {
+            "title": "Recording",
+            "type": "boolean"
+          },
+          "recording_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Since"
+          },
+          "start_at": {
+            "title": "Start At",
+            "type": "string"
+          },
+          "step_seconds": {
+            "title": "Step Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "generated_at",
+          "start_at",
+          "end_at",
+          "step_seconds",
+          "recording",
+          "recording_since",
+          "now",
+          "points",
+          "incidents",
+          "incident_count"
+        ],
+        "title": "ServerLoad",
+        "type": "object"
+      },
+      "ServerMoment": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "questions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QuestionThen"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questions"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServerSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "seconds",
+          "sample",
+          "questions"
+        ],
+        "title": "ServerMoment",
+        "type": "object"
+      },
       "ServerPayload": {
         "description": "A server definition plus the credential values to store beside it.",
         "properties": {
@@ -13100,6 +13905,284 @@
           "config"
         ],
         "title": "ServerPayload",
+        "type": "object"
+      },
+      "ServerSample": {
+        "description": "某一刻（前 10 秒）的全部数。读不到的是空。",
+        "properties": {
+          "app_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Cpu"
+          },
+          "app_memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Memory"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "backend_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Cpu"
+          },
+          "backend_memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Memory"
+          },
+          "cores": {
+            "title": "Cores",
+            "type": "integer"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "disk_busy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Busy"
+          },
+          "disk_free": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free"
+          },
+          "disk_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Total"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "lag": {
+            "title": "Lag",
+            "type": "number"
+          },
+          "longest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total"
+          },
+          "memory_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramLoad"
+            },
+            "title": "Programs",
+            "type": "array"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "slowest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sockets": {
+            "title": "Sockets",
+            "type": "integer"
+          },
+          "steal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal"
+          },
+          "swap_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swap Used"
+          },
+          "threads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threads"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          },
+          "wait_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Cpu"
+          },
+          "wait_disk": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Disk"
+          },
+          "wait_memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Memory"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "cores",
+          "cpu",
+          "steal",
+          "wait_cpu",
+          "wait_memory",
+          "wait_disk",
+          "memory_used",
+          "memory_total",
+          "swap_used",
+          "disk_busy",
+          "disk_free",
+          "disk_total",
+          "app_cpu",
+          "app_memory",
+          "backend_cpu",
+          "backend_memory",
+          "threads",
+          "files",
+          "lag",
+          "turns",
+          "requests",
+          "slowest",
+          "waiting",
+          "longest",
+          "sockets",
+          "programs"
+        ],
+        "title": "ServerSample",
         "type": "object"
       },
       "ServicePreviewPayload": {
@@ -14023,6 +15106,217 @@
         "title": "StatusColors",
         "type": "object"
       },
+      "StudentData": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/StudentDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "experience": {
+            "$ref": "#/components/schemas/StudentExperience"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/ModeCount"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "must_change_password": {
+            "title": "Must Change Password",
+            "type": "boolean"
+          },
+          "parent_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Link"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanSnapshot"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/UsageNumbers"
+          },
+          "previous_active_days": {
+            "title": "Previous Active Days",
+            "type": "integer"
+          },
+          "relays": {
+            "items": {
+              "$ref": "#/components/schemas/UsageShare"
+            },
+            "title": "Relays",
+            "type": "array"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "student": {
+            "$ref": "#/components/schemas/StudentRow"
+          },
+          "study": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wechat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WechatNumbers"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "days",
+          "start_date",
+          "end_date",
+          "generated_at",
+          "student",
+          "must_change_password",
+          "previous",
+          "previous_active_days",
+          "daily",
+          "modes",
+          "models",
+          "relays",
+          "plan",
+          "experience",
+          "study",
+          "parent_link",
+          "wechat"
+        ],
+        "title": "StudentData",
+        "type": "object"
+      },
+      "StudentDay": {
+        "properties": {
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "date"
+        ],
+        "title": "StudentDay",
+        "type": "object"
+      },
       "StudentExperience": {
         "properties": {
           "account_id": {
@@ -14150,6 +15444,164 @@
           }
         },
         "title": "StudentGradeRequest",
+        "type": "object"
+      },
+      "StudentRow": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "active_days": {
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grade"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "last_asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Asked At"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units",
+          "account_id",
+          "username",
+          "grade",
+          "disabled",
+          "created_at",
+          "last_asked_at",
+          "active_days"
+        ],
+        "title": "StudentRow",
+        "type": "object"
+      },
+      "StudyNumbers": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "first_try": {
+            "title": "First Try",
+            "type": "integer"
+          },
+          "full_solutions": {
+            "title": "Full Solutions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered",
+          "first_try",
+          "full_solutions"
+        ],
+        "title": "StudyNumbers",
         "type": "object"
       },
       "SubagentMessageRequest": {
@@ -17557,6 +19009,174 @@
         "title": "UrlImportRequest",
         "type": "object"
       },
+      "UsageNumbers": {
+        "properties": {
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "consumed_units": {
+            "title": "Consumed Units",
+            "type": "string"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "questions",
+          "failed",
+          "consumed_units"
+        ],
+        "title": "UsageNumbers",
+        "type": "object"
+      },
+      "UsageShare": {
+        "description": "一个模型或一家中转站在这段时间里的用量。",
+        "properties": {
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_cny": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Cny"
+          },
+          "cost_unknown": {
+            "title": "Cost Unknown",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "input_tokens",
+          "cached_tokens",
+          "output_tokens",
+          "tokens_unknown",
+          "cost_cny",
+          "cost_unknown",
+          "key",
+          "label"
+        ],
+        "title": "UsageShare",
+        "type": "object"
+      },
       "UsageStatistics": {
         "properties": {
           "active_days": {
@@ -17943,6 +19563,24 @@
         "title": "VoicePreviewPayload",
         "type": "object"
       },
+      "WaitingRequest": {
+        "properties": {
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "route",
+          "seconds"
+        ],
+        "title": "WaitingRequest",
+        "type": "object"
+      },
       "WebContinuityBody": {
         "properties": {
           "enabled": {
@@ -18160,6 +19798,36 @@
           "next_run_at"
         ],
         "title": "WebSourceSyncJobInfo",
+        "type": "object"
+      },
+      "WechatNumbers": {
+        "properties": {
+          "parents": {
+            "title": "Parents",
+            "type": "integer"
+          },
+          "parents_waiting": {
+            "title": "Parents Waiting",
+            "type": "integer"
+          },
+          "student": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student"
+          }
+        },
+        "required": [
+          "student",
+          "parents",
+          "parents_waiting"
+        ],
+        "title": "WechatNumbers",
         "type": "object"
       },
       "WeekSnapshot": {
@@ -19818,6 +21486,217 @@
           }
         },
         "summary": "Put Current Learner Profile",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/profile/learning-notes": {
+      "delete": {
+        "description": "Forget every note. Old chats are not read again to rebuild them.",
+        "operationId": "clear_own_learning_notes_api_auth_profile_learning_notes_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Clear Own Learning Notes Api Auth Profile Learning Notes Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Own Learning Notes",
+        "tags": [
+          "auth"
+        ]
+      },
+      "get": {
+        "description": "What the AI has noted about how this student is doing: weak points and question types.",
+        "operationId": "get_own_learning_notes_api_auth_profile_learning_notes_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Own Learning Notes Api Auth Profile Learning Notes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Own Learning Notes",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/profile/learning-notes/{note_id}": {
+      "delete": {
+        "description": "Forget one note. A note that is already gone counts as done.",
+        "operationId": "delete_own_learning_note_api_auth_profile_learning_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "title": "Note Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Own Learning Note Api Auth Profile Learning Notes  Note Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Own Learning Note",
         "tags": [
           "auth"
         ]
@@ -52065,6 +53944,239 @@
         ]
       }
     },
+    "/api/plans/admin/data": {
+      "get": {
+        "operationId": "data_overview_api_plans_admin_data_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Overview",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/data/export": {
+      "get": {
+        "operationId": "export_data_api_plans_admin_data_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Data",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
+    "/api/plans/admin/data/students/{account_id}": {
+      "get": {
+        "operationId": "student_data_api_plans_admin_data_students__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Student Data",
+        "tags": [
+          "plans"
+        ]
+      }
+    },
     "/api/plans/admin/experience": {
       "get": {
         "operationId": "student_experience_api_plans_admin_experience_get",
@@ -60843,6 +62955,358 @@
         "summary": "Unlink Reading Session",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/api/server-load": {
+      "get": {
+        "operationId": "server_load_api_server_load_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerLoad"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Load",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/export": {
+      "get": {
+        "operationId": "export_server_load_api_server_load_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Server Load",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/incidents/{incident_id}": {
+      "get": {
+        "operationId": "server_incident_api_server_load_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Incident Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentScene"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Incident",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/moment": {
+      "get": {
+        "operationId": "server_moment_api_server_load_moment_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seconds",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 86400,
+              "minimum": 0,
+              "title": "Seconds",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerMoment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Moment",
+        "tags": [
+          "server-load"
         ]
       }
     },

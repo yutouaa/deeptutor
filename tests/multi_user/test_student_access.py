@@ -736,11 +736,15 @@ def test_other_accounts_still_reach_those_routes(outside_policy_client, name, me
 # 能用就加进 ``_STUDENT_REACHABLE``，不能用就加进 ``STUDENT_DENIED_ROUTES`` 或
 # ``STUDENT_DENIED_PREFIXES``。
 
-# ``main.py`` 自己挂在学习守卫后面、不经过模块清单的两个路由器。
+# ``main.py`` 自己挂在学习守卫后面、不经过模块清单的几个路由器。
 _MOUNTED_BY_MAIN = {
     "deeptutor.api.routers.plans:router": {"prefix": "/api/plans", "tags": ["plans"]},
     "deeptutor.api.routers.courses:router": {"prefix": "/api/courses", "tags": ["courses"]},
     "deeptutor.api.routers.wechat:router": {"prefix": "/api/wechat", "tags": ["wechat"]},
+    "deeptutor.api.routers.server_load:router": {
+        "prefix": "/api/server-load",
+        "tags": ["server-load"],
+    },
 }
 
 # ``main.py`` 自己挂、不带任何登录守卫的路由器：家长凭链接口令看孩子的使用情况。它里面有哪些
@@ -983,6 +987,10 @@ _AUTH_ROUTES_FOR_ANY_SIGNED_IN_ACCOUNT: set[tuple[str, str]] = {
     ("PUT", "/api/auth/profile/learner-profile"),
     ("PUT", "/api/auth/profile/grade"),
     ("GET", "/api/auth/profile/parent-link"),
+    # 自己的学习情况：处理函数里再核对是学生本人的账号。
+    ("GET", "/api/auth/profile/learning-notes"),
+    ("DELETE", "/api/auth/profile/learning-notes"),
+    ("DELETE", "/api/auth/profile/learning-notes/{note_id}"),
     ("POST", "/api/auth/device/heartbeat"),
     ("POST", "/api/auth/session-handoff"),
 }

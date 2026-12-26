@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { createStudent, signInAdminByApi, signInByForm, uniqueId } from "./helpers";
+import { createStudent, signInAdminByApi, signInByApi, signInByForm, uniqueId } from "./helpers";
 
 // 管理员在后台对学生账号做的事，从浏览器里点一遍。后台界面说的是管理员的语言（全新目录里是英文）。
 
@@ -97,6 +97,90 @@ test.describe("管理员后台：学生账号", () => {
     await signInByForm(studentPage, student.username, student.password);
     await expect(studentPage).toHaveURL(/\/chat/);
     await context.close();
+  });
+});
+
+test.describe("管理员后台：数据总览", () => {
+  test("学生问一题，总览里就有这一次；点名字看到他的调用，表格能导出", async ({ page, browser }) => {
+    const student = await createStudent({ passwordChanged: true });
+    const context = await browser.newContext();
+    const studentPage = await context.newPage();
+    await signInByApi(studentPage, student);
+    await studentPage.goto("/chat");
+    const question = "十八加二十四等于多少";
+    await studentPage.locator("textarea").first().fill(question);
+    await studentPage.locator("textarea").first().press("Enter");
+    await expect(studentPage).toHaveURL(/\/chat\/.+/);
+
+    await signInAdminByApi(page);
+    await page.goto("/admin/data");
+    const row = page.getByTestId("data-row").filter({ hasText: student.username });
+    // 账本在回答结束时才记完，没到就刷新再看。
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh" }).click();
+      await expect(row.getByRole("cell").first()).toContainText("1", { timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
+    await context.close();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export to Excel" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^deeptutor-\d{4}-\d\d-\d\d-\d{4}-\d\d-\d\d\.xlsx$/);
+
+    await row.getByRole("link", { name: student.username }).click();
+    await expect(page).toHaveURL(/\/admin\/data\/u_/);
+    await expect(page.getByRole("heading", { level: 1, name: student.username })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Every model call" }).getByText("Mock Flash").first()).toBeVisible();
+    // 后台只看得到次数、用量和钱，看不到问了什么。
+    await expect(page.getByText(question)).toHaveCount(0);
+    await page.getByRole("link", { name: "Data overview" }).last().click();
+    await expect(page).toHaveURL(/\/admin\/data(\?|$)/);
+
+    // 换成 30 天，点进学生再后退，还是 30 天；点导航里的「数据总览」回到默认的 7 天。
+    const month = page.getByRole("button", { name: "Last 30 days" });
+    await month.click();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await row.getByRole("link", { name: student.username }).click();
+    await expect(page.getByRole("heading", { level: 1, name: student.username })).toBeVisible();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await page.goBack();
+    await expect(row).toBeVisible();
+    await expect(month).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: "Data overview" }).click();
+    await expect(page.getByRole("button", { name: "Last 7 days" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("管理员后台：服务器", () => {
+  test("看得到现在的 CPU 和内存，点图能看那一刻，能导出", async ({ page }) => {
+    await signInAdminByApi(page);
+    await page.goto("/admin");
+    await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: "Server", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/server(\?|$)/);
+    // 后端真的在记：每 10 秒一条，刚起来时等一下第一条。
+    const now = page.getByRole("region", { name: "Right now" });
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh" }).click();
+      await expect(now.getByText("Backend program")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
+    await expect(now.getByText(/^this app \d/)).toBeVisible();
+
+    // 最右边一格就是刚才：点它，旁边换成那一刻的情况，刷新页面还在。
+    await page.getByRole("button", { name: "1 hour" }).click();
+    await expect(page.getByRole("button", { name: "1 hour" })).toHaveAttribute("aria-pressed", "true");
+    const chart = page.getByTestId("time-picker").first();
+    const box = await chart.boundingBox();
+    if (!box) throw new Error("图没有画出来");
+    await chart.click({ position: { x: box.width - 1, y: box.height / 2 } });
+    const then = page.getByRole("region", { name: "What was going on" });
+    await expect(then.getByText("Longest backend stall")).toBeVisible();
+    await page.reload();
+    await expect(then.getByText("Longest backend stall")).toBeVisible();
+    await then.getByRole("button", { name: "Close" }).click();
+    await expect(now).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export to Excel" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^deeptutor-server-.+\.xlsx$/);
   });
 });
 

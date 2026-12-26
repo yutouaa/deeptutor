@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 import time
 
 from fastapi import (
@@ -2482,6 +2483,56 @@ async def get_own_parent_link_status(
     except parent_links.ParentLinkStorageError:
         link = None
     return {"active": link is not None}
+
+
+# 学生自己看、自己删 AI 替他记下的学习情况（services/student_memory）。只有学生本人能看到：
+# 家长页和管理员后台都没有这份内容。
+
+
+@router.get("/profile/learning-notes")
+def get_own_learning_notes(current: TokenPayload = Depends(require_auth)) -> dict:
+    """What the AI has noted about how this student is doing: weak points and question types."""
+    from deeptutor.modules.catalog import module_enabled
+    from deeptutor.services.student_memory import store
+
+    _require_own_student_account(current)
+    try:
+        notes = store.current_notes(current.user_id, time.time())
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE) from exc
+    return {
+        "enabled": module_enabled("memory"),
+        "notes": [
+            {
+                "id": note.id,
+                "kind": note.kind,
+                "subject": note.subject,
+                "text": note.text,
+                "status": note.status,
+            }
+            for note in notes
+        ],
+    }
+
+
+@router.delete("/profile/learning-notes/{note_id}")
+def delete_own_learning_note(note_id: int, current: TokenPayload = Depends(require_auth)) -> dict:
+    """Forget one note. A note that is already gone counts as done."""
+    from deeptutor.services.student_memory import store
+
+    _require_own_student_account(current)
+    store.forget(current.user_id, note_id, now=time.time())
+    return {"ok": True}
+
+
+@router.delete("/profile/learning-notes")
+def clear_own_learning_notes(current: TokenPayload = Depends(require_auth)) -> dict:
+    """Forget every note. Old chats are not read again to rebuild them."""
+    from deeptutor.services.student_memory import store
+
+    _require_own_student_account(current)
+    store.forget(current.user_id, now=time.time())
+    return {"ok": True}
 
 
 def _validation_message(exc: ValidationError) -> str:
