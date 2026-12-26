@@ -110,6 +110,7 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 和顺滑有关的几处（方案和前后对比见 PR 说明），改动前先看：
 
 - 对话一旦画出来就不能再撤掉。`ChatWorkspace` 里的 `transcriptOpen` 只能从关变开；第一次提问会把地址从 `/chat` 换成 `/chat/<编号>`，整页重新挂载，新的加载条件不能让学生正看着的问答消失（`e2e/student/chat.e2e.ts` 逐帧盯着）。消息列表用 `messages/lazy-message-list.ts` 里的那个，直接 `React.lazy` 会先白一下。
+- 读回来的对话可能比屏幕上的旧：第一题问出去、换了地址之后会再读一次，读在回答写完之前、到在之后。`loadSession` 靠 `finishedTurnsRef` 认出并丢掉这种；服务端的状态、消息、正在跑的回合要在同一个读事务里读（`get_session_with_messages`）。只看到「正在回答」却没有回合编号，页面就等不到结尾，一直停在「停止」。
 - 正在出字时，写完的回答不能跟着重画：`AnswerRow` 逐层比较给进来的内容，一样就跳过，所以 `ChatWorkspace` 传给消息列表的函数要用 `useCallback`，空的 Map、Set 要用同一个（`tests/chat-finished-answers-stay-put.spec.tsx` 盯着）。对话越长这一条越要紧。
 - 样式里不要写 `main:has(…)`、`body:has(…)`、`:root:has(…)` 这种挂在整页外层上的选择器：页面里随便哪儿变一下，整页样式都要重算。官方 `modern.css` 有八处，已改成「顶栏后面的兄弟」，合并官方更新时照样改（`tests/no-page-wide-has.test.ts` 会红）。
 - 在侧栏点开旧对话时，换页面和取内容同时开始（`lib/session-early-fetch.ts`，一份只用一次、5 秒作废）；公式和排版在首页空闲时先热一遍（`components/common/markdown-warm-up.ts`）。

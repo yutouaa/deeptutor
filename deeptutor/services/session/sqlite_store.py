@@ -1165,6 +1165,15 @@ class SQLiteSessionStore:
         finally:
             conn.close()
 
+    @contextmanager
+    def _reading(self, conn: sqlite3.Connection | None = None) -> Iterator[sqlite3.Connection]:
+        """接着用调用方那条连接（和它的读事务）；没给就自己开一条。"""
+        if conn is not None:
+            yield conn
+            return
+        with self._connect() as own:
+            yield own
+
     def _create_session_sync(
         self,
         title: str | None = None,
@@ -1392,8 +1401,10 @@ class SQLiteSessionStore:
             conn.commit()
         return True
 
-    def _get_session_sync(self, session_id: str) -> dict[str, Any] | None:
-        with self._connect() as conn:
+    def _get_session_sync(
+        self, session_id: str, conn: sqlite3.Connection | None = None
+    ) -> dict[str, Any] | None:
+        with self._reading(conn) as conn:
             row = conn.execute(
                 """
                 SELECT
@@ -1656,8 +1667,10 @@ class SQLiteSessionStore:
     async def get_active_turn(self, session_id: str) -> dict[str, Any] | None:
         return await self._run(self._get_active_turn_sync, session_id)
 
-    def _list_active_turns_sync(self, session_id: str) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+    def _list_active_turns_sync(
+        self, session_id: str, conn: sqlite3.Connection | None = None
+    ) -> list[dict[str, Any]]:
+        with self._reading(conn) as conn:
             rows = conn.execute(
                 """
                 SELECT
@@ -2833,8 +2846,10 @@ class SQLiteSessionStore:
             event["session_id"] = session_id
         return events
 
-    def _get_messages_sync(self, session_id: str) -> list[dict[str, Any]]:
-        with self._connect() as conn:
+    def _get_messages_sync(
+        self, session_id: str, conn: sqlite3.Connection | None = None
+    ) -> list[dict[str, Any]]:
+        with self._reading(conn) as conn:
             rows = conn.execute(
                 """
                 SELECT m.id, m.session_id, m.role, m.content, m.capability,
@@ -3450,14 +3465,21 @@ class SQLiteSessionStore:
             touch,
         )
 
-    async def get_session_with_messages(self, session_id: str) -> dict[str, Any] | None:
-        session = await self.get_session(session_id)
-        if session is None:
-            return None
-        session["messages"] = await self.get_messages(session_id)
+    def _get_session_with_messages_sync(self, session_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            # 三样必须是同一时刻的。分开读的话，回合正好在中间结束，就会读出「还在回答」、
+            # 却又没有正在跑的回合：网页等一个永远不会来的结尾，停在「停止」上。
+            conn.execute("BEGIN")
+            session = self._get_session_sync(session_id, conn)
+            if session is None:
+                return None
+            session["messages"] = self._get_messages_sync(session_id, conn)
+            session["active_turns"] = self._list_active_turns_sync(session_id, conn)
         redact_private_message_metadata(session["messages"])
-        session["active_turns"] = await self.list_active_turns(session_id)
         return session
+
+    async def get_session_with_messages(self, session_id: str) -> dict[str, Any] | None:
+        return await self._run(self._get_session_with_messages_sync, session_id)
 
     # ── Notebook entries ──────────────────────────────────────────────
 

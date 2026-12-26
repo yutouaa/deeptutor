@@ -325,6 +325,31 @@ def test_get_session_summaries_batches_counts_and_latest_visible_message(
     assert by_id[second["id"]]["last_message"] == ""
 
 
+@pytest.mark.asyncio
+async def test_conversation_and_its_running_turns_are_read_at_one_moment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回合正好在读到一半时结束，也不能读出「还在回答」却没有正在跑的回合。"""
+    store = SQLiteSessionStore(tmp_path / "chat.db")
+    other_worker = SQLiteSessionStore(tmp_path / "chat.db")
+    session = await store.create_session(session_id="chat")
+    turn = await store.create_turn(session["id"], "chat")
+    read_messages = store._get_messages_sync
+
+    def turn_ends_here(*args):
+        asyncio.run(other_worker.update_turn_status(turn["id"], "completed"))
+        return read_messages(*args)
+
+    monkeypatch.setattr(store, "_get_messages_sync", turn_ends_here)
+    seen = await store.get_session_with_messages("chat")
+    assert (seen["status"], seen["active_turn_id"]) == ("running", turn["id"])
+    assert [item["id"] for item in seen["active_turns"]] == [turn["id"]]
+
+    monkeypatch.undo()
+    seen = await store.get_session_with_messages("chat")
+    assert (seen["status"], seen["active_turns"]) == ("completed", [])
+
+
 def test_generic_history_lists_immersive_reading_sessions_with_their_collection(
     store: SQLiteSessionStore,
 ) -> None:

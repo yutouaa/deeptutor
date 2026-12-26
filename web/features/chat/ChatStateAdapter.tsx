@@ -2163,6 +2163,8 @@ export function ChatStateAdapterProvider({
   // stream (no assistant row is persisted until the turn settles), so opening
   // the conversation must replay that stream or the card is unreachable.
   const resumedParkedTurnsRef = useRef<Set<string>>(new Set());
+  /** 每段对话里，这一页已经收到结尾的回合。 */
+  const finishedTurnsRef = useRef(new Map<string, string[]>());
   const traceCacheRef = useRef<TraceCache>(new TraceCache());
   const traceRequestsRef = useRef<Map<string, AbortController>>(new Map());
   // Forward-declared so ``handleRunnerEvent`` (created above
@@ -2198,6 +2200,7 @@ export function ChatStateAdapterProvider({
         pendingResendRef.current.clear();
         resolvingResendRef.current.clear();
         resumedParkedTurnsRef.current.clear();
+        finishedTurnsRef.current.clear();
         stateRef.current = initialState;
         dispatch({ type: "RESET_ACCOUNT" });
         writeStoredActiveSessionId(null);
@@ -2460,6 +2463,10 @@ export function ChatStateAdapterProvider({
           }
         }
         pendingSubmissionIdsRef.current.delete(effectiveKey);
+        finishedTurnsRef.current.set(effectiveKey, [
+          ...(finishedTurnsRef.current.get(effectiveKey) ?? []),
+          event.turn_id || "",
+        ]);
         dispatch({
           type: "STREAM_END",
           key: effectiveKey,
@@ -2888,6 +2895,7 @@ export function ChatStateAdapterProvider({
       const reconcileFrom = options?.reconcileFrom;
       const runner = reconcileFrom ? runnersRef.current.get(sessionId) : undefined;
       const frameCount = runner?.frameCount;
+      const finishedBefore = finishedTurnsRef.current.get(sessionId)?.length ?? 0;
       const session = await (options?.early ?? getSession(sessionId, options?.signal));
       if (options?.signal?.aborted || generation !== runtimeGeneration.current) return;
       // Frames received during the fetch can still be queued for rendering.
@@ -2917,6 +2925,13 @@ export function ChatStateAdapterProvider({
       const activeTurn = Array.isArray(session.active_turns)
         ? session.active_turns[0]
         : undefined;
+      // `active_turn_id` 和状态是同一次查询读出来的，`active_turns` 不一定。
+      const liveTurnId = activeTurn?.turn_id || activeTurn?.id || session.active_turn_id;
+      // 等它的时候这里有一轮收了尾，或者它说还在跑的那一轮我们已经收到结尾：它比屏幕上的旧。
+      // 用了它，写完的回答会变回「正在回答」，甚至整个不见。
+      const finished = finishedTurnsRef.current.get(key) ?? [];
+      if (options?.revalidate && !reconcileFrom &&
+          (finished.length > finishedBefore || (liveTurnId && finished.includes(liveTurnId)))) return;
       // The current question lives in the stream. Only preserve it while
       // the server still reports this same parked turn.
       const local = stateRef.current.sessions[key];
@@ -2924,7 +2939,7 @@ export function ChatStateAdapterProvider({
         local?.activeTurnId &&
         String(local.status) === "waiting_input" &&
         String(session.status) === "waiting_input" &&
-        local.activeTurnId === (activeTurn?.turn_id || activeTurn?.id)
+        local.activeTurnId === liveTurnId
       ) {
         if (!options?.revalidate) dispatch({ type: "SELECT_SESSION", key });
         return local.messages;
@@ -2954,7 +2969,6 @@ export function ChatStateAdapterProvider({
         });
       }
       traceCacheRef.current.clear();
-      const messages = hydrateMessages(session.messages ?? []);
       const loadedWorkspaceMode = normalizeWorkspaceMode(
         session.preferences?.workspace_mode,
         session.preferences?.capability,
@@ -2979,10 +2993,21 @@ export function ChatStateAdapterProvider({
       // A stale `active_turns` entry must not survive an idle load: the next
       // send would resume_from a turn that no longer exists and replay its
       // old events into the new message.
-      const loadedTurnId = loadedActiveTurnId(
-        loadedStatus,
-        activeTurn?.turn_id || activeTurn?.id,
-      );
+      const loadedTurnId = loadedActiveTurnId(loadedStatus, liveTurnId);
+      // 下面会把正在跑的这一轮从头重放一遍。手里那条连接已经听过一部分，重放的会被它当成重复的丢掉，
+      // 要换一条新的；回答可能已经存下、回合还没收尾，存下的那份先拿掉，不然同一个回答出现两遍
+      //（刚存下、还没记到这一轮名下的，看它是不是这一轮开始之后存的）。
+      const replaying = loadedTurnId && loadedStatus === "running";
+      if (replaying) {
+        const previous = runnersRef.current.get(key);
+        runnersRef.current.delete(key);
+        previous?.client.disconnect();
+      }
+      const messages = hydrateMessages((session.messages ?? []).filter((message) => {
+        if (!replaying || message.role !== "assistant") return true;
+        const turnId = message.trace?.turn_id;
+        return turnId ? turnId !== loadedTurnId : !(message.created_at >= Number(activeTurn?.created_at));
+      }));
       if (reconcileFrom && !loadedTurnId && loadedStatus !== "running") {
         pendingSubmissionIdsRef.current.delete(key);
         pendingRegenerateRef.current.delete(key);
