@@ -2,44 +2,20 @@
 
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { type Figure, Figures, GROUP_TITLE, META_TEXT } from "@/components/ui/page-kit";
 import { studentDataPath } from "@/features/admin-data/model";
 import { modeLabel } from "@/features/admin-experience/model";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { ServerMoment, ServerSample } from "./api";
 import { clock, percent, programName, routeText, secondsText, size } from "./model";
 
 /* 「现在」、点开的某一刻、卡顿现场，三处共用的几块。 */
 
-export interface Fact {
-  label: string;
-  value: string;
-  note?: string;
-  bad?: boolean;
-}
-
-/** 几个数排成格子：名字、数、下面一行小字。 */
-export function Facts({ items }: { items: readonly Fact[] }) {
-  return (
-    <dl className="grid grid-cols-2 gap-x-4 gap-y-4 [@container(min-width:640px)]:grid-cols-4">
-      {items.map((item) => (
-        <div key={item.label} className="min-w-0">
-          <dt className={META_TEXT}>{item.label}</dt>
-          <dd className={cn("text-[14px] font-medium tabular-nums", item.bad ? "text-[var(--destructive)]" : "text-[var(--foreground)]")}>
-            {item.value}
-          </dd>
-          {item.note ? <dd className={cn(META_TEXT, "break-words tabular-nums")}>{item.note}</dd> : null}
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : (part / whole) * 100);
 
 /** 最要紧的四个数：CPU、内存、磁盘、后端停顿。快到头的标红，旁边写着为什么。 */
-export function useMainFacts(sample: ServerSample): Fact[] {
+export function useMainFacts(sample: ServerSample): Figure[] {
   const { t } = useTranslation();
   const memory = share(sample.memory_used, sample.memory_total);
   const diskUsed =
@@ -77,7 +53,7 @@ export function useMainFacts(sample: ServerSample): Fact[] {
 }
 
 /** 查原因时才看的那些：在排队等什么、换页、被宿主机占走、最慢的接口、线程和连接。 */
-function useMoreFacts(sample: ServerSample): Fact[] {
+function useMoreFacts(sample: ServerSample): Figure[] {
   const { t } = useTranslation();
   const { slowest, longest } = sample;
   const requests = [
@@ -113,7 +89,7 @@ function useMoreFacts(sample: ServerSample): Fact[] {
   ];
 }
 
-const HEAD = "mb-1.5 text-[12.5px] font-medium text-[var(--muted-foreground)]";
+const HEAD = cn(GROUP_TITLE, "mb-1.5");
 
 function Programs({ sample }: { sample: ServerSample }) {
   const { t } = useTranslation();
@@ -216,7 +192,7 @@ function SampleDetails({ sample, questions }: { sample: ServerSample; questions:
   const more = useMoreFacts(sample);
   return (
     <div className="grid gap-6 [container-type:inline-size]">
-      <Facts items={[...main, ...more]} />
+      <Figures small items={[...main, ...more]} className="grid-cols-2 gap-x-4 [@container(min-width:640px)]:grid-cols-4" />
       <div className="grid gap-x-8 gap-y-6 [@container(min-width:640px)]:grid-cols-2">
         <Programs sample={sample} />
         <QuestionsThen questions={questions} />

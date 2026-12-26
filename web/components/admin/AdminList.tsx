@@ -16,7 +16,7 @@ const TONES = {
   primary:
     "bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] px-3 font-medium text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_9%,transparent)]",
   danger:
-    "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 font-medium text-[color-mix(in_srgb,var(--destructive)_75%,var(--foreground))] dark:text-[color-mix(in_srgb,var(--destructive)_60%,var(--foreground))] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
+    "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 font-medium text-destructive [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
 } as const;
 
 /** 页头、工具栏和浮条上的按钮：平时只有字，不画框。手指点的设备上有 44 高。 */

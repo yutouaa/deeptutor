@@ -41,6 +41,8 @@ function classRule(description, check, extra = () => ({})) {
         Literal(node) {
           if (typeof node.value !== "string") return;
           if (/^(Import|Export)/.test(node.parent?.type ?? "")) return;
+          // `t("Use an uppercase letter")` 是界面上的话，不是类名。
+          if (node.parent?.type === "CallExpression" && node.parent.callee.name === "t") return;
           visit(node, node.value);
         },
         TemplateElement(node) {
@@ -59,11 +61,12 @@ const NAMED_SIZES = new Set(["text-xs", "text-sm", "text-base"]);
 const PAINT =
   "(?:bg|text|border(?:-[trblxy])?|ring|ring-offset|fill|stroke|from|via|to|accent|divide|outline|decoration|shadow|caret|placeholder)";
 const PALETTE = new RegExp(
-  `^${PAINT}-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d+`,
+  `^${PAINT}-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\\d+|^${PAINT}-(?:white|black)(?:/|$)`,
 );
 const VARIABLE_OPACITY = new RegExp(`^${PAINT}-\\[(?:color:)?var\\(--[^)]*\\)\\]/`);
 const RAW_COLOR = new RegExp(`^${PAINT}-\\[(?:#|rgb|hsl|oklch)`);
-const OPACITY_STEP = new RegExp(`^${PAINT}-[a-z][a-z-]*/(\\d+)$`);
+/** `text-sm/6` 后面那个是行高，不是透明度。 */
+const OPACITY_STEP = new RegExp(`^(?!text-(?:xs|sm|base|lg|xl)/)${PAINT}-[a-z][a-z-]*/(\\d+)$`);
 
 export default {
   rules: {
@@ -81,7 +84,8 @@ export default {
       }),
     ),
 
-    "text-size": classRule("字号只用官方设置页那几档。", (token) => {
+    "text-size": classRule("字号只用官方设置页那几档。", (raw) => {
+      const token = raw.replace(/\/(?:[\d.]+|[a-z]+|\[[^\]]+\])$/, "");
       if (NAMED_SIZES.has(token)) return null;
       if (/^text-(?:lg|\d?xl)$/.test(token)) {
         return `页标题用 SettingsPageHeader（20px），区块标题用 SettingSection（13.5px）。${KIT}`;
@@ -121,7 +125,7 @@ export default {
     ),
 
     "shell-width": classRule("后台页面有多宽由 AdminShell 一处定。", (token) =>
-      /^max-w-(?:[3-7]xl|screen-.+)$/.test(token) || token === "mx-auto"
+      /^max-w-(?:[3-7]xl|screen-.+|\[(?:[7-9]\d\d|\d{4,})px\]|\[(?:4[5-9]|[5-9]\d|\d{3,})rem\])$/.test(token)
         ? "后台页面有多宽由 AdminShell 一处定，页面自己不写，不然换一页内容就左右跳。"
         : null,
     ),

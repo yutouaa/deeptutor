@@ -58,7 +58,8 @@ def test_register_accepts_email_or_plain_username(username: str) -> None:
         "<img/src=x>@example.com",
         "a?b#c@example.com",
         "a" * 243 + "@example.com",  # 255 characters, one over the limit
-        "a" * 2_000_000 + "@example.com",
+        # pytest exports the case ID in PYTEST_CURRENT_TEST, which has a Windows size limit.
+        pytest.param("a" * 2_000_000 + "@example.com", id="oversized-email"),
     ],
 )
 def test_register_rejects_invalid_username(username: str) -> None:

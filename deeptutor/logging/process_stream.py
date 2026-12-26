@@ -12,6 +12,7 @@ from typing import Any
 
 from .context import LOG_CONTEXT_FIELDS
 from .formatters import ContextFilter
+from .redaction import redact_context, redact_text
 
 PROCESS_LOG_PRIVATE_ATTR = "deeptutor_process_log_private"
 
@@ -24,6 +25,11 @@ class ProcessLogEvent:
     logger: str = ""
     timestamp: float = 0.0
     context: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # Both LogRecords and captured stdout can be forwarded to UI consumers.
+        object.__setattr__(self, "message", redact_text(self.message))
+        object.__setattr__(self, "context", redact_context(self.context))
 
     @classmethod
     def from_record(cls, record: logging.LogRecord) -> "ProcessLogEvent":

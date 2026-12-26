@@ -24,7 +24,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 import pytest
 
-from deeptutor.api.security_guard import INSTALL_HINT, install_security_guard
+from deeptutor.api.security_guard import (
+    INSTALL_HINT,
+    SECURE_API_ENV,
+    install_security_guard,
+    validate_secure_api,
+)
 from deeptutor.services.config.runtime_settings import (
     DEFAULT_SYSTEM_SETTINGS,
     RuntimeSettingsService,
@@ -127,7 +132,11 @@ def _run_python(code: str, tmp_path: Path, **env: str) -> subprocess.CompletedPr
     import os
 
     child_env = {**os.environ, "DEEPTUTOR_HOME": str(tmp_path), **env}
-    for key in ("DEEPTUTOR_GUARD_ENABLED", "DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES"):
+    for key in (
+        SECURE_API_ENV,
+        "DEEPTUTOR_GUARD_ENABLED",
+        "DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES",
+    ):
         if key not in env:
             child_env.pop(key, None)
     return subprocess.run(
@@ -168,6 +177,98 @@ def test_disabled_settings_add_nothing() -> None:
 
     assert install_security_guard(app, settings) is False
     assert app.user_middleware == []
+
+
+def test_secure_api_rejects_invalid_switch(monkeypatch) -> None:
+    monkeypatch.setenv(SECURE_API_ENV, "invalid")
+    with pytest.raises(RuntimeError, match=SECURE_API_ENV):
+        install_security_guard(FastAPI(), _guard_settings(enabled=False))
+
+
+def test_secure_api_rejects_incomplete_settings_before_install(monkeypatch) -> None:
+    from deeptutor.api import security_guard
+
+    monkeypatch.setenv(SECURE_API_ENV, "true")
+    monkeypatch.setattr(security_guard, "load_system_settings", lambda: DEFAULT_SYSTEM_SETTINGS)
+    monkeypatch.setattr(
+        security_guard, "load_auth_settings", lambda: {"enabled": False, "cookie_secure": False}
+    )
+    app = FastAPI()
+    with pytest.raises(RuntimeError, match=SECURE_API_ENV) as error:
+        install_security_guard(app)
+    for name in ("auth.enabled", "cookie_secure", "security_guard.enabled", "exempt_ips"):
+        assert name in str(error.value)
+    assert app.user_middleware == []
+
+
+@pytest.mark.parametrize(
+    ("system", "guard", "expected"),
+    [
+        ({"disable_ssl_verify": True}, {}, "disable_ssl_verify"),
+        ({"ssrf_protection_enabled": False}, {}, "ssrf_protection_enabled"),
+        ({"cors_origins": ["*"]}, {}, "HTTPS"),
+        ({"cors_origin": "null"}, {}, "HTTPS"),
+        ({"cors_origin": "http://private.example.test"}, {}, "HTTPS"),
+        ({"cors_origin": "https://private@example.test"}, {}, "HTTPS"),
+        ({}, {"whitelist": ["192.0.2.1"]}, "whitelist"),
+        ({}, {"exempt_ips": ["127.0.0.1"]}, "exempt_ips"),
+    ],
+)
+def test_secure_api_reports_only_required_settings(system, guard, expected):
+    with pytest.raises(RuntimeError, match=expected) as error:
+        validate_secure_api(
+            {**DEFAULT_SYSTEM_SETTINGS, **system},
+            {"enabled": True, "cookie_secure": True},
+            {**_guard_settings(exempt_ips=[]), **guard},
+        )
+    assert "private" not in str(error.value)
+
+
+@requires_guard
+@pytest.mark.parametrize("origins", [[], ["https://learn.example.test"]])
+def test_secure_api_starts_with_explicit_origins_and_private_errors(
+    tmp_path: Path, origins: list[str]
+) -> None:
+    settings = RuntimeSettingsService(tmp_path / "data/user/settings", process_env={})
+    settings.save_auth({"enabled": True, "cookie_secure": True})
+    settings.save_system(
+        {
+            "security_guard": _guard_settings(exempt_ips=[], trusted_proxies=[], rate_limit=2),
+            "cors_origins": origins,
+        }
+    )
+    result = _run_python(
+        """
+import json
+from fastapi.testclient import TestClient
+from deeptutor.api.main import app, _cors_settings
+
+@app.get("/_test_failure")
+def fail():
+    raise RuntimeError("private diagnostic")
+
+client = TestClient(app, raise_server_exceptions=False, client=("192.0.2.10", 1234),
+                    headers={"Origin": "https://learn.example.test"})
+first = client.get("/health/live")
+response = client.get("/_test_failure")
+limited = client.get("/health/live")
+print(json.dumps({
+    "cors": _cors_settings, "status": [first.status_code, response.status_code, limited.status_code],
+    "body": response.json(), "cache": response.headers.get("cache-control"),
+    "allowed": [r.headers.get("access-control-allow-origin") for r in (first, response, limited)],
+}))
+""",
+        tmp_path,
+        DEEPTUTOR_REQUIRE_SECURE_API="true",
+        DEEPTUTOR_IGNORE_PROCESS_ENV_OVERRIDES="1",
+    )
+    output = json.loads(result.stdout.strip().splitlines()[-1])
+    assert output["status"] == [200, 500, 429]
+    assert output["cors"]["allow_origins"] == origins
+    assert output["cors"]["allow_origin_regex"] is None
+    assert output["allowed"] == [origins[0] if origins else None] * 3
+    assert output["body"] == {"detail": "Internal server error", "type": "InternalServerError"}
+    assert output["cache"] == "no-store"
 
 
 def test_enabled_without_package_fails_with_install_hint(monkeypatch) -> None:

@@ -1,34 +1,24 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Download, Loader2, RefreshCw } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { RangeButtons } from "@/components/admin/RangeButtons";
-import { pageActionClass } from "@/components/layout/FeaturePage";
-import { SettingSection } from "@/components/settings/shared";
+import {
+  GROUP_TITLE,
+  HEADER_BUTTON,
+  META_TEXT,
+  RetryButton,
+  SegmentedButtons,
+  SettingSection,
+} from "@/components/ui/page-kit";
 import { modeLabel } from "@/features/admin-experience/model";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import { cn, InlineAlert, Skeleton } from "@/shared/ui";
 import type { ModeCount, UsageNumbers, UsageShare } from "./api";
 import { CHART_COLOR, dayLabel } from "./DailyBars";
 import { costOf, countText, moneyText, PERIODS, tokenText } from "./model";
 
 /* 总览和单个学生两页共用的几块。 */
-
-/** 页头按钮：手机和平板上够手指点。 */
-export const HEADER_BUTTON = cn(pageActionClass("secondary"), "min-h-11 sm:[@media(hover:hover)]:min-h-9");
-
-export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
-  const { t } = useTranslation();
-  const Icon = loading ? Loader2 : RefreshCw;
-  return (
-    <button type="button" onClick={onClick} disabled={loading} aria-busy={loading || undefined} className={HEADER_BUTTON}>
-      <Icon aria-hidden className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-      {t("Refresh")}
-    </button>
-  );
-}
 
 export function ExportButton({ download, onFailed }: { download: () => Promise<void>; onFailed: (failed: boolean) => void }) {
   const { t } = useTranslation();
@@ -67,10 +57,11 @@ export function PeriodPicker({
   const locale = intlLocale(i18n.language);
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <RangeButtons
+      <SegmentedButtons
+        label={t("Time range")}
         options={PERIODS.map((period) => ({ value: period, label: t("Last {{count}} days", { count: period }) }))}
         value={days}
-        onChoose={onChoose}
+        onChange={onChoose}
       />
       {shown ? (
         <p className={cn(META_TEXT, "tabular-nums")}>
@@ -88,15 +79,7 @@ export function PeriodPicker({
 export function LoadFailure({ stale, onRetry }: { stale: boolean; onRetry: () => void }) {
   const { t } = useTranslation();
   return (
-    <InlineAlert
-      tone="danger"
-      className="mb-4"
-      action={
-        <button type="button" onClick={onRetry} className="font-medium underline [@media(hover:none)]:-my-3 [@media(hover:none)]:min-h-11">
-          {t("Retry")}
-        </button>
-      }
-    >
+    <InlineAlert tone="danger" className="mb-4" action={<RetryButton onClick={onRetry} />}>
       {stale
         ? t("The numbers could not be refreshed. What you see is from the last time.")
         : t("The numbers could not be loaded. Try again in a moment.")}
@@ -109,7 +92,7 @@ export function DataSkeleton() {
   const { t } = useTranslation();
   return (
     <div role="status" className="grid gap-4">
-      <Skeleton className="h-[356px] rounded-2xl" />
+      <Skeleton className="h-[356px] rounded-xl" />
       <Skeleton className="h-52 rounded-xl" />
       <Skeleton className="h-80 rounded-xl" />
       <span className="sr-only">{t("Loading…")}</span>
@@ -140,7 +123,7 @@ export function UsageNotes({ total, days }: { total: UsageNumbers; days: number 
       </p>
       <p>{t("Cost is worked out from the plan's prices. It is not the relay's bill.")}</p>
       {missing.filter(Boolean).map((line) => (
-        <p key={line} className="text-amber-700 dark:text-amber-400">{line}</p>
+        <p key={line} className="text-warning-foreground">{line}</p>
       ))}
     </>
   );
@@ -165,7 +148,7 @@ function ShareColumn({ title, empty, children }: { title: string; empty: boolean
   const { t } = useTranslation();
   return (
     <div className="min-w-0">
-      <h3 className="mb-2.5 text-[12.5px] font-medium text-[var(--muted-foreground)]">{title}</h3>
+      <h3 className={cn(GROUP_TITLE, "mb-2.5")}>{title}</h3>
       {empty ? <p className={META_TEXT}>{t("Nothing in this period")}</p> : <ul className="grid gap-3.5">{children}</ul>}
     </div>
   );

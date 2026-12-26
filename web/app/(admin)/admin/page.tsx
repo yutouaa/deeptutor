@@ -170,10 +170,10 @@ export default function AdminOverviewPage() {
 
           <AttentionPanel pending={pending} meters={meters} unreadable={pending === null || meters === null} />
 
-          <SettingSection
-            title={t("Students and plans")}
-            description={plansKnown ? undefined : t("Plan information could not be loaded, so only the accounts are shown.")}
-          >
+          <SettingSection title={t("Students and plans")}>
+            {plansKnown ? null : (
+              <p role="status" className={META_TEXT}>{t("Plan information could not be loaded, so only the accounts are shown.")}</p>
+            )}
             {rows.length === 0 ? (
               <EmptyState
                 compact

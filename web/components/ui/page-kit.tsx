@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageActionClass } from "@/components/layout/FeaturePage";
 import { statusDotClass } from "@/components/settings/shared";
@@ -15,6 +15,8 @@ import { cn } from "@/shared/ui/styles";
  * - 页头 `SettingsPageHeader`（20px），右边的按钮用 `HEADER_BUTTON`、`RefreshButton`；
  * - 一块内容一张 `SettingSection` 卡片，一行一个 `SettingRow`，不是一行行的内容外面包 `SECTION_BODY`；
  * - 卡片里再套一层用 `subPanelClass`，输入框 `inputClass`、下拉框 `selectClass`；
+ * - 表格用 `TABLE_HEAD`、`TABLE_ROW`（行间细线，外面不再画框），图表这类自己排版的一块用 `SECTION_FRAME`；
+ * - 换时间段、二选一用 `SegmentedButtons`，点开才看的明细用 `MoreDetails`；
  * - 提示用 `InlineAlert`，状态用 `StatusChip` 或 `StatusLabel`，空的时候用 `EmptyState`，
  *   第一次读取用和真内容一样高的 `Skeleton`（这几样在 `@/shared/ui`）；
  * - 字号只有这几档：20 页标题、14 行标题和输入框、13.5 区块标题、13 说明、12.5 按钮和状态、12 附注；
@@ -51,7 +53,12 @@ export const HAIRLINE = "border-t border-[color-mix(in_srgb,var(--border)_50%,tr
 /** 标题下面不是一行行设置、而是一整块内容（说明、表单、按钮）时，上下留白每张卡片一样。 */
 export const SECTION_BODY = "pb-4 pt-2";
 
-/** 区块标题：和 `SettingSection` 的标题一样，给不装进卡片的一块（比如一张宽表格）用。 */
+/** 卡片的底色：表格里钉住的表头要和卡片同色，不然滚动时露馅。 */
+export const SECTION_SURFACE = "bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))]";
+/** 卡片的边框和底色，和 `SettingSection` 一模一样：给自己排版的一块（图表、没有标题的表格）用。 */
+export const SECTION_FRAME = cn("rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)]", SECTION_SURFACE);
+
+/** 区块标题：和 `SettingSection` 的标题一样，给 `SECTION_FRAME` 里自己写的标题用。 */
 export const SECTION_TITLE = "text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]";
 /** 行标题：官方 SettingRow 的标题。 */
 export const ROW_TITLE = "text-[14px] font-medium text-[var(--foreground)]";
@@ -59,6 +66,13 @@ export const ROW_TITLE = "text-[14px] font-medium text-[var(--foreground)]";
 export const ROW_TEXT = "text-pretty text-[13px] leading-relaxed text-[var(--muted-foreground)]";
 /** 更小的附注（最近一条消息、有效期等）。 */
 export const META_TEXT = "text-pretty text-[12px] leading-5 text-[var(--muted-foreground)]";
+
+/** 卡片里一小组的标题（「模型」「中转站」这种）。 */
+export const GROUP_TITLE = "text-[12.5px] font-medium text-[var(--muted-foreground)]";
+
+/** 表头那一行和每一行：照官方设置里「模块」那张表。 */
+export const TABLE_HEAD = "whitespace-nowrap text-[12.5px] text-[var(--muted-foreground)] [&>th]:font-medium";
+export const TABLE_ROW = cn(HAIRLINE, "text-[13px] text-[var(--foreground)]");
 
 const TOUCH_HEIGHT = "min-h-11 sm:[@media(hover:hover)]:min-h-9";
 
@@ -71,11 +85,20 @@ export const HEADER_BUTTON_PRIMARY = cn(pageActionClass("primary"), TOUCH_HEIGHT
 export const TEXT_LINK =
   "inline-flex items-center text-[12.5px] font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:-my-3 [@media(hover:none)]:min-h-11";
 
-export function RefreshButton({ loading, onClick }: { loading: boolean; onClick: () => void }) {
+/** `disabled`：别的操作正在跑，这时先不让刷新；转圈只看 `loading`。 */
+export function RefreshButton({
+  loading,
+  disabled,
+  onClick,
+}: {
+  loading: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   const { t } = useTranslation();
   const Icon = loading ? Loader2 : RefreshCw;
   return (
-    <button type="button" onClick={onClick} disabled={loading} aria-busy={loading || undefined} className={HEADER_BUTTON}>
+    <button type="button" onClick={onClick} disabled={loading || disabled} aria-busy={loading || undefined} className={HEADER_BUTTON}>
       <Icon aria-hidden className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
       {t("Refresh")}
     </button>
@@ -105,8 +128,19 @@ export interface Figure {
   bad?: boolean;
 }
 
-/** 一排总数：上面小字写是什么，下面是数，尺寸照官方用量页那一排。不给每个数各画一个框。 */
-export function Figures({ items, className }: { items: readonly Figure[]; className?: string }) {
+/**
+ * 一排总数：上面小字写是什么，下面是数，尺寸照官方用量页那一排。不给每个数各画一个框。
+ * 一页里要排很多组（每个学生一组）时用 `small`，数和行标题一样大。
+ */
+export function Figures({
+  items,
+  small,
+  className,
+}: {
+  items: readonly Figure[];
+  small?: boolean;
+  className?: string;
+}) {
   return (
     <dl className={cn("grid gap-x-6 gap-y-4", className)}>
       {items.map((item) => (
@@ -114,13 +148,14 @@ export function Figures({ items, className }: { items: readonly Figure[]; classN
           <dt className={META_TEXT}>{item.label}</dt>
           <dd
             className={cn(
-              "mt-0.5 text-[20px] font-semibold leading-7 tracking-tight tabular-nums",
-              item.bad ? "text-[var(--destructive)]" : "text-[var(--foreground)]",
+              "tabular-nums",
+              small ? "text-[14px] font-medium" : "mt-0.5 text-[20px] font-semibold leading-7 tracking-tight",
+              item.bad ? "text-destructive" : "text-[var(--foreground)]",
             )}
           >
             {item.value}
           </dd>
-          {item.note ? <dd className={META_TEXT}>{item.note}</dd> : null}
+          {item.note ? <dd className={cn(META_TEXT, "break-words tabular-nums")}>{item.note}</dd> : null}
         </div>
       ))}
     </dl>
@@ -146,8 +181,34 @@ export function StatusLabel({ tone, children }: { tone: DotTone; children: React
   );
 }
 
-/** 二选一、三选一的小切换：一条浅灰底，选中的一格是白的（样子照官方设置里的分段开关）。 */
-export function SegmentedButtons<Value extends string>({
+/** 点开才看的明细：一行字加一个小箭头。`onToggle` 给「点开了才去读、才去画」用。 */
+export function MoreDetails({
+  label,
+  ariaLabel,
+  onToggle,
+  children,
+}: {
+  label: string;
+  ariaLabel?: string;
+  onToggle?: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <details className="group" onToggle={onToggle && ((event) => onToggle(event.currentTarget.open))}>
+      <summary
+        aria-label={ariaLabel}
+        className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden"
+      >
+        {label}
+        <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+/** 二选一、换时间段这类小切换：一条浅灰底，选中的一格是白的（样子照官方设置里的分段开关）。 */
+export function SegmentedButtons<Value extends string | number>({
   label,
   value,
   options,

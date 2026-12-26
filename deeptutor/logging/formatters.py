@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from .context import LOG_CONTEXT_FIELDS, current_log_context
+from .redaction import redact_context, redact_text
 
 
 class ContextFilter(logging.Filter):
@@ -31,11 +32,11 @@ class JsonlFormatter(logging.Formatter):
             "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
-            "context": getattr(record, "log_context", {}) or {},
+            "message": redact_text(record.getMessage()),
+            "context": redact_context(getattr(record, "log_context", {}) or {}),
         }
         if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
+            entry["exception"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(entry, ensure_ascii=False, default=str)
 
 
@@ -51,4 +52,4 @@ class ConsoleFormatter(logging.Formatter):
             # Without this the console loses the traceback that exc_info=True
             # recorded; only the message would print, hiding the real cause.
             message = f"{message}\n{self.formatException(record.exc_info)}"
-        return message
+        return redact_text(message)

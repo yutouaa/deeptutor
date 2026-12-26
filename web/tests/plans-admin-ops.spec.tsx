@@ -171,6 +171,17 @@ it("says so when a reconcile fails, and does not wipe the message by reading the
   expect(mocks.pending).toHaveBeenCalledTimes(2);
 });
 
+it("does not let the list be read again while a reconcile is still running", async () => {
+  let finish: (result: { state: string }) => void = () => undefined;
+  mocks.reconcile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  render(<PendingPanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "Reconcile with receipt" }));
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  finish({ state: "settled" });
+  await screen.findByText("Reconciled with the saved server receipt.");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+});
+
 it.each([
   ["resolve", "Resolve manually", "Resolve pending attempt"],
   ["restore", "Restore", "Restore meter"],
