@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { importUsers, type UserImportResult } from "@/lib/admin-api";
-import { inputClass } from "@/components/settings/shared";
+import { FILE_INPUT } from "@/components/ui/page-kit";
 import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
 
 const FORM_ID = "import-users-form";
@@ -81,7 +81,7 @@ export function ImportUsersDialog({
             }}
             disabled={submitting}
             data-autofocus
-            className={inputClass}
+            className={FILE_INPUT}
           />
         </Field>
 

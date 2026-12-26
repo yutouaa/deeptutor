@@ -17,7 +17,7 @@ import { filterUsersByQuery } from "@/lib/admin-users";
 import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
 import { notify } from "@/lib/notifications";
-import { listCardClass, SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
+import { listCardClass, listGroupClass, SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
 import { SettingsPageHeader } from "@/components/settings/shared";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
@@ -422,7 +422,7 @@ function FirstLoad() {
     <div role="status" className="grid grid-cols-1 items-start gap-4 min-[720px]:grid-cols-2 min-[1240px]:grid-cols-3">
       <span className="sr-only">{t("Loading users…")}</span>
       {["", "max-[719px]:hidden", "max-[1239px]:hidden"].map((shown) => (
-        <div key={shown} className={cn("rounded-[22px] bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))] p-2 pt-1", shown)}>
+        <div key={shown} className={cn(listGroupClass(), shown)}>
           <div className="flex min-h-11 items-center px-3">
             <Skeleton className="h-3.5 w-12" />
           </div>

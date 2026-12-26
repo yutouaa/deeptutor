@@ -6,7 +6,7 @@ import { Check, Copy, Link2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { UserAvatar } from "@/components/UserAvatar";
-import { inputClass } from "@/components/settings/shared";
+import { inputClass, META_TEXT, ROW_TEXT, subPanelClass } from "@/components/ui/page-kit";
 import { parentLinkMessage, parentLinkUrl } from "@/features/parent-view/message";
 import { STUDENT_INVITE_LANGUAGE } from "@/features/student-shell/invite";
 import {
@@ -153,7 +153,7 @@ export function ParentLinkDialog({
       }
     >
       <div className="grid gap-4" data-testid="parent-link-dialog">
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+        <div className={`${subPanelClass} flex items-center gap-3 px-3 py-2.5`}>
           <UserAvatar
             username={user.username}
             userId={user.id}
@@ -170,7 +170,7 @@ export function ParentLinkDialog({
           <Skeleton className="h-24 w-full" />
         ) : active ? (
           <>
-            <p className="text-sm leading-5 text-muted-foreground">
+            <p className={ROW_TEXT}>
               {t("The link is on.")}
               {info.created_at
                 ? ` ${t("Made {{date}}", { date: formatJoinedDate(info.created_at, lang) })}`
@@ -183,14 +183,14 @@ export function ParentLinkDialog({
               value={message}
               aria-label={t("Message to send")}
               onFocus={(event) => event.currentTarget.select()}
-              className={`${inputClass} resize-none text-[13px] leading-relaxed`}
+              className={`${inputClass} resize-none [field-sizing:content]`}
             />
             {copyFailed ? (
               <p role="status" className="text-xs text-destructive">
                 {t("Could not copy automatically. Select the text and copy it.")}
               </p>
             ) : null}
-            <p className="text-xs leading-5 text-muted-foreground">
+            <p className={META_TEXT}>
               {t("Anyone who has the link can open it, so send it only to the parent.")}
             </p>
 
@@ -198,9 +198,9 @@ export function ParentLinkDialog({
               <div
                 role="group"
                 aria-label={ask === "off" ? t("Turn off the link?") : t("Make a new link?")}
-                className="grid gap-3 rounded-xl border border-border px-3 py-3"
+                className={`${subPanelClass} grid gap-3 p-3`}
               >
-                <p className="text-sm leading-5 text-foreground">
+                <p className="text-[13px] leading-relaxed text-foreground">
                   {ask === "off"
                     ? t("Turn off the link? The parent will no longer be able to open it.")
                     : t("Make a new link? The old one stops working at once.")}
@@ -231,13 +231,13 @@ export function ParentLinkDialog({
           </>
         ) : (
           <>
-            <p className="text-sm leading-5 text-muted-foreground">
+            <p className={ROW_TEXT}>
               {t(
                 "Give a parent a link and they can see how many questions {{username}} asks each day, how many practice questions were right on the first try, how often a full solution was opened and how much of the quota is used. They need no account and cannot see chats or photos.",
                 { username: user.username },
               )}
             </p>
-            <p className="text-xs leading-5 text-muted-foreground">
+            <p className={META_TEXT}>
               {t("Anyone who has the link can open it, so send it only to the parent.")}
             </p>
             <div>

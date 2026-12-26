@@ -6,7 +6,7 @@ import { Check, Copy, Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { UserAvatar } from "@/components/UserAvatar";
-import { inputClass, subPanelClass } from "@/components/ui/page-kit";
+import { inputClass, ROW_TEXT, subPanelClass } from "@/components/ui/page-kit";
 import { resetUserPassword, type UserRecord } from "@/lib/admin-api";
 import { generatePassword } from "@/lib/random-password";
 import { Button, Dialog, InlineAlert } from "@/shared/ui";
@@ -142,7 +142,7 @@ export function ResetPasswordDialog({
     >
       {done ? (
         <div className="grid gap-3" data-testid="password-reset-result">
-          <p className="text-sm leading-5 text-muted-foreground">
+          <p className={ROW_TEXT}>
             {t("Send this to the account's owner. The password is only shown here.")}
           </p>
           <textarea

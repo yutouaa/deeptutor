@@ -3,7 +3,7 @@
 /* Hallmark · component: 套餐页价格核对工作区 · 复用原主题、字体及交互组件。 */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ActionButton, HAIRLINE, HEADER_BUTTON, inputClass, META_TEXT, ROW_TEXT, ROW_TITLE, SECTION_BODY, SegmentedButtons, SettingSection, subPanelClass } from "@/components/ui/page-kit";
+import { ActionButton, FILE_INPUT, HAIRLINE, HEADER_BUTTON, inputClass, META_TEXT, ROW_TEXT, ROW_TITLE, SECTION_BODY, SegmentedButtons, SettingSection, subPanelClass } from "@/components/ui/page-kit";
 import { randomUuid } from "@/lib/random-uuid";
 import { ApiError } from "@/shared/api/errors";
 import { browserStorage } from "@/shared/storage";
@@ -17,8 +17,6 @@ import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePrevi
 /** 折起来的一块（历史版本、整理后的文档）。 */
 const FOLD = cn(subPanelClass, "px-3.5 py-3");
 const FOLD_TITLE = "cursor-pointer text-[13px] font-medium";
-/** 选文件：把浏览器自带的灰按钮换成和别的按钮一样的底色和圆角。 */
-const FILE_CLASS = `${inputClass} cursor-pointer py-2 file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-2.5 file:py-0.5 file:text-[12.5px] file:font-medium file:text-foreground`;
 
 type Kind = "price" | "conversion";
 /** 这一栏正在跑的是哪一件事：按钮照旧都停用，转圈只出现在按下去的那个上。 */
@@ -241,7 +239,7 @@ export default function PricingWorkspace({ catalog, storageKey, active, blocked,
       <fieldset disabled={locked || !catalog} className="space-y-4">
         {showForm && <PriceForm rows={rows} showIssues={showIssues} onChange={changeRow} />}
         {showJson && <>
-        <Field label={t("JSON price file")} hint={t("Import a JSON file or paste its contents. No supplier request is made.")}><input type="file" accept=".json,application/json" className={FILE_CLASS} onChange={event => {
+        <Field label={t("JSON price file")} hint={t("Import a JSON file or paste its contents. No supplier request is made.")}><input type="file" accept=".json,application/json" className={FILE_INPUT} onChange={event => {
           const file = event.target.files?.[0]; if (!file) return;
           void file.text().then(value => { setText(value); setReview(null); setError(""); }).catch(() => setError(t("Unable to read the JSON file.")));
         }} /></Field>

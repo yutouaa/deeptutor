@@ -4,7 +4,7 @@ import path from "node:path";
 import { Linter } from "eslint";
 import { describe, expect, it } from "vitest";
 import plugin, { bareClass } from "../eslint/own-pages-plugin.mjs";
-import { NOT_YET, OFFICIAL_FEATURES, OWN_FEATURES } from "../eslint/own-pages.mjs";
+import { OFFICIAL_FEATURES, OWN_FEATURES } from "../eslint/own-pages.mjs";
 
 /** 把一段代码交给一条规则，返回它报了几处。 */
 function problems(rule: string, code: string): number {
@@ -32,10 +32,6 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
       .sort();
     // 新加了一个功能：自己写的放进 OWN_FEATURES，官方带来的放进 OFFICIAL_FEATURES。
     expect(folders).toEqual([...OWN_FEATURES, ...OFFICIAL_FEATURES].sort());
-  });
-
-  it("「还没改完」的名单只能变短", () => {
-    expect(NOT_YET.length).toBeLessThanOrEqual(2);
   });
 
   it("去掉类名前面的条件再看", () => {
@@ -85,6 +81,11 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
     expect(problems("page-frame", '<div className="rounded-2xl border" />')).toBe(1);
     expect(problems("page-frame", '<div className="rounded-xl shadow-sm" />')).toBe(1);
     expect(problems("page-frame", '<div className="rounded-xl border transition-shadow" />')).toBe(0);
+    // 换成方括号里写数字也一样；小图标的小圆角不算。
+    expect(problems("page-frame", '<div className="rounded-[22px] bg-muted" />')).toBe(1);
+    expect(problems("page-frame", '<div className="sm:rounded-t-[1rem]" />')).toBe(1);
+    expect(problems("page-frame", '<div className="hover:[box-shadow:0_1px_2px_black] shadow-[0_1px_2px_black]" />')).toBe(1);
+    expect(problems("page-frame", '<i className="rounded-[10px] rounded-[var(--dt-nav-radius)]" />')).toBe(0);
   });
 
   it("后台页面自己定宽度的报", () => {

@@ -38,7 +38,8 @@ test("admin user creation sends the selected preset", () => {
     /body: JSON\.stringify\(\{ username, password, preset, \.\.\.\(grade != null \? \{ grade \} : \{\}\) \}\)/,
   );
   assert.match(usersPage, /\["student", "standard", "learner", "custom"\]/);
-  assert.match(usersPage, /aria-pressed=\{preset === value\}/);
+  // 哪一个选中了，由共用的 SegmentedButtons 用 aria-pressed 告诉读屏软件。
+  assert.match(usersPage, /<SegmentedButtons[^>]*value=\{preset\}/);
 });
 
 test("a new account is a student unless the administrator picks another type", () => {

@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { subPanelClass } from "@/components/ui/page-kit";
 import type { UserRecord } from "@/lib/admin-api";
 import type { Language } from "@/lib/datetime";
 import { formatJoinedDate } from "./format-date";
@@ -41,7 +42,7 @@ export function AccountActionDialog({
     >
       {target && (
         <>
-          <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--background)]/50 px-3 py-2.5">
+          <div className={`${subPanelClass} flex items-center gap-3 px-3 py-2.5`}>
             <UserAvatar
               username={target.user.username}
               userId={target.user.id}

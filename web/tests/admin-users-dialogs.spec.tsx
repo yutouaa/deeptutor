@@ -127,6 +127,24 @@ describe("the add-user dialog", () => {
     expect(posted("/api/auth/users")).toEqual([]);
   });
 
+  it("marks the picked account type and creates that one", async () => {
+    await mount();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add user" })[0]);
+    const dialog = screen.getByRole("dialog");
+    const types = within(dialog);
+    expect(types.getAllByRole("button", { pressed: true }).map((button) => button.textContent)).toEqual(["Student"]);
+
+    fireEvent.click(types.getByRole("button", { name: "Standard" }));
+    expect(types.getAllByRole("button", { pressed: true }).map((button) => button.textContent)).toEqual(["Standard"]);
+    // Only students have a grade.
+    expect(within(dialog).queryByText("Grade")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Username (or email)"), { target: { value: "teacher" } });
+    fireEvent.change(within(dialog).getByLabelText("Password (≥ 8 chars)"), { target: { value: "a-fine-password" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(posted("/api/auth/users")).toHaveLength(1));
+    expect(JSON.parse(String(posted("/api/auth/users")[0][1].body)).preset).toBe("standard");
+  });
+
   it("creates a student and keeps the one-time password on screen until Done", async () => {
     await mount();
     fireEvent.click(screen.getAllByRole("button", { name: "Add user" })[0]);

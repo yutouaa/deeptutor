@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ListGroup, ToolbarButton } from "@/components/admin/AdminList";
+import { LIST_PANEL, ListGroup, ToolbarButton } from "@/components/admin/AdminList";
 import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
@@ -124,7 +124,7 @@ export function UsersList({
                 <li
                   key={editorRound}
                   aria-label={t("Manage assignments: {{username}}", { username: user.username })}
-                  className="col-span-full grid grid-cols-1 overflow-hidden rounded-[14px] bg-[var(--card)]"
+                  className={cn("col-span-full grid grid-cols-1 overflow-hidden", LIST_PANEL)}
                 >
                   {/* 这一块铺在整行下面，上面并排着好几个人：先写清楚是谁的。 */}
                   <div className="flex items-center justify-between gap-3 pb-1 pl-4 pr-2 pt-2">
