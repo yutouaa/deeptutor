@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -24,10 +24,14 @@ interface ConfirmDialogProps {
  * Small confirmation modal in the app's dialog style (overlay + card),
  * replacing bare window.confirm() prompts. Closes on Escape and on
  * overlay click; the cancel button takes initial focus so a stray Enter
- * never triggers a destructive action.
+ * never triggers a destructive action. It opens above every other dialog, keeps
+ * Tab inside, and gives the focus back to whatever asked the question.
  */
-export function ConfirmDialog({
-  open,
+export function ConfirmDialog({ open, ...props }: ConfirmDialogProps) {
+  return open ? <Question {...props} /> : null;
+}
+
+function Question({
   title,
   children,
   confirmLabel,
@@ -37,12 +41,34 @@ export function ConfirmDialog({
   busyLabel,
   onConfirm,
   onCancel,
-}: ConfirmDialogProps) {
+}: Omit<ConfirmDialogProps, "open">) {
   const { t } = useTranslation();
   const resolvedCancelLabel = cancelLabel ?? t("Cancel");
 
+  const card = useRef<HTMLDivElement>(null);
+  // Read while rendering: by the time an effect runs, autoFocus has moved the focus.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(
+    () => () => {
+      if (opener && opener !== document.body && document.contains(opener)) opener.focus();
+    },
+    [opener],
+  );
+
+  function keepTabInside(event: ReactKeyboardEvent) {
+    if (event.key !== "Tab") return;
+    const stops = [
+      ...(card.current?.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)",
+      ) ?? []),
+    ];
+    const edge = event.shiftKey ? stops[0] : stops.at(-1);
+    if (document.activeElement !== edge) return;
+    event.preventDefault();
+    (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+  }
+
   useEffect(() => {
-    if (!open) return;
     // Capture, and the key stops here: a panel behind the dialog that listens
     // for Escape too would otherwise close first, with the question still up.
     const onKeyDown = (event: KeyboardEvent) => {
@@ -52,21 +78,21 @@ export function ConfirmDialog({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, busy, onCancel]);
-
-  if (!open) return null;
+  }, [busy, onCancel]);
 
   return (
     <div
-      className="animate-overlay-in fixed inset-0 z-50 flex items-center justify-center bg-[var(--overlay)] px-4"
+      className="animate-overlay-in fixed inset-0 z-[110] flex items-center justify-center bg-[var(--overlay)] px-4"
       role="alertdialog"
       aria-modal="true"
       aria-label={title}
+      onKeyDown={keepTabInside}
       onClick={() => {
         if (!busy) onCancel();
       }}
     >
       <div
+        ref={card}
         onClick={(e) => e.stopPropagation()}
         className="animate-pop-in w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl"
       >

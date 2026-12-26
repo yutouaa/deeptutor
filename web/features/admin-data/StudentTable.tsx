@@ -3,33 +3,31 @@
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { inputClass, selectClass, SettingSection } from "@/components/settings/shared";
+import { inputClass, META_TEXT, ROW_TITLE, selectClass, SettingSection, TABLE_HEAD, TABLE_ROW } from "@/components/ui/page-kit";
 import { gradeLabel } from "@/features/student-shell/grades";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { formatWhen } from "@/features/wechat/copy";
-import { META_TEXT, ROW_TITLE } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { DataOverview, StudentRow, UsageNumbers } from "./api";
 import { arrangeRows, costOf, countText, daysQuiet, metricText, moneyText, pointsText, SORTS, studentDataPath, tokensOf, tokenText, type SortKey } from "./model";
 
 /**
- * 768 起是表格：行和行之间不画线，靠留白分开，鼠标移上去整行垫一层浅底色。
- * 再窄（手机、iPad mini 竖着拿）每行变成一张小卡，数字三个一排，各自带名字，卡和卡之间才画线。
+ * 768 起是表格；再窄（手机、iPad mini 竖着拿）每行变成一小块，数字三个一排，各自带名字。
  */
 const ROW = cn(
-  "transition-colors md:hover:bg-muted/50 md:[&>*:first-child]:rounded-l-lg md:[&>*:first-child]:pl-2.5 md:[&>*:last-child]:rounded-r-lg md:[&>*:last-child]:pr-2.5",
-  "max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-2 max-md:border-t max-md:border-[color-mix(in_srgb,var(--border)_50%,transparent)] max-md:py-3.5",
+  TABLE_ROW,
+  "max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-2 max-md:py-3.5",
 );
 const NUMBER = "tabular-nums md:py-2.5 md:pl-3 md:text-right md:align-top";
 /** 没答成的到了一成才标红：每行都红，反而看不出该看谁。 */
 const MANY_FAILED = 0.1;
 const FIELD =
   "min-h-11 text-[16px] max-sm:flex-1 max-sm:basis-32 sm:[@media(hover:hover)]:min-h-9 sm:[@media(hover:hover)]:text-[13px]";
-const SMALL = "block text-[12px] font-normal leading-5 text-[var(--muted-foreground)]";
+const SMALL = cn(META_TEXT, "block font-normal");
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <td className={cn(NUMBER, "min-w-0 text-[13.5px] text-[var(--foreground)]")}>
+    <td className={cn(NUMBER, "min-w-0")}>
       <span aria-hidden className={cn(SMALL, "md:hidden")}>{label}</span>
       {children}
     </td>
@@ -46,7 +44,7 @@ function UsageCells({ numbers, activeDays }: { numbers: UsageNumbers; activeDays
       <Cell label={t("Questions asked")}>
         {countText(numbers.questions, locale)}
         {numbers.failed > 0 ? (
-          <span className={cn(SMALL, numbers.failed / numbers.questions >= MANY_FAILED && "text-[var(--destructive)]")}>
+          <span className={cn(SMALL, numbers.failed / numbers.questions >= MANY_FAILED && "text-destructive")}>
             {t("{{n}} not answered", { n: countText(numbers.failed, locale) })}
           </span>
         ) : null}
@@ -101,7 +99,7 @@ function StudentLine({ row, days, now }: { row: StudentRow; days: number; now: s
       <td
         className={cn(
           NUMBER,
-          "text-[13px] text-[var(--foreground)] max-md:col-start-3 max-md:row-start-1 max-md:text-right md:whitespace-nowrap md:text-[13.5px]",
+          "max-md:col-start-3 max-md:row-start-1 max-md:text-right md:whitespace-nowrap",
         )}
       >
         <span title={formatWhen(row.last_asked_at, i18n.language) || undefined}>
@@ -156,13 +154,13 @@ export function StudentTable({ report }: { report: DataOverview }) {
               ))}
             </select>
           </div>
-          <table className="mb-2 w-full max-md:block md:-mx-2.5 md:w-[calc(100%+1.25rem)]">
+          <table className="mb-2 w-full max-md:block">
             <caption className="sr-only">{t("Each student")}</caption>
             <thead className="max-md:sr-only">
-              <tr className="text-[12px] text-[var(--muted-foreground)]">
-                <th scope="col" className="pb-1.5 pl-2.5 text-left font-medium">{t("Student")}</th>
+              <tr className={TABLE_HEAD}>
+                <th scope="col" className="py-2 text-left">{t("Student")}</th>
                 {columns.map((column) => (
-                  <th key={column} scope="col" className="whitespace-nowrap pb-1.5 pl-3 text-right font-medium last:pr-2.5">{t(column)}</th>
+                  <th key={column} scope="col" className="py-2 pl-3 text-right">{t(column)}</th>
                 ))}
               </tr>
             </thead>

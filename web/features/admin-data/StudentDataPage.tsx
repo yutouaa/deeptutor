@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { SettingSection, SettingsPageHeader } from "@/components/settings/shared";
+import { HEADER_BUTTON, META_TEXT, RefreshButton, SettingSection, SettingsPageHeader, TEXT_LINK } from "@/components/ui/page-kit";
 import { ExperienceNumbersRow, TroubledQuestions } from "@/features/admin-experience/parts";
 import { summarizeStudentPlan } from "@/features/plans/student-plan-state";
 import { StudentPlanChip, StudentPlanFigures } from "@/features/plans/StudentPlansOverview";
@@ -13,19 +13,15 @@ import { gradeLabel } from "@/features/student-shell/grades";
 import { studentPlanPath } from "@/features/student-shell/invite";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { botStateText, formatWhen } from "@/features/wechat/copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import type { WechatBot } from "@/lib/wechat-api";
 import { ApiError } from "@/shared/api/errors";
 import { cn, InlineAlert } from "@/shared/ui";
 import { fetchStudentData, type StudentData } from "./api";
 import { countText, dataOverviewPath, daysQuiet, USAGE_METRICS } from "./model";
-import { DataSkeleton, LoadFailure, PeriodPicker, RefreshButton, UsageBreakdown, UsageNotes } from "./parts";
+import { DataSkeleton, LoadFailure, PeriodPicker, UsageBreakdown, UsageNotes } from "./parts";
 import { RecentCalls } from "./RecentCalls";
 import { TrendCard } from "./TrendCard";
 import { usePeriod, useReport } from "./use-report";
-
-const LINK =
-  "inline-flex items-center text-[12.5px] font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:min-h-11";
 
 /** 一行：左边是什么，右边是多少。 */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -49,7 +45,7 @@ function PlanSection({ data }: { data: StudentData }) {
             <StudentPlanFigures summary={summary} />
           </div>
         ) : null}
-        <Link href={studentPlanPath(data.student.account_id)} className={LINK}>
+        <Link href={studentPlanPath(data.student.account_id)} className={TEXT_LINK}>
           {t("Manage the plan")}
         </Link>
       </div>
@@ -69,7 +65,7 @@ function WaitSection({ data }: { data: StudentData }) {
           <p className={META_TEXT}>{t("No questions in this period")}</p>
         )}
         {experience.unreadable ? (
-          <p className="text-[12px] leading-5 text-amber-700 dark:text-amber-400">
+          <p className={cn(META_TEXT, "text-warning-foreground")}>
             {t("This student's call records could not be read, so waits and cache hits are missing.")}
           </p>
         ) : null}
@@ -174,7 +170,7 @@ export function StudentDataPage({ accountId }: { accountId: string }) {
         description={line || undefined}
         actions={
           <>
-            <Link href="/admin/users" className={cn(LINK, "px-1")}>{t("Manage students")}</Link>
+            <Link href="/admin/users" className={HEADER_BUTTON}>{t("Manage students")}</Link>
             <RefreshButton loading={loading} onClick={refresh} />
           </>
         }

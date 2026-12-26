@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { HAIRLINE, META_TEXT, MoreDetails, SECTION_FRAME, SECTION_SURFACE, TABLE_HEAD } from "@/components/ui/page-kit";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { HAIRLINE, META_TEXT } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { UsageNumbers } from "./api";
 import { CHART_COLOR, DailyBars, dayLabel } from "./DailyBars";
@@ -38,11 +37,11 @@ function DailyTable<Row extends UsageNumbers>({
     <div className="max-h-80 overflow-auto">
       <table className="w-full whitespace-nowrap text-right text-[12.5px] tabular-nums text-[var(--foreground)]">
         <caption className="sr-only">{t("Daily numbers")}</caption>
-        <thead className="sticky top-0 bg-[var(--card)] text-[var(--muted-foreground)]">
-          <tr>
-            <th scope="col" className="py-2 pr-4 text-left font-medium">{t("Date")}</th>
+        <thead className={cn("sticky top-0", SECTION_SURFACE)}>
+          <tr className={TABLE_HEAD}>
+            <th scope="col" className="py-2 pr-4 text-left">{t("Date")}</th>
             {columns.map((column) => (
-              <th key={column.label} scope="col" className="py-2 pl-4 font-medium">{column.label}</th>
+              <th key={column.label} scope="col" className="py-2 pl-4">{column.label}</th>
             ))}
           </tr>
         </thead>
@@ -64,7 +63,7 @@ function DailyTable<Row extends UsageNumbers>({
 
 /**
  * 走势：上面一排是这段时间的总数和上一期的数，点哪一项，下面就画哪一项每天的柱子。
- * 样子照官方的「练习统计」（`components/learning/practice/PracticeInsights.tsx`）。
+ * 排法照官方的「练习统计」（`components/learning/practice/PracticeInsights.tsx`），框和字号同别的卡片。
  */
 export function TrendCard<Row extends UsageNumbers>({
   metrics,
@@ -90,11 +89,11 @@ export function TrendCard<Row extends UsageNumbers>({
   const unknown = t("Unknown cost");
 
   return (
-    <section aria-label={t("Daily trend")} className="mb-4 overflow-hidden rounded-2xl border border-border bg-card">
+    <section aria-label={t("Daily trend")} className={cn(SECTION_FRAME, "mb-4 overflow-hidden")}>
       <div
         role="group"
         aria-label={t("What to look at")}
-        className={cn("grid grid-cols-3 border-b border-border px-1 pt-2 sm:px-3", metrics.length > 3 && "sm:grid-cols-5")}
+        className={cn("grid grid-cols-3 border-b border-[color-mix(in_srgb,var(--border)_50%,transparent)] px-1 pt-2 sm:px-3", metrics.length > 3 && "sm:grid-cols-5")}
       >
         {metrics.map((item) => {
           const active = item.key === metric.key;
@@ -110,7 +109,7 @@ export function TrendCard<Row extends UsageNumbers>({
               )}
             >
               <span className="block text-[12px]">{t(item.label)}</span>
-              <span className="mt-1 block truncate text-lg font-semibold tabular-nums tracking-tight sm:text-2xl">
+              <span className="mt-1 block truncate text-[20px] font-semibold leading-7 tabular-nums tracking-tight">
                 {metricText(item.kind, item.read(total), locale, unknown)}
               </span>
               <span className="mt-0.5 block text-[12px] tabular-nums text-[var(--muted-foreground)]">
@@ -130,15 +129,11 @@ export function TrendCard<Row extends UsageNumbers>({
           label={t(metric.label)}
         />
       </div>
-      <div className="border-t border-border px-4 py-3 sm:px-5">
+      <div className={cn(HAIRLINE, "px-4 py-3 md:px-5")}>
         <div className={cn(META_TEXT, "grid gap-1")}>{children}</div>
-        <details className="group">
-          <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden">
-            {t("View daily data")}
-            <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-          </summary>
+        <MoreDetails label={t("View daily data")}>
           <DailyTable daily={daily} metrics={metrics} />
-        </details>
+        </MoreDetails>
       </div>
     </section>
   );

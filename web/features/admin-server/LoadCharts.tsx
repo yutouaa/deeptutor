@@ -2,10 +2,10 @@
 
 import { useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { HAIRLINE, META_TEXT, SECTION_SURFACE, TABLE_HEAD } from "@/components/ui/page-kit";
 import { CHART_COLOR } from "@/features/admin-data/DailyBars";
 import { useBoxWidth } from "@/features/admin-data/use-box-width";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { LoadPoint, ServerLoad } from "./api";
 import { areaPath, chartTop, clock, isRecorded, kindText, linePath, percent, secondsText, type Series } from "./model";
@@ -310,11 +310,11 @@ export function LoadTable({ load }: { load: ServerLoad }) {
     <div className="max-h-80 overflow-auto">
       <table className="w-full whitespace-nowrap text-right text-[12.5px] tabular-nums text-[var(--foreground)]">
         <caption className="sr-only">{t("Server numbers")}</caption>
-        <thead className="sticky top-0 bg-[var(--card)] text-[var(--muted-foreground)]">
-          <tr>
-            <th scope="col" className="py-2 pr-4 text-left font-medium">{t("Time")}</th>
+        <thead className={cn("sticky top-0", SECTION_SURFACE)}>
+          <tr className={TABLE_HEAD}>
+            <th scope="col" className="py-2 pr-4 text-left">{t("Time")}</th>
             {COLUMNS.map((column) => (
-              <th key={column.key} scope="col" className="py-2 pl-4 font-medium">{t(column.label)}</th>
+              <th key={column.key} scope="col" className="py-2 pl-4">{t(column.label)}</th>
             ))}
           </tr>
         </thead>
@@ -323,7 +323,7 @@ export function LoadTable({ load }: { load: ServerLoad }) {
             .reverse()
             .filter(isRecorded)
             .map((point) => (
-              <tr key={point.at} className="border-t border-[color-mix(in_srgb,var(--border)_50%,transparent)]">
+              <tr key={point.at} className={HAIRLINE}>
                 <th scope="row" className="py-2 pr-4 text-left font-normal">
                   {clock(point.at, locale, load.range === "hour" ? "full" : "day")}
                 </th>
