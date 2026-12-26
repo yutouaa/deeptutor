@@ -146,6 +146,7 @@ outputs/
 # Cache directories
 cache/
 .cache/
+.codegraph/
 .ruff_cache
 .import_linter_cache/
 .playwright-cli/

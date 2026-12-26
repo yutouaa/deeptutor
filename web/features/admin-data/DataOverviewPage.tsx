@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SettingsPageHeader } from "@/components/settings/shared";
+import { RefreshButton, SettingsPageHeader } from "@/components/ui/page-kit";
 import { cn, InlineAlert } from "@/shared/ui";
 import { downloadWorkbook, fetchDataOverview } from "./api";
 import { OVERVIEW_METRICS } from "./model";
-import { DataSkeleton, ExportButton, LoadFailure, PeriodPicker, RefreshButton, UsageBreakdown, UsageNotes } from "./parts";
+import { DataSkeleton, ExportButton, LoadFailure, PeriodPicker, UsageBreakdown, UsageNotes } from "./parts";
 import { StudentTable } from "./StudentTable";
 import { TrendCard } from "./TrendCard";
 import { usePeriod, useReport } from "./use-report";

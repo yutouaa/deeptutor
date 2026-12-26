@@ -35,7 +35,7 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
   });
 
   it("「还没改完」的名单只能变短", () => {
-    expect(NOT_YET.length).toBeLessThanOrEqual(6);
+    expect(NOT_YET.length).toBeLessThanOrEqual(2);
   });
 
   it("去掉类名前面的条件再看", () => {
@@ -49,6 +49,7 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
     expect(problems("inherited-font", 'const TITLE = `md:font-mono ${size}`;')).toBe(1);
     expect(problems("inherited-font", '<p style={{ fontFamily: "Songti" }} />')).toBe(1);
     expect(problems("inherited-font", '<p className="font-medium" />; const s = t("a serif font");')).toBe(0);
+    expect(problems("inherited-font", 'const s = t("Use at least one uppercase letter");')).toBe(0);
   });
 
   it("字号：只认官方设置页那几档", () => {
@@ -58,6 +59,10 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
     expect(
       problems("text-size", '<p className="text-[12.5px] sm:text-[14px] text-sm text-[var(--foreground)]" />'),
     ).toBe(0);
+    // 斜杠后面是行高：不算透明度，也不能拿它绕过字号。
+    expect(problems("text-size", '<p className="text-[15px]/6 text-2xl/8" />')).toBe(2);
+    expect(problems("text-size", '<p className="text-sm/6" />')).toBe(0);
+    expect(problems("theme-color", '<p className="text-sm/6" />')).toBe(0);
   });
 
   it("颜色：写死的、不会生成样式的都报，主题里的不报", () => {
@@ -65,6 +70,7 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
     expect(problems("theme-color", '<p className="hover:bg-[var(--muted)]/60" />')).toBe(1);
     expect(problems("theme-color", '<p className="border-[#eee]" />')).toBe(1);
     expect(problems("theme-color", '<p className="bg-primary/12" />')).toBe(1);
+    expect(problems("theme-color", '<p className="bg-white text-black" />')).toBe(1);
     expect(
       problems(
         "theme-color",
@@ -83,6 +89,8 @@ describe("自己写的页面和官方同一个样子（eslint/own-pages-plugin.m
 
   it("后台页面自己定宽度的报", () => {
     expect(problems("shell-width", '<div className="mx-auto max-w-5xl" />')).toBe(1);
+    expect(problems("shell-width", '<div className="max-w-[1100px] px-6" />')).toBe(1);
     expect(problems("shell-width", '<p className="max-w-2xl" />')).toBe(0);
+    expect(problems("shell-width", '<Loader2 className="mx-auto max-w-[9rem]" />')).toBe(0);
   });
 });

@@ -123,6 +123,13 @@ module.exports = {
           surface: alpha('--info-surface'),
         },
       },
+      // 只换「红字」：`text-destructive` 用读得清的那个红，红底、红框还是原来的颜色。
+      textColor: {
+        destructive: {
+          DEFAULT: alpha('--destructive-text'),
+          foreground: alpha('--destructive-foreground'),
+        },
+      },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',
         'gradient-conic': 'conic-gradient(from 180deg at 50% 50%, var(--tw-gradient-stops))',

@@ -31,6 +31,8 @@ import stat
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from deeptutor.utils.secret_files import write_secret_text
+
 logger = logging.getLogger(__name__)
 
 #: ``${secret:<server>/<field>}`` — the only form a config may carry.
@@ -81,7 +83,7 @@ def store_secrets(owner_id: str, server: str, values: dict[str, str]) -> None:
     if not current:
         path.unlink(missing_ok=True)
         return
-    _write_all(path, current)
+    write_secret_text(path, json.dumps(current, ensure_ascii=False, indent=2))
 
 
 def configured_fields(owner_id: str, server: str) -> set[str]:
@@ -166,19 +168,6 @@ def _read_all(path: Path) -> dict[str, str]:
     if not isinstance(data, dict):
         return {}
     return {str(key): str(value) for key, value in data.items()}
-
-
-def _write_all(path: Path, values: dict[str, str]) -> None:
-    tmp = path.with_name(f"{path.name}.tmp")
-    try:
-        with tmp.open("w", encoding="utf-8") as handle:
-            handle.write(json.dumps(values, ensure_ascii=False, indent=2))
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp, stat.S_IRUSR | stat.S_IWUSR)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 __all__ = [

@@ -93,6 +93,33 @@ def test_an_unknown_username_still_gets_the_same_answer(world):
     )
     assert unknown.status_code == wrong.status_code == 401
     assert unknown.json() == wrong.json()
+    assert unknown.headers["cache-control"] == wrong.headers["cache-control"] == "no-store"
+
+
+def test_pocketbase_login_uses_the_same_cooldown_and_clears_it_on_success(world, monkeypatch):
+    from deeptutor.services.auth import TokenPayload
+    from deeptutor.services.login_throttle import LoginThrottle
+
+    throttle = LoginThrottle(max_failures=2, lockout_seconds=90, clock=lambda: 1000.0)
+    monkeypatch.setattr(world.router, "LOGIN_THROTTLE", throttle)
+    monkeypatch.setattr(world.router, "POCKETBASE_ENABLED", True)
+    results = iter(
+        [None, (TokenPayload(username="learner", role="user"), "test-token"), None, None]
+    )
+    monkeypatch.setattr(world.router, "authenticate_pb", lambda *_: next(results))
+
+    def sign_in(email):
+        return world.client.post("/api/auth/login", json={"username": email, "password": "test"})
+
+    email = "learner@example.test"
+    assert sign_in(email).status_code == 401
+    assert sign_in(email).status_code == 200
+    assert sign_in(email).status_code == 401
+    assert sign_in(email.upper()).status_code == 401
+    limited = sign_in(email)
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "90"
+    assert limited.headers["cache-control"] == "no-store"
 
 
 # ---------------------------------------------------------------------------

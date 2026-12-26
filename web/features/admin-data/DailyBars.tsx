@@ -2,8 +2,8 @@
 
 import { useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { META_TEXT } from "@/components/ui/page-kit";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import { axisTop, metricText, type MetricKind } from "./model";
 import { useBoxWidth } from "./use-box-width";
 

@@ -2,15 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { RangeButtons } from "@/components/admin/RangeButtons";
-import { pageActionClass } from "@/components/layout/FeaturePage";
-import { SettingSection, SettingsPageHeader } from "@/components/settings/shared";
+import {
+  HAIRLINE,
+  META_TEXT,
+  RefreshButton,
+  RetryButton,
+  ROW_TITLE,
+  SegmentedButtons,
+  SettingSection,
+  SettingsPageHeader,
+  StatusLabel,
+} from "@/components/ui/page-kit";
 import { studentDataPath } from "@/features/admin-data/model";
 import { formatWhen } from "@/features/wechat/copy";
-import { HAIRLINE, META_TEXT, ROW_TITLE, StatusLabel } from "@/features/wechat/ui";
-import { cn, InlineAlert } from "@/shared/ui";
+import { cn, InlineAlert, Skeleton } from "@/shared/ui";
 import { fetchExperience, type ExperienceReport, type StudentExperience } from "./api";
 import { PERIODS, verdict } from "./model";
 import { ExperienceNumbersRow, TroubledQuestions } from "./parts";
@@ -41,7 +47,7 @@ function StudentRow({ student }: { student: StudentExperience }) {
       {student.questions > 0 ? <ExperienceNumbersRow numbers={student} /> : null}
       {notes.length > 0 ? <p className={META_TEXT}>{notes.join(" · ")}</p> : null}
       {student.unreadable ? (
-        <p className="text-[12px] leading-5 text-amber-700 dark:text-amber-400">
+        <p className={cn(META_TEXT, "text-warning-foreground")}>
           {t("This student's call records could not be read, so waits and cache hits are missing.")}
         </p>
       ) : null}
@@ -82,7 +88,6 @@ export function StudentExperiencePage() {
   }, [days, round]);
 
   function choose(next: number) {
-    if (next === days) return;
     setLoading(true);
     setDays(next);
   }
@@ -93,49 +98,36 @@ export function StudentExperiencePage() {
   }
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <SettingsPageHeader
         title={t("Student experience")}
         description={t(
           "How long each student waits for an answer, and which questions got none. Only counts and times are kept here, never what was asked.",
         )}
-        actions={
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={loading}
-            aria-busy={loading || undefined}
-            className={pageActionClass("secondary")}
-          >
-            {loading ? (
-              <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw aria-hidden className="h-3.5 w-3.5" />
-            )}
-            {t("Refresh")}
-          </button>
-        }
+        actions={<RefreshButton loading={loading} onClick={refresh} />}
       />
 
       <div className="mb-4">
-        <RangeButtons
+        <SegmentedButtons
+          label={t("Time range")}
           options={PERIODS.map((period) => ({ value: period.days, label: t(period.label) }))}
           value={days}
-          onChoose={choose}
+          onChange={choose}
         />
       </div>
 
       {failed ? (
-        <InlineAlert tone="danger" className="mb-4">
+        <InlineAlert tone="danger" className="mb-4" action={<RetryButton onClick={refresh} disabled={loading} />}>
           {t("The student experience summary could not be loaded. Try again in a moment.")}
         </InlineAlert>
       ) : null}
 
       {!report && loading ? (
-        <p className="flex items-center gap-2 text-[12.5px] text-[var(--muted-foreground)]" role="status">
-          <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
-          {t("Loading…")}
-        </p>
+        <div role="status" className="grid gap-4">
+          <Skeleton className="h-36 rounded-xl" />
+          <Skeleton className="h-80 rounded-xl" />
+          <span className="sr-only">{t("Loading…")}</span>
+        </div>
       ) : null}
 
       {report ? (
