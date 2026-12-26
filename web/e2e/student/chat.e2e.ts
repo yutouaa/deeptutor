@@ -135,6 +135,40 @@ test.describe("学生聊天", () => {
     expect(lost, "问题出现之后又不见了的那些帧").toEqual([]);
   });
 
+  test("回答写完之后，晚到的旧内容还写着「正在回答」，按钮也不会变回「停止」", async ({ page }) => {
+    // 问出第一题后换了地址，页面会再读一次这段对话。电脑忙的时候，它读在回答写完之前、到在之后。
+    const late = { read: false, status: "", given: false };
+    let answered = () => {};
+    const finished = new Promise<void>((resolve) => (answered = resolve));
+    await page.route(/\/api\/sessions\/[^/?]+(\?.*)?$/, async (route) => {
+      if (late.read || route.request().method() !== "GET") return route.continue();
+      late.read = true;
+      const response = await route.fetch();
+      const session = await response.json();
+      late.status = session.status;
+      await finished;
+      await route.fulfill({ response, json: { ...session, active_turns: [] } });
+      late.given = true;
+    });
+    await openChat(page);
+    // 「慢」字让模拟中转站拖 3 秒再答：页面一定是在回答写完之前读的。
+    const token = uniqueId("late-copy");
+    await ask(page, `${token} 第一题慢慢讲`);
+    await expect(answerFor(page, token)).toBeVisible();
+    expect(late.status).toBe("running");
+    await expect(stopButton(page)).toHaveCount(0);
+
+    answered();
+    await expect.poll(() => late.given).toBe(true);
+    await page.waitForTimeout(1_000);
+    await expect(stopButton(page)).toHaveCount(0);
+    await expect(answerFor(page, token)).toBeVisible();
+
+    const next = uniqueId("go-on");
+    await ask(page, `${next} 接着问`);
+    await expect(answerFor(page, next)).toBeVisible();
+  });
+
   test("往上翻之后，「回到最新」把页面带回最后一句", async ({ page }) => {
     await openChat(page);
     let last = "";
