@@ -194,7 +194,7 @@ export function solidPng(size = 96, rgb: [number, number, number] = [200, 60, 60
   ]);
 }
 
-/** 用户页上对一个账号做一件事：点它那一行的「⋯」，再点菜单里的名字。 */
+/** 用户页上对一个账号做一件事：点它那张卡片上的「⋯」，再点菜单里的名字。 */
 export async function chooseRowAction(page: Page, username: string, item: string): Promise<void> {
   await page.getByRole("button", { name: `More actions for ${username}`, exact: true }).click();
   await page.getByRole("menu").getByRole("menuitem", { name: item, exact: true }).click();

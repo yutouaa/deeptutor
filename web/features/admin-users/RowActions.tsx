@@ -14,10 +14,7 @@ import { cn } from "@/shared/ui/styles";
 import { useMenuPopover } from "@/shared/ui/useMenuPopover";
 
 export interface RowActionSpec {
-  /** 菜单里写的名字。 */
   text: string;
-  /** 直接写在行里时的读屏名字，带上用户名：每行都有同名的按钮。 */
-  label?: string;
   icon: LucideIcon;
   /** 去另一页的写 `href`，在这一页做的写 `onSelect`。 */
   href?: string;

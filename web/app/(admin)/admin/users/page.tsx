@@ -17,7 +17,7 @@ import { filterUsersByQuery } from "@/lib/admin-users";
 import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
 import { notify } from "@/lib/notifications";
-import { SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
+import { listCardClass, SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
 import { SettingsPageHeader } from "@/components/settings/shared";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
@@ -295,26 +295,15 @@ export default function AdminUsersPage() {
         <div
           inert={loading && !firstLoad}
           aria-busy={loading || undefined}
-          className={cn("transition-opacity", !error && "dt-panel p-2", loading && !firstLoad && "opacity-60")}
+          className={cn("transition-opacity", loading && !firstLoad && "opacity-60")}
         >
           {firstLoad ? (
-            <div className="space-y-0.5" role="status">
-              <span className="sr-only">{t("Loading users…")}</span>
-              {[0, 1, 2, 3].map((row) => (
-                <div key={row} className="flex min-h-16 items-center [@media(hover:none)]:min-h-20 gap-3.5 px-3 py-2">
-                  <Skeleton className="h-10 w-10 rounded-[13px]" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-3 w-36" />
-                    <Skeleton className="h-2.5 w-16" />
-                  </div>
-                  <Skeleton className="h-3 w-24 max-sm:hidden" />
-                </div>
-              ))}
-            </div>
+            <FirstLoad />
           ) : error ? (
             <InlineAlert tone="danger">{error}</InlineAlert>
           ) : studentUsers.length === 0 ? (
             <EmptyState
+              className="dt-panel"
               icon={<Users aria-hidden size={20} strokeWidth={1.5} />}
               title={t("No student users yet")}
               description={t("Create a student account before editing authorization.")}
@@ -326,6 +315,7 @@ export default function AdminUsersPage() {
             />
           ) : filteredUsers.length === 0 ? (
             <EmptyState
+              className="dt-panel"
               icon={<Search aria-hidden size={20} strokeWidth={1.5} />}
               title={t("No users match “{{query}}”", { query: query.trim() })}
               action={
@@ -409,6 +399,34 @@ export default function AdminUsersPage() {
 
       {showCreateDialog && <CreateUserDialog onClose={() => setShowCreateDialog(false)} onCreated={load} />}
       {showImportDialog && <ImportUsersDialog onClose={() => setShowImportDialog(false)} onImported={load} />}
+    </div>
+  );
+}
+
+/** 第一次读取时的占位：几片浅底和空卡片，栏数和尺寸跟真的名单一样。 */
+function FirstLoad() {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="grid grid-cols-1 items-start gap-4 min-[720px]:grid-cols-2 min-[1240px]:grid-cols-3">
+      <span className="sr-only">{t("Loading users…")}</span>
+      {["", "max-[719px]:hidden", "max-[1239px]:hidden"].map((shown) => (
+        <div key={shown} className={cn("rounded-[22px] bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))] p-2 pt-1", shown)}>
+          <div className="flex min-h-11 items-center px-3">
+            <Skeleton className="h-3.5 w-12" />
+          </div>
+          <div className="space-y-2">
+            {[0, 1, 2].map((card) => (
+              <div key={card} className={cn(listCardClass(), "flex min-h-16 items-center gap-3 px-3 [@media(hover:none)]:min-h-20")}>
+                <Skeleton className="h-10 w-10 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-3 w-28" />
+                  <Skeleton className="h-2.5 w-12" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

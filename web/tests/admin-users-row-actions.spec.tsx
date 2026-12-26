@@ -20,8 +20,8 @@ function actions(overrides: Partial<Record<"reset" | "remove", Partial<RowAction
   return [
     // 故意把「删除」放在前面：菜单里它总在分隔线下面。
     { text: "Delete", icon: Trash2, onSelect: calls.remove, danger: true, ...overrides.remove },
-    { text: "Set up a plan", label: "Set up a plan", icon: CreditCard, href: "/admin/plans?user=u1" },
-    { text: "Reset password", label: "Reset password for li", icon: KeyRound, onSelect: calls.reset, ...overrides.reset },
+    { text: "Set up a plan", icon: CreditCard, href: "/admin/plans?user=u1" },
+    { text: "Reset password", icon: KeyRound, onSelect: calls.reset, ...overrides.reset },
   ];
 }
 

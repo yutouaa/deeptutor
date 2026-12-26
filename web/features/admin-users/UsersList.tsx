@@ -1,13 +1,30 @@
 "use client";
 
+import { Fragment, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { ListGroup } from "@/components/admin/AdminList";
 import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
 import { GuardianRelationshipsEditor } from "@/features/multi-user/components/GuardianRelationshipsEditor";
+import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { UserRecord } from "@/lib/admin-api";
-import { UserRow, type UserRowProps } from "./UserRow";
+import { cn } from "@/shared/ui/styles";
+import { arrangeStages, groupByStage } from "./stages";
+import { useGlide } from "./use-glide";
+import { UserCard, type UserCardProps } from "./UserCard";
 
-export interface UsersListProps extends Omit<UserRowProps, "user" | "isSelf" | "selected" | "enabling"> {
+const TRACKS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3" };
+const SPAN: Record<number, string> = { 1: "", 2: "col-span-2", 3: "col-span-3" };
+
+/** 名单并排几栏：手机一栏，平板和小一点的电脑窗口两栏，再宽三栏（后台正文最宽就是三栏）。读取时的占位（`page.tsx`）用同样两个宽度。 */
+function useListColumns(): 1 | 2 | 3 {
+  const three = useMediaQuery("(min-width: 1240px)");
+  const two = useMediaQuery("(min-width: 720px)");
+  return three ? 3 : two ? 2 : 1;
+}
+
+export interface UsersListProps extends Omit<UserCardProps, "user" | "isSelf" | "selected" | "enabling"> {
   /** Every account, for the guardian editor's picker. */
   allUsers: UserRecord[];
   /** The accounts to show (already filtered). */
@@ -21,7 +38,7 @@ export interface UsersListProps extends Omit<UserRowProps, "user" | "isSelf" | "
   editorRound: number;
 }
 
-/** 名单：手机、平板、电脑都是一人一行（见 `UserRow`），行和行之间只靠空隙分开。 */
+/** 名单按学段分成几片，一人一张卡片（见 `UserCard`）；不是学生的账号单独一片，排在最后。 */
 export function UsersList({
   allUsers,
   rows,
@@ -30,34 +47,86 @@ export function UsersList({
   enabling,
   expandedUserId,
   editorRound,
-  ...rowProps
+  onSetGrade,
+  ...cardProps
 }: UsersListProps) {
+  const { t } = useTranslation();
+  const room = useListColumns();
+  const { tracks, columns } = useMemo(
+    () => arrangeStages(groupByStage(rows.filter((user) => user.preset === "student")), room),
+    [rows, room],
+  );
+  const others = useMemo(() => rows.filter((user) => user.preset !== "student"), [rows]);
+  const { root, remember } = useGlide();
+  const setGrade = useCallback(
+    (user: UserRecord, grade: number | null) => {
+      remember(user.username);
+      onSetGrade(user, grade);
+    },
+    [onSetGrade, remember],
+  );
+
+  const card = (user: UserRecord) => (
+    <UserCard
+      key={user.username}
+      user={user}
+      isSelf={user.username === currentUser}
+      selected={selected.has(user.username)}
+      enabling={enabling.includes(user.username)}
+      onSetGrade={setGrade}
+      {...cardProps}
+    />
+  );
+
   return (
-    <ul className="space-y-0.5">
-      {rows.map((user) => (
-        <li key={user.username}>
-          <UserRow
-            user={user}
-            isSelf={user.username === currentUser}
-            selected={selected.has(user.username)}
-            enabling={enabling.includes(user.username)}
-            {...rowProps}
-          />
-          {Boolean(user.id) && user.preset !== "student" && expandedUserId === user.id && (
-            // 里面有不换行的长书名、长提示：不用 grid 隔开的话会把整页撑宽。
-            <div key={editorRound} className="my-1 grid grid-cols-1 overflow-hidden rounded-xl bg-[var(--card)]">
-              <GrantEditor key={user.id} userId={user.id} lockLearningPolicy={user.preset === "learner"} />
-              <BookPermissionEditor userId={user.id} />
-              {user.preset === "learner" && (
-                <>
-                  <GuardianRelationshipsEditor learnerId={user.id} learnerUsername={user.username} users={allUsers} />
-                  <LearnerProfileEditor username={user.username} />
-                </>
-              )}
+    <div ref={root} className="space-y-4">
+      {rows.length > others.length && (
+        <div className={cn("grid items-start gap-4", TRACKS[tracks])}>
+          {columns.map((column) => (
+            <div key={column.groups[0].id} className={cn("min-w-0 space-y-4", SPAN[column.span])}>
+              {column.groups.map((group) => (
+                <ListGroup
+                  key={group.id}
+                  data-glide={`stage:${group.id}`}
+                  title={group.title ?? t("No grade yet")}
+                  count={group.users.length}
+                  color={group.color}
+                  className={TRACKS[column.span]}
+                >
+                  {group.users.map(card)}
+                </ListGroup>
+              ))}
             </div>
-          )}
-        </li>
-      ))}
-    </ul>
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        // `grid-flow-dense`：设置在这个人下面占满一整行，后面的卡片往前补，不留洞。
+        <ListGroup
+          title={t("Other accounts")}
+          count={others.length}
+          className={cn("grid-flow-dense", TRACKS[room])}
+        >
+          {others.map((user) => (
+            <Fragment key={user.username}>
+              {card(user)}
+              {Boolean(user.id) && expandedUserId === user.id && (
+                // 里面有不换行的长书名、长提示：不用 grid 隔开的话会把整页撑宽。
+                <li key={editorRound} className="col-span-full grid grid-cols-1 overflow-hidden rounded-[14px] bg-[var(--card)]">
+                  <GrantEditor key={user.id} userId={user.id} lockLearningPolicy={user.preset === "learner"} />
+                  <BookPermissionEditor userId={user.id} />
+                  {user.preset === "learner" && (
+                    <>
+                      <GuardianRelationshipsEditor learnerId={user.id} learnerUsername={user.username} users={allUsers} />
+                      <LearnerProfileEditor username={user.username} />
+                    </>
+                  )}
+                </li>
+              )}
+            </Fragment>
+          ))}
+        </ListGroup>
+      )}
+    </div>
   );
 }

@@ -1,13 +1,12 @@
 "use client";
 
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import { useId, type ComponentProps, type ComponentPropsWithRef, type CSSProperties, type ReactNode } from "react";
 import { Search, X, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/ui/styles";
 
-// 后台列表页共用的几块。样子都是官方现成的（`modern.css` 里「没有框的面板」那一段：`.dt-panel`、
-// `.dt-quiet-button`、浮条），别的后台页面直接用这几个，不另画边框、表头和横线。
-// 页头用官方的 `SettingsPageHeader`，名单的底用 `dt-panel`。
+// 后台名单共用的几块。照官方 `modern.css` 里「没有框的面板」那一段：一片浅底，里面的东西靠空隙和
+// 底色分开，不画边框、表头和横线。别的后台名单直接用这几个；页头用官方的 `SettingsPageHeader`。
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
@@ -15,7 +14,7 @@ const TONES = {
   quiet: "text-[var(--muted-foreground)] [@media(hover:hover)]:hover:bg-[var(--accent)] [@media(hover:hover)]:hover:text-[var(--foreground)]",
   // 官方页头上的「新建……」：一层浅灰底，不是整块蓝。
   primary:
-    "bg-[rgb(var(--dt-ink,55_53_47)/0.05)] px-3 font-medium text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[rgb(var(--dt-ink,55_53_47)/0.085)]",
+    "bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] px-3 font-medium text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_9%,transparent)]",
   danger:
     "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 font-medium text-[color-mix(in_srgb,var(--destructive)_75%,var(--foreground))] dark:text-[color-mix(in_srgb,var(--destructive)_60%,var(--foreground))] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
 } as const;
@@ -104,6 +103,57 @@ export function SearchField({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * 名单里的一组：一片浅底，上面是组名和人数，下面是卡片（`<li>`，样子用 `listCardClass`）。给了
+ * `color` 就带一点那个颜色，不给就是中性的浅灰。`className` 写卡片怎么排，比如 `grid-cols-2`。
+ */
+export function ListGroup({
+  title,
+  count,
+  color,
+  className,
+  children,
+  ...props
+}: Omit<ComponentProps<"section">, "title" | "color"> & { title: string; count: number; color?: string }) {
+  const heading = useId();
+  return (
+    <section
+      {...props}
+      aria-labelledby={heading}
+      style={{ "--tone": color } as CSSProperties}
+      className={cn(
+        "relative rounded-[22px] p-2 pt-1",
+        // 颜色底下垫一点点暖墨色，和旁边的侧栏是一家的，白卡片也浮得起来。
+        color
+          ? "bg-[color-mix(in_srgb,var(--tone)_8%,color-mix(in_srgb,var(--foreground)_1.5%,var(--background)))]"
+          : "bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))]",
+      )}
+    >
+      <div className="flex min-h-11 items-center gap-2 pl-3 pr-2 [@media(hover:none)]:pr-1">
+        {color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[var(--tone)]" />}
+        <h2 id={heading} className="text-[13.5px] font-semibold text-[var(--foreground)]">
+          {title}
+        </h2>
+        {/* 和下面的「⋯」对在一条线上。 */}
+        <span className="ml-auto w-9 text-center text-[13px] tabular-nums text-[var(--muted-foreground)] [@media(hover:none)]:w-11">
+          {count}
+        </span>
+      </div>
+      <ul className={cn("grid gap-2", className)}>{children}</ul>
+    </section>
+  );
+}
+
+/** 组里的一张卡片：没有边框的白纸，只有很浅的影子；指到时影子深一点，勾上时换成主题色的浅底。 */
+export function listCardClass(selected = false) {
+  return cn(
+    "rounded-[14px] transition-[box-shadow,background-color] duration-150",
+    selected
+      ? "bg-[color-mix(in_srgb,var(--primary)_12%,var(--card))] dark:bg-[color-mix(in_srgb,var(--primary)_16%,var(--background))]"
+      : "bg-[var(--card)] [box-shadow:0_1px_2px_rgb(15_15_15/0.05)] dark:bg-[color-mix(in_srgb,var(--foreground)_8%,var(--background))] [@media(hover:hover)]:hover:[box-shadow:0_2px_10px_-2px_rgb(15_15_15/0.12)] dark:[@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_11%,var(--background))]",
   );
 }
 

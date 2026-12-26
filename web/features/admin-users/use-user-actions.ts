@@ -31,10 +31,9 @@ export function useUserActions(
   return [
     ...(isStudent
       ? [
-          { text: t("Set up a plan"), label: `${t("Set up a plan")}: ${user.username}`, icon: CreditCard, href: studentPlanPath(user.id) },
+          { text: t("Set up a plan"), icon: CreditCard, href: studentPlanPath(user.id) },
           {
             text: t("Parent link"),
-            label: t("Parent link of {{username}}", { username: user.username }),
             icon: Link2,
             onSelect: () => onParentLink(user),
           },
@@ -44,7 +43,6 @@ export function useUserActions(
       ? [
           {
             text: t("Manage assignments"),
-            label: `${t("Manage assignments")}: ${user.username}`,
             icon: SlidersHorizontal,
             onSelect: () => onToggleExpand(user.id),
           },
@@ -52,7 +50,6 @@ export function useUserActions(
       : []),
     {
       text: t("Reset password"),
-      label: t("Reset password for {{username}}", { username: user.username }),
       icon: KeyRound,
       onSelect: () => onResetPassword(user),
     },
@@ -62,14 +59,12 @@ export function useUserActions(
           user.disabled
             ? {
                 text: t("Enable"),
-                label: t("Enable {{username}}", { username: user.username }),
                 icon: UserCheck,
                 onSelect: () => onEnable(user),
                 busy: enabling,
               }
             : {
                 text: t("Disable"),
-                label: t("Disable {{username}}", { username: user.username }),
                 icon: UserX,
                 onSelect: () => onDisable(user),
               },

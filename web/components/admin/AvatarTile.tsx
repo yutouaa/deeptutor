@@ -26,7 +26,7 @@ export function AvatarTile({ user }: { user: Pick<UserRecord, "id" | "username" 
       aria-hidden
       style={{ "--tone": user.disabled ? "var(--muted-foreground)" : TINTS[color] } as CSSProperties}
       className={cn(
-        "grid h-10 w-10 shrink-0 place-items-center rounded-[13px] bg-[color-mix(in_srgb,var(--tone)_14%,var(--background))] text-[var(--tone)] dark:bg-[color-mix(in_srgb,var(--tone)_24%,transparent)] dark:text-[color-mix(in_srgb,var(--tone)_65%,white)]",
+        "grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--tone)_14%,var(--background))] text-[var(--tone)] dark:bg-[color-mix(in_srgb,var(--tone)_24%,transparent)] dark:text-[color-mix(in_srgb,var(--tone)_65%,white)]",
         user.disabled && "opacity-60",
       )}
     >

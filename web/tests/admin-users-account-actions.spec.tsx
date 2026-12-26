@@ -476,10 +476,10 @@ describe("the account list", () => {
 
   it("reads the open editors again on Refresh, not only the list", async () => {
     await mount();
-    const row = screen.getByText("wang").closest("li") as HTMLElement;
     const grantReads = () => mocks.fetch.mock.calls.filter(([url]) => /\/users\/u3\/grants$/.test(String(url))).length;
+    fireEvent.click(moreOf("wang"));
     await act(async () => {
-      fireEvent.click(within(row).getByRole("button", { name: "Manage assignments: wang" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Manage assignments" }));
     });
     await waitFor(() => expect(grantReads()).toBe(1));
 
@@ -494,12 +494,8 @@ describe("the account list", () => {
     ]);
   });
 
-  it("writes the two everyday actions of a row in the row, and all of them in its menu", async () => {
+  it("keeps the actions of an account in one menu, delete last", async () => {
     await mount();
-    const row = within(screen.getByText("xiaoming").closest("li") as HTMLElement);
-    const shortcuts = within(row.getByTestId("row-shortcuts"));
-    expect(shortcuts.getByRole("link", { name: "Set up a plan: xiaoming" })).toHaveAttribute("href", expect.stringContaining("u1"));
-    expect(shortcuts.getByRole("button", { name: "Parent link of xiaoming" })).toBeInTheDocument();
     fireEvent.click(moreOf("xiaoming"));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Set up a plan",

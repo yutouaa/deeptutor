@@ -52,6 +52,9 @@ test.describe("管理员后台：学生账号", () => {
 
     const select = page.getByLabel(`Grade of ${username}`);
     await expect(select).toHaveValue("7");
+    // 名单按学段分成几片，新学生就在「初中」里。
+    const inStage = (stage: string) => page.getByRole("region", { name: stage }).getByText(username, { exact: true });
+    await expect(inStage("初中")).toBeVisible();
     // 下拉框先变，保存在后台；等保存完成再刷新，不然刷新会把还在路上的请求截断。
     const saved = page.waitForResponse(
       (response) =>
@@ -61,6 +64,8 @@ test.describe("管理员后台：学生账号", () => {
     await select.selectOption({ label: "高二" });
     expect((await saved).ok()).toBe(true);
     await expect(select).toHaveValue("11");
+    await expect(inStage("高中")).toBeVisible();
+    await expect(inStage("初中")).toHaveCount(0);
 
     // 刷新后还是高二：不是只改了页面上的下拉框。
     await page.reload();
@@ -140,7 +145,10 @@ test.describe("管理员后台：数据总览", () => {
     const month = page.getByRole("button", { name: "Last 30 days" });
     await month.click();
     await expect(month).toHaveAttribute("aria-pressed", "true");
-    await row.getByRole("link", { name: student.username }).click();
+    // 名字的链接跟着读回来的数据走，30 天的读到了再点。
+    const link = row.getByRole("link", { name: student.username });
+    await expect(link).toHaveAttribute("href", /days=30/);
+    await link.click();
     await expect(page.getByRole("heading", { level: 1, name: student.username })).toBeVisible();
     await expect(month).toHaveAttribute("aria-pressed", "true");
     await page.goBack();

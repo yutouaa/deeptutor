@@ -11,7 +11,7 @@ const adminApi = readFileSync(
 const usersPage = [
   "app/(admin)/admin/users/page.tsx",
   "features/admin-users/UsersList.tsx",
-  "features/admin-users/UserRow.tsx",
+  "features/admin-users/UserCard.tsx",
   "features/admin-users/CreateUserDialog.tsx",
   "features/admin-users/ImportUsersDialog.tsx",
 ]
