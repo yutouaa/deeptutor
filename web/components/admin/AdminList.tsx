@@ -8,20 +8,17 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/shared/ui/styles";
 
 // 后台名单共用的几块。照官方 `modern.css` 里「没有框的面板」那一段：一片浅底，里面的东西靠空隙和
-// 底色分开，不画边框、表头和横线。别的后台名单直接用这几个；页头用官方的 `SettingsPageHeader`。
+// 底色分开，不画边框、表头和横线。别的后台名单直接用这几个；页头用官方的 `SettingsPageHeader`，和别的后台页一样。
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
 const TONES = {
   quiet: "text-[var(--muted-foreground)] [@media(hover:hover)]:hover:bg-[var(--accent)] [@media(hover:hover)]:hover:text-[var(--foreground)]",
-  // 官方页头上的「新建……」：一层浅灰底，不是整块蓝。
-  primary:
-    "bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] px-3 text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_9%,transparent)]",
   danger:
     "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 text-destructive [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
 } as const;
 
-/** 页头、工具栏和浮条上的按钮：平时只有字，不画框。手指点的设备上有 44 高。 */
+/** 工具栏和浮条上的按钮：平时只有字，不画框（页头右边的用 `page-kit.tsx` 的 `HEADER_BUTTON`）。手指点的设备上有 44 高。 */
 export function ToolbarButton({
   icon: Icon,
   spinning = false,
@@ -41,8 +38,7 @@ export function ToolbarButton({
       {...props}
       className={cn(
         FOCUS,
-        // 页头的全局样式把里面的按钮撑到 44，用鼠标的电脑上不用那么高。
-        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-medium transition-colors disabled:opacity-50 [@media(hover:hover)]:h-8 [@media(hover:hover)]:!min-h-8 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-medium transition-colors disabled:opacity-50 [@media(hover:hover)]:h-8 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11",
         TONES[tone],
         className,
       )}
