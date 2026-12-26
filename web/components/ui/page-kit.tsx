@@ -244,7 +244,7 @@ export function SegmentedButtons<Value extends string | number>({
             className={cn(
               "min-h-8 rounded-md px-3 text-[12.5px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50 [@media(hover:none)]:min-h-11",
               active
-                ? "bg-[var(--card)] text-[var(--foreground)]"
+                ? "bg-background text-[var(--foreground)]"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
             )}
           >

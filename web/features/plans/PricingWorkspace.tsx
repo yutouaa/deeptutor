@@ -17,7 +17,6 @@ import type { ConversionSaveRequest, ConversionVersion, PricePreview, PricePrevi
 /** 折起来的一块（历史版本、整理后的文档）。 */
 const FOLD = cn(subPanelClass, "px-3.5 py-3");
 const FOLD_TITLE = "cursor-pointer text-[13px] font-medium";
-/** 选文件：把浏览器自带的灰按钮换成和别的按钮一样的底色和圆角。 */
 
 type Kind = "price" | "conversion";
 /** 这一栏正在跑的是哪一件事：按钮照旧都停用，转圈只出现在按下去的那个上。 */
