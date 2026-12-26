@@ -18,7 +18,7 @@ import { type Language } from "@/lib/datetime";
 import { normalizeLanguage } from "@/i18n/languages";
 import { notify } from "@/lib/notifications";
 import { listCardClass, listGroupClass, SearchField, SelectionBar, ToolbarButton } from "@/components/admin/AdminList";
-import { SettingsPageHeader } from "@/components/settings/shared";
+import { HEADER_BUTTON, HEADER_BUTTON_PRIMARY, SettingsPageHeader } from "@/components/ui/page-kit";
 import { ResetPasswordDialog } from "@/features/student-shell/ResetPasswordDialog";
 import {
   AccountActionDialog,
@@ -265,12 +265,14 @@ export default function AdminUsersPage() {
           description={summary}
           actions={
             <>
-              <ToolbarButton icon={Upload} onClick={() => setShowImportDialog(true)}>
+              <button type="button" className={HEADER_BUTTON} onClick={() => setShowImportDialog(true)}>
+                <Upload aria-hidden className="h-3.5 w-3.5" />
                 {t("Import users")}
-              </ToolbarButton>
-              <ToolbarButton icon={Plus} tone="primary" onClick={() => setShowCreateDialog(true)}>
+              </button>
+              <button type="button" className={HEADER_BUTTON_PRIMARY} onClick={() => setShowCreateDialog(true)}>
+                <Plus aria-hidden className="h-3.5 w-3.5" />
                 {t("Add user")}
-              </ToolbarButton>
+              </button>
             </>
           }
         />
@@ -320,9 +322,9 @@ export default function AdminUsersPage() {
               title={t("No student users yet")}
               description={t("Create a student account before editing authorization.")}
               action={
-                <ToolbarButton icon={Plus} tone="primary" onClick={() => setShowCreateDialog(true)}>
+                <button type="button" className={HEADER_BUTTON} onClick={() => setShowCreateDialog(true)}>
                   {t("Add user")}
-                </ToolbarButton>
+                </button>
               }
             />
           ) : filteredUsers.length === 0 ? (
@@ -331,9 +333,9 @@ export default function AdminUsersPage() {
               icon={<Search aria-hidden size={20} strokeWidth={1.5} />}
               title={t("No users match “{{query}}”", { query: query.trim() })}
               action={
-                <ToolbarButton tone="primary" onClick={() => setQuery("")}>
+                <button type="button" className={HEADER_BUTTON} onClick={() => setQuery("")}>
                   {t("Clear search")}
-                </ToolbarButton>
+                </button>
               }
             />
           ) : (
