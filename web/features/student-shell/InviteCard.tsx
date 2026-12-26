@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { inputClass } from "@/components/settings/shared";
-import { Button } from "@/shared/ui";
+import { ActionButton, BUTTON_SIZE, HEADER_BUTTON_PRIMARY, inputClass, META_TEXT } from "@/components/ui/page-kit";
+import { cn, InlineAlert } from "@/shared/ui";
 import {
   studentInviteMessage,
   studentInviteTranslator,
@@ -77,7 +77,7 @@ export function StudentInviteCard({
         {showHeading ? (
           <h2 className="text-base font-semibold text-[var(--foreground)]">{t("Account created")}</h2>
         ) : null}
-        <p className={`${showHeading ? "mt-1 " : ""}text-xs leading-relaxed text-[var(--muted-foreground)]`}>
+        <p className={cn(META_TEXT, showHeading && "mt-1")}>
           {t("Send this to the student. The password is only shown here.")}
         </p>
       </div>
@@ -87,36 +87,32 @@ export function StudentInviteCard({
         value={message}
         aria-label={t("Message for the student")}
         onFocus={(event) => event.currentTarget.select()}
-        className={`${inputClass} resize-none text-[13px] leading-relaxed`}
+        className={`${inputClass} resize-none`}
       />
       {copyFailed ? (
         <p role="status" className="text-xs text-destructive">
           {t("Could not copy automatically. Select the text and copy it.")}
         </p>
       ) : null}
-      <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-        {t("The student cannot ask anything until a plan is set up.")}
-      </p>
+      <InlineAlert tone="warning">{t("The student cannot ask anything until a plan is set up.")}</InlineAlert>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button
+        <ActionButton
           variant="ghost"
-          size="sm"
           icon={copied ? <Check aria-hidden size={14} /> : <Copy aria-hidden size={14} />}
           onClick={() => void copy()}
           disabled={!message}
         >
           {copied ? t("Copied") : t("Copy")}
-        </Button>
-        {/* A link that looks like the primary Button: the shared Button is not a link. */}
+        </ActionButton>
         <Link
           href={studentPlanPath(userId)}
-          className="inline-flex min-h-8 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground shadow-sm transition-[filter] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:brightness-90"
+          className={cn(HEADER_BUTTON_PRIMARY, BUTTON_SIZE)}
         >
           {t("Set up a plan")}
         </Link>
-        <Button variant="ghost" size="sm" onClick={onDone}>
+        <ActionButton variant="ghost" onClick={onDone}>
           {t("Done")}
-        </Button>
+        </ActionButton>
       </div>
     </div>
   );

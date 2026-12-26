@@ -3,6 +3,10 @@
 import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { usePlanAdmission } from "@/features/plans/MyPlanSection";
+// 聊天页也加载这个文件：从各自的文件引，不经过 `@/shared/ui`（那会多带 7 KB）。
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { StatusChip, type StatusTone } from "@/shared/ui/StatusChip";
+import { cn } from "@/shared/ui/styles";
 import Tooltip from "@/shared/ui/Tooltip";
 import { quotaView, type QuotaState } from "./quota";
 import { formatQuotaDate, quotaBadge, quotaMessage } from "./quota-copy";
@@ -25,21 +29,24 @@ export function QuotaProvider({ children }: { children: ReactNode }) {
   return <QuotaContext value={usePlanAdmission()}>{children}</QuotaContext>;
 }
 
-const BADGE_TONE: Record<QuotaState, string> = {
-  ok: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
-  tight: "bg-amber-400/20 text-amber-700 dark:text-amber-300",
-  week_exhausted: "bg-red-500/12 text-red-600 dark:text-red-400",
-  total_exhausted: "bg-red-500/12 text-red-600 dark:text-red-400",
-  expired: "bg-red-500/12 text-red-600 dark:text-red-400",
-  none: "bg-[var(--muted)] text-[var(--muted-foreground)]",
-  held: "bg-[var(--muted)] text-[var(--muted-foreground)]",
+const BADGE_TONE: Record<QuotaState, StatusTone> = {
+  ok: "success",
+  tight: "warning",
+  week_exhausted: "danger",
+  total_exhausted: "danger",
+  expired: "danger",
+  none: "neutral",
+  held: "neutral",
 };
 
 function barTone(percent: number | null, state: QuotaState): string {
-  if (state === "tight" && percent !== null && percent < 20) return "bg-amber-400";
-  if (percent === 0) return "bg-red-500";
-  return "bg-emerald-500";
+  if (state === "tight" && percent !== null && percent < 20) return "bg-warning";
+  if (percent === 0) return "bg-destructive";
+  return "bg-success";
 }
+
+/** 侧栏里的小卡片：圆角和边框与官方 `subPanelClass` 一样，底色透一点侧栏的灰。 */
+const CARD = "rounded-xl border border-border/60 bg-background/50 p-3 text-[12.5px]";
 
 function Meter({
   label,
@@ -110,7 +117,7 @@ export function QuotaMini({ onOpen }: { onOpen: (event: MouseEvent) => void }) {
         onClick={onOpen}
         aria-label={words}
         data-testid="quota-mini"
-        className="flex h-11 w-[52px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg text-[11px] leading-none text-[var(--foreground)] transition-colors hover:bg-background/60 active:bg-background/60"
+        className="flex h-11 w-[52px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-[var(--dt-nav-radius)] text-[11px] leading-none text-[var(--foreground)] transition-colors hover:bg-[var(--accent)] active:bg-[var(--accent)]"
       >
         {lowest ? (
           <>
@@ -123,9 +130,9 @@ export function QuotaMini({ onOpen }: { onOpen: (event: MouseEvent) => void }) {
             </span>
           </>
         ) : (
-          <span className={`rounded-full px-2 py-1 font-medium ${BADGE_TONE[view.state]}`}>
+          <StatusChip tone={BADGE_TONE[view.state]} className="px-2 text-[11px]">
             {t("Quota")}
-          </span>
+          </StatusChip>
         )}
       </button>
     </Tooltip>
@@ -144,10 +151,7 @@ export function QuotaCard() {
 
   if (!view) {
     return (
-      <div
-        className="rounded-xl border border-border/60 bg-background/50 p-3 text-[12.5px]"
-        aria-busy={checking}
-      >
+      <div className={CARD} aria-busy={checking}>
         <p className="font-medium text-[var(--foreground)]">{t("Quota")}</p>
         {failed ? (
           <div role="alert" className="mt-1.5 space-y-1.5 text-[var(--muted-foreground)]">
@@ -155,7 +159,7 @@ export function QuotaCard() {
             <button
               type="button"
               onClick={() => void reload()}
-              className="underline underline-offset-2 hover:text-[var(--foreground)]"
+              className="underline [@media(hover:none)]:min-h-11"
             >
               {t("Retry")}
             </button>
@@ -164,15 +168,15 @@ export function QuotaCard() {
           // 和加载好的卡片一样高：两条额度各一行字一条杠，再加一行到期日。
           <div className="mt-2.5 space-y-2.5" aria-hidden="true">
             {[0, 1].map((row) => (
-              <div key={row} className="animate-pulse">
+              <div key={row}>
                 <div className="mb-1 flex h-[1.5em] items-center">
-                  <div className="h-2.5 w-2/5 rounded bg-foreground/10" />
+                  <Skeleton className="h-2.5 w-2/5 rounded" />
                 </div>
-                <div className="h-1.5 rounded-full bg-border/60" />
+                <Skeleton className="h-1.5 rounded-full" />
               </div>
             ))}
-            <div className="flex h-[1.5em] animate-pulse items-center">
-              <div className="h-2.5 w-1/2 rounded bg-foreground/10" />
+            <div className="flex h-[1.5em] items-center">
+              <Skeleton className="h-2.5 w-1/2 rounded" />
             </div>
           </div>
         )}
@@ -183,16 +187,14 @@ export function QuotaCard() {
   const message = quotaMessage(view, t, i18n.language);
   const expires = formatQuotaDate(view.expiresAt, i18n.language);
   return (
-    <div className="space-y-2.5 rounded-xl border border-border/60 bg-background/50 p-3 text-[12.5px]">
+    <div className={cn(CARD, "space-y-2.5")}>
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 truncate font-medium text-[var(--foreground)]">
           {view.planName ?? t("Quota")}
         </p>
-        <span
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${BADGE_TONE[view.state]}`}
-        >
+        <StatusChip tone={BADGE_TONE[view.state]} className="min-h-5 shrink-0 px-2 py-0.5 text-[11px]">
           {quotaBadge(view.state, t)}
-        </span>
+        </StatusChip>
       </div>
       {/* 平板横过来（或窗口很矮）时两条并排，省下的一行给历史记录。 */}
       <div className="space-y-2.5 md:[@media(max-height:780px)]:grid md:[@media(max-height:780px)]:grid-cols-2 md:[@media(max-height:780px)]:gap-3 md:[@media(max-height:780px)]:space-y-0">

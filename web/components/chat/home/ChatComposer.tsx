@@ -1650,8 +1650,8 @@ export default memo(function ChatComposer({
             </>
           ) : (
             <>
-              <PlanAdmissionStatus />
-              {modelBlocked && !llmOptionsLoading && <p className="text-xs text-muted-foreground" role="status">{t(llmSelection ? "The saved model is unavailable. Select a current plan model." : "Select a current plan model before sending.")}</p>}
+              <PlanAdmissionStatus className="px-4 pt-3" />
+              {modelBlocked && !llmOptionsLoading && <p className="px-4 pt-1 text-[12.5px] leading-relaxed text-muted-foreground" role="status">{t(llmSelection ? "The saved model is unavailable. Select a current plan model." : "Select a current plan model before sending.")}</p>}
             </>
           )}
           {inputFooter}

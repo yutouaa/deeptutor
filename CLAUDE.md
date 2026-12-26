@@ -120,7 +120,7 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 
 和平板有关的几处，改动前先看（断点只有 `hooks/useDevice.ts` 那两个：768 和 1024，和 Tailwind 的 `md`、`lg` 一致；iPad mini 竖屏 744 按手机排，10 到 11 寸 iPad 竖屏 810 到 834 是「平板」；13 寸竖屏（1024 起）和各种横屏（1080 起）走电脑那一套）：
 
-- 学生侧栏（`features/student-shell/StudentSidebarShell.tsx`）：手机是抽屉；平板竖屏是 60px 的窄条（`StudentRail.tsx`），点开后完整侧栏盖在正文上面；1024 起是完整侧栏，可以收成同一条窄条，和官方侧栏共用一个「收起」记忆。屏幕矮于 780px（平板横屏，电脑上的矮窗口也一样）时，每项下面的小字收掉、两项额度并排、账号和退出并成一行，地方留给历史记录；矮于 500px（手机横过来也落在「平板」这一档）时整个侧栏一起滚。额度由 `QuotaProvider` 读、只有两块额度会重画，不要把 `usePlanAdmission` 挪回侧栏里：每 15 秒几百条历史记录会跟着重画。
+- 学生侧栏（`features/student-shell/StudentSidebarShell.tsx`）：手机是抽屉；平板竖屏是 60px 的窄条（`StudentRail.tsx`），点开后完整侧栏盖在正文上面；1024 起是完整侧栏，可以收成同一条窄条，和官方侧栏共用一个「收起」记忆。屏幕矮于 780px（平板横屏，电脑上的矮窗口也一样）时，两项额度并排、账号和退出并成一行，地方留给历史记录；矮于 500px（手机横过来也落在「平板」这一档）时整个侧栏一起滚。额度由 `QuotaProvider` 读、只有两块额度会重画，不要把 `usePlanAdmission` 挪回侧栏里：每 15 秒几百条历史记录会跟着重画。
 - 后台导航在 1024 以下放在顶部（640 到 1024 只写字、不画图标，九个标签刚好排满一行，再加一个就放不下了），1024 起才是 232px 的侧栏。所以 `md:` 只表示「有 700 多像素可用」，`lg:` 反而只剩 720 到 950：并排放两列用 `sm:` 或 `md:`，要四列、六列、宽表格等到 `xl:`。用户表在 1024 以下是卡片，1024 到 1280、以及横着拿的平板，把「授权摘要」「注册时间」收到名字下面。
 - 「是不是用手指点」不看宽度：样式用 `[@media(hover:none)]:`，脚本用 `hooks/useTouchScreen.ts`（iPad 横屏有 1180 宽，按宽度算是电脑，拍照按钮以前就是这样没了的）。按钮在电脑上缩小要写 `sm:[@media(hover:hover)]:min-h-10`，只写 `sm:min-h-10` 平板上也会跟着变小。手指的设备上没有悬停提示，新加的只有图标的按钮要把名字写出来；共用的 `shared/ui/Button.tsx` 在这种设备上已经不矮于 44px，回答下面那排官方小图标用 `TOUCH_HIT_AREA` 只放大可点的范围。
 - 发送后收起屏幕键盘看 `hooks/useOnScreenKeyboard.ts`：接着实体键盘的平板光标留在输入框里。要在等服务端答应之前就问，点「发送」的那一下键盘已经在往下收了。
@@ -130,7 +130,11 @@ Next.js App Router，路由分组为 `(admin) (auth) (settings) (utility) (works
 
 - 提交信息格式 `<type>: <描述>`（`feat|fix|docs|style|refactor|test|chore`），描述用中文，这也与本 fork 近期历史一致。设置 `git config core.hooksPath scripts/hooks` 后，`scripts/hooks/pre-commit` 会拦截直接提交到 `main`。上游 `CONTRIBUTING.md` 里的 `dev` 分支约定不适用于本 fork。
 - 开发用的技能放在 `.claude/skills/`（会话自动发现）：`webapp-testing`（Playwright 测网页）、`skill-creator`、`frontend-design`、`vercel-react-best-practices`、`web-design-guidelines`。它们是原样搬来的第三方文件，别改里面的内容；来源、许可和各自的注意点（比如 `frontend-design` 只用于新页面，别拿它去重画现有的学生端和后台）见 `.claude/skills/README.md`。`.claude/` 下其余文件仍被 git 忽略。
-- 写新界面沿用官方的设计语言，不另起一套（yu 的要求）。先看官方怎么写：页头、区块、行用官方设置页那批（`web/components/settings/shared.tsx` 的 `SettingsPageHeader`、`SettingSection`、`SettingRow`，开关 `Toggle`，输入框 `inputClass`，嵌套面板 `subPanelClass`），扫码面板照 `components/partners/WeixinQrLogin.tsx`，已关联账号的列表照 `PartnerLinkModal`；官方页面的页头照 `components/layout/FeaturePage.tsx`。**字体一律继承，不写 `font-serif`、`font-sans`、`font-mono` 这类自己指定的**；字号用官方那几档（行标题 14px、说明 13px、按钮和状态 12.5px、附注 12px）；颜色用 `var(--border)` 这类变量，要半透明用 `color-mix(in_srgb,var(--x)_NN%,transparent)`，**不要写 `bg-[var(--x)]/NN`、`border-[var(--x)]/NN`**：这里的颜色变量是十六进制，Tailwind 不会为它生成样式（官方 `shared.tsx` 里有注释专门说这个）；`bg-muted/60`、`border-border/60` 这种用颜色名的可以。`web/shared/ui` 官方自己也只在个别地方用，不是全站的样子，别拿它当「应用的风格」。手机上按钮不低于 44px、输入框字号 16px（否则 iPhone 一点输入框页面就被放大）；几个同名的按钮要带 `aria-label`。
+- **写新界面沿用官方的样子，不另起一套（yu 多次提出的要求）。** 自己写的页面（学生端、后台、家长页、微信）共用一套零件：`web/components/ui/page-kit.tsx`，动手前先看它的开头。
+  - 页头 `SettingsPageHeader`（右边的按钮用 `HEADER_BUTTON`、`RefreshButton`），一块内容一张 `SettingSection`，一行一个 `SettingRow`，卡片里再套一层用 `subPanelClass`；按钮 `ActionButton`，弹窗底部用 `Button`、取消是 `ghost`；提示 `InlineAlert`，状态 `StatusChip` 或 `StatusLabel`，一排数字 `Figures`，没有内容 `EmptyState`，第一次读取 `Skeleton`；一页里换栏用下划线标签（照 `components/learning/practice/PracticePage.tsx`）。零件里没有的，先去官方页面找现成写法，搬进 `page-kit.tsx` 再用，不要在页面里现写一个。
+  - 字体一律继承；字号只有 20 页标题、14 行标题和输入框、13.5 区块标题、13 说明、12.5 按钮和状态、12 附注、11 角标；颜色用主题里的（`text-destructive`、`text-warning-foreground`、`bg-success`、`bg-muted/60`），**不要写 `bg-[var(--x)]/NN`**：这里的颜色变量是十六进制，Tailwind 不会为它生成样式。后台页面有多宽只由 `AdminShell` 定。学生侧栏用官方侧栏那几个类（`dt-navigation-row` 等），注册页的卡片跟登录页走（`student-shell/login-look.ts`）。
+  - 这几条由 `npm run lint` 检查（`web/eslint/own-pages-plugin.mjs`，CI 会红），哪些目录算自己的写在 `web/eslint/own-pages.mjs`：新加一个 `features/` 文件夹要在那里归类，`tests/own-pages-look.spec.ts` 盯着。确实有理由的例外，在那一行上面写 `// eslint-disable-next-line own-pages/<规则> -- 为什么`；官方文件不查，也不要去重画。聊天页会加载的文件不要引 `page-kit.tsx` 和 `@/shared/ui`（多带 7 KB，体积检查会红），从组件各自的文件引。
+  - 一排里不要给每一行都放几个带框的按钮；手机上按钮不低于 44px，输入框字号 16px 由 `globals.css` 统一管；几个同名的按钮要带 `aria-label`。扫码面板照 `components/partners/WeixinQrLogin.tsx`，已关联账号的列表照 `PartnerLinkModal`。
 
 ### Git 工作流（本 fork）
 

@@ -1,15 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { inputClass, selectClass, SettingsPageHeader } from "@/components/settings/shared";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import {
+  ActionButton,
+  HEADER_BUTTON_PRIMARY,
+  inputClass,
+  META_TEXT,
+  RefreshButton,
+  ROW_TITLE,
+  SECTION_BODY,
+  selectClass,
+  SettingSection,
+  SettingsPageHeader,
+} from "@/components/ui/page-kit";
 import { fetchAdminPlans } from "@/features/plans/api";
 import type { TemplateVersion } from "@/features/plans/types";
 import { normalizeLanguage } from "@/i18n/languages";
 import { notify } from "@/lib/notifications";
-import { Button, cn, EmptyState, Field, InlineAlert, Skeleton } from "@/shared/ui";
+import { cn, EmptyState, Field, InlineAlert, Skeleton } from "@/shared/ui";
 import {
   deleteSignupInvite,
   fetchSignupAdmin,
@@ -144,21 +155,18 @@ export default function SignupAdminPage() {
       dailyLimit !== String(settings.open_daily_limit));
 
   return (
-    <div className="bg-[var(--background)]">
-      <div className="mx-auto max-w-5xl">
+    <div>
         <SettingsPageHeader
           title={t("Student sign-up")}
           description={t("Let students create their own accounts, so you do not have to add each one by hand.")}
           actions={
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<RefreshCw aria-hidden size={14} className={loading ? "animate-spin" : ""} />}
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              {t("Refresh")}
-            </Button>
+            <>
+              <RefreshButton loading={loading} onClick={() => void load()} />
+              <button type="button" className={HEADER_BUTTON_PRIMARY} onClick={() => setShowCreate(true)} disabled={!state}>
+                <Plus aria-hidden className="h-3.5 w-3.5" />
+                {t("New invite code")}
+              </button>
+            </>
           }
         />
 
@@ -174,19 +182,19 @@ export default function SignupAdminPage() {
         ) : null}
 
         {!state && loading ? (
-          <div className="space-y-3" role="status" aria-label={t("Loading")}>
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-40 w-full" />
+          <div className="space-y-4" role="status" aria-label={t("Loading")}>
+            <Skeleton className="h-44 w-full rounded-xl" />
+            <Skeleton className="h-60 w-full rounded-xl" />
           </div>
         ) : null}
 
         {state && settings ? (
-          <div className="space-y-8">
-            <section aria-labelledby="signup-mode-heading" className="space-y-3">
-              <h2 id="signup-mode-heading" className="text-sm font-semibold text-[var(--foreground)]">
-                {t("Who can sign up")}
-              </h2>
-              <div role="radiogroup" aria-labelledby="signup-mode-heading" className="grid gap-3 sm:grid-cols-3">
+          <>
+            <SettingSection
+              title={t("Who can sign up")}
+              description={t("Students sign up at the Create account link on the sign-in page. Your own sign-in is not affected.")}
+            >
+              <div role="radiogroup" aria-label={t("Who can sign up")} className={cn(SECTION_BODY, "grid gap-2.5 sm:grid-cols-3")}>
                 {MODES.map((mode) => {
                   const selected = settings.mode === mode;
                   return (
@@ -198,33 +206,27 @@ export default function SignupAdminPage() {
                       disabled={saving}
                       onClick={() => chooseMode(mode)}
                       className={cn(
-                        "rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60",
+                        "flex flex-col items-start rounded-lg border px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60",
                         selected
                           ? "border-[var(--primary)] bg-[var(--accent)]"
                           : "border-[var(--border)] hover:bg-accent/50",
                       )}
                     >
-                      <span className="block text-sm font-medium text-[var(--foreground)]">
+                      <span className={cn(ROW_TITLE, "block")}>
                         {t(MODE_COPY[mode].title)}
                       </span>
-                      <span className="mt-1 block text-xs leading-relaxed text-[var(--muted-foreground)]">
+                      <span className={cn(META_TEXT, "mt-1 block")}>
                         {t(MODE_COPY[mode].body)}
                       </span>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                {t("Students sign up at the Create account link on the sign-in page. Your own sign-in is not affected.")}
-              </p>
-            </section>
+            </SettingSection>
 
             {settings.mode === "open" ? (
-              <section aria-labelledby="signup-open-heading" className="space-y-3">
-                <h2 id="signup-open-heading" className="text-sm font-semibold text-[var(--foreground)]">
-                  {t("Open sign-up")}
-                </h2>
-                <div className="grid gap-4 rounded-xl border border-[var(--border)] p-4 sm:grid-cols-2">
+              <SettingSection title={t("Open sign-up")}>
+                <div className={cn(SECTION_BODY, "grid gap-4 sm:grid-cols-2")}>
                   <Field
                     label={t("Trial plan")}
                     hint={t("Every new account gets this plan, and uses points that you pay for. Leave it empty to give none.")}
@@ -270,35 +272,23 @@ export default function SignupAdminPage() {
                     </InlineAlert>
                   ) : null}
                   <div className="sm:col-span-2">
-                    <Button size="sm" onClick={saveOpenSettings} loading={saving} disabled={!openSettingsDirty}>
+                    <ActionButton onClick={saveOpenSettings} loading={saving} disabled={!openSettingsDirty}>
                       {t("Save")}
-                    </Button>
+                    </ActionButton>
                   </div>
                 </div>
-              </section>
+              </SettingSection>
             ) : null}
 
-            <section aria-labelledby="signup-invites-heading" className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 id="signup-invites-heading" className="text-sm font-semibold text-[var(--foreground)]">
-                  {t("Invite codes")}
-                </h2>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Plus aria-hidden size={14} />}
-                  onClick={() => setShowCreate(true)}
-                >
-                  {t("New invite code")}
-                </Button>
-              </div>
+            <SettingSection title={t("Invite codes")}>
               {plansFailed ? (
-                <InlineAlert tone="warning">
+                <InlineAlert tone="warning" className="my-2">
                   {t("The plan list could not be loaded, so codes cannot carry a plan right now.")}
                 </InlineAlert>
               ) : null}
               {state.invites.length === 0 ? (
                 <EmptyState
+                  compact
                   title={t("No invite codes yet")}
                   description={t("Make a code, send the link to a student, and the account and plan are set up when they sign up.")}
                 />
@@ -310,10 +300,9 @@ export default function SignupAdminPage() {
                   onDelete={(invite) => setConfirm({ kind: "delete", invite })}
                 />
               )}
-            </section>
-          </div>
+            </SettingSection>
+          </>
         ) : null}
-      </div>
 
       {showCreate ? (
         <CreateInviteDialog plans={plansFailed ? [] : plans} onClose={() => setShowCreate(false)} onCreated={load} />

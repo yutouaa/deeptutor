@@ -335,7 +335,7 @@ describe("making, revoking and deleting codes", () => {
     expect(within(done).getByLabelText("Invite link")).toHaveValue(
       `${window.location.origin}/register?code=ZZZZ-YYYY-XXXX`,
     );
-    expect(done).toHaveTextContent("ZZZZ-YYYY-XXXX");
+    expect(within(done).getByLabelText("Invite code")).toHaveValue("ZZZZ-YYYY-XXXX");
     expect(done).toHaveTextContent("get 月卡 right away");
     // 列表已经重新读过。
     await waitFor(() => expect(screen.getAllByTestId("invite-row")).toHaveLength(3));

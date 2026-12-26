@@ -57,11 +57,11 @@ export default function UsageSettingsSection() {
   const historical = visible?.models.filter(model => !model.model) ?? []
   return (
     <div>
-      <MyPlanSection />
       <SettingsPageHeader
         title={t('Usage statistics')}
         description={t('Model usage across conversations, personalized learning, and background tasks.')}
       />
+      <MyPlanSection />
       <div className="mb-6 flex items-center justify-between gap-3">
         <div className="inline-flex items-center gap-3 rounded-lg border border-[var(--border)] px-1 py-1">
           <button

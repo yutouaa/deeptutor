@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { listUsers, type UserRecord } from "@/lib/admin-api";
 import { fetchAdminPlans, fetchDisabledMeters, fetchPendingAttempts } from "@/features/plans/api";
@@ -11,17 +10,16 @@ import { buildSetupSteps, setupComplete, type SetupInput } from "@/features/plan
 import { AttentionPanel, StudentPlanList } from "@/features/plans/StudentPlansOverview";
 import { buildOverviewRows, countOverview } from "@/features/plans/student-plan-state";
 import type { PlanSnapshot } from "@/features/plans/types";
-import { cn, Skeleton } from "@/shared/ui";
-
-function Tile({ label, value, note }: { label: string; value: string | number; note?: string }) {
-  return (
-    <div className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 md:p-5">
-      <p className="text-xs text-[var(--muted-foreground)] md:text-sm">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums md:mt-2 md:text-3xl">{value}</p>
-      {note ? <p className="mt-1 text-xs text-[var(--muted-foreground)]">{note}</p> : null}
-    </div>
-  );
-}
+import {
+  Figures,
+  HEADER_BUTTON,
+  META_TEXT,
+  RefreshButton,
+  RetryButton,
+  SettingSection,
+  SettingsPageHeader,
+} from "@/components/ui/page-kit";
+import { cn, EmptyState, InlineAlert, Skeleton } from "@/shared/ui";
 
 /** 总览要的四份数据，各读各的：其中一份读不到，不影响其余部分显示。 */
 interface OverviewData {
@@ -117,80 +115,75 @@ export default function AdminOverviewPage() {
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3 md:mb-8">
-        <div className="min-w-0 flex-1 basis-64">
-          <p className="text-xs font-medium uppercase tracking-[0.14em] text-[var(--muted-foreground)]">{t("Administrator")}</p>
-          <h1 className="mt-2 font-serif text-2xl font-semibold tracking-tight md:text-3xl">{t("Admin overview")}</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">{t("See every student's plan, remaining points and expiry at a glance. What needs action comes first.")}</p>
-        </div>
-        <button type="button" onClick={refresh} disabled={loading || refreshing} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] disabled:opacity-50">
-          <RefreshCw size={15} className={loading || refreshing ? "animate-spin" : ""} />{t("Refresh")}
-        </button>
-      </header>
+      <SettingsPageHeader
+        title={t("Admin overview")}
+        description={t("See every student's plan, remaining points and expiry at a glance. What needs action comes first.")}
+        actions={
+          <>
+            <Link href="/admin/users" className={HEADER_BUTTON}>{t("Manage students")}</Link>
+            <RefreshButton loading={loading || refreshing} onClick={refresh} />
+          </>
+        }
+      />
 
       {error ? (
-        <div className="mb-6 flex items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-[var(--destructive)]" role="alert">
-          <span>{t("Failed to load users")}</span>
-          <button type="button" onClick={refresh} disabled={refreshing} className="shrink-0 font-medium underline disabled:opacity-50">{t("Retry")}</button>
-        </div>
+        <InlineAlert tone="danger" className="mb-4" action={<RetryButton onClick={refresh} disabled={refreshing} />}>
+          {t("Failed to load users")}
+        </InlineAlert>
       ) : null}
 
       {loading ? (
-        <div className="space-y-6" role="status">
-          <div className="grid grid-cols-3 gap-2 md:gap-4">
-            {[0, 1, 2].map((tile) => (
-              <Skeleton key={tile} className="h-32 rounded-2xl" />
-            ))}
-          </div>
-          <Skeleton className="h-12 rounded-2xl" />
-          <div className="grid gap-3 sm:grid-cols-2">
-            {[0, 1, 2, 3].map((card) => (
-              <Skeleton key={card} className="h-40 rounded-2xl" />
-            ))}
-          </div>
+        <div className="space-y-4" role="status">
+          <Skeleton className="h-28 rounded-xl" />
+          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-80 rounded-xl" />
           <span className="sr-only">{t("Loading users…")}</span>
         </div>
       ) : (
-        <div className={cn("animate-overlay-in space-y-6 transition-opacity", (refreshing || outdated) && "opacity-60")} aria-busy={refreshing || undefined}>
-          {outdated ? <p className="text-sm text-[var(--muted-foreground)]" role="status">{t("Last confirmed snapshot")}</p> : null}
-          <section className="grid grid-cols-3 gap-2 md:gap-4" aria-label={t("Admin overview")}>
-            <Tile
-              label={t("Student users")}
-              value={counts.students}
-              note={counts.disabled ? t("{{count}} disabled", { count: counts.disabled }) : undefined}
+        <div className={cn("animate-overlay-in transition-opacity", (refreshing || outdated) && "opacity-60")} aria-busy={refreshing || undefined}>
+          {outdated ? <p className={cn(META_TEXT, "mb-2")} role="status">{t("Last confirmed snapshot")}</p> : null}
+          <SettingSection title={t("All students")}>
+            <Figures
+              className="grid-cols-3 pb-4 pt-2"
+              items={[
+                {
+                  label: t("Student users"),
+                  value: counts.students,
+                  note: counts.disabled ? t("{{count}} disabled", { count: counts.disabled }) : undefined,
+                },
+                {
+                  label: t("Plans in force"),
+                  value: plansKnown ? counts.plansInForce : "—",
+                  note: plansKnown && counts.withoutPlan ? t("{{count}} without a plan", { count: counts.withoutPlan }) : undefined,
+                },
+                {
+                  label: t("Needs action"),
+                  value: plansKnown ? counts.needAction : "—",
+                  note: t("No plan, expired, used up, or expiring within 7 days"),
+                  bad: plansKnown && counts.needAction > 0,
+                },
+              ]}
             />
-            <Tile
-              label={t("Plans in force")}
-              value={plansKnown ? counts.plansInForce : "—"}
-              note={plansKnown && counts.withoutPlan ? t("{{count}} without a plan", { count: counts.withoutPlan }) : undefined}
-            />
-            <Tile
-              label={t("Needs action")}
-              value={plansKnown ? counts.needAction : "—"}
-              note={t("No plan, expired, used up, or expiring within 7 days")}
-            />
-          </section>
+          </SettingSection>
 
           {setupSteps && !setupComplete(setupSteps) ? <SetupChecklist steps={setupSteps} /> : null}
 
           <AttentionPanel pending={pending} meters={meters} unreadable={pending === null || meters === null} />
 
-          <section>
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
-              <div>
-                <h2 className="font-serif text-xl font-semibold">{t("Students and plans")}</h2>
-                {plansKnown ? null : (
-                  <p className="mt-1 text-sm text-[var(--muted-foreground)]" role="status">{t("Plan information could not be loaded, so only the accounts are shown.")}</p>
-                )}
-              </div>
-              <Link href="/admin/users" className="inline-flex items-center text-sm font-medium text-[var(--primary)] hover:underline [@media(hover:none)]:-my-3 [@media(hover:none)]:min-h-11">{t("Manage students")}</Link>
-            </div>
+          <SettingSection
+            title={t("Students and plans")}
+            description={plansKnown ? undefined : t("Plan information could not be loaded, so only the accounts are shown.")}
+          >
             {rows.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">{t("No student users yet")}</p>
+              <EmptyState
+                compact
+                title={t("No student users yet")}
+                action={<Link href="/admin/users" className={HEADER_BUTTON}>{t("Open students")}</Link>}
+              />
             ) : (
               <StudentPlanList rows={rows} />
             )}
-          </section>
+          </SettingSection>
         </div>
       )}
     </div>

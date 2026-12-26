@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { CheckCircle2, Circle } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { HAIRLINE, SettingSection, TEXT_LINK } from "@/components/ui/page-kit";
+import { cn } from "@/shared/ui";
 import type { SetupStep, SetupStepId } from "./setup-checklist";
 
 const LABEL: Record<SetupStepId, string> = {
@@ -27,30 +29,32 @@ export function SetupChecklist({ steps }: { steps: SetupStep[] }) {
   const { t } = useTranslation();
   const firstOpen = steps.find((step) => !step.done)?.id;
   return (
-    <section aria-label={t("Get ready for your first students")} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 md:p-5">
-      <h2 className="font-serif text-lg font-semibold">{t("Get ready for your first students")}</h2>
-      <ol className="mt-3 space-y-2">
-        {steps.map((step, index) => (
-          <li key={step.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-done={step.done ? "true" : "false"}>
-            {step.done ? (
-              <CheckCircle2 size={16} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
-            ) : (
-              <Circle size={16} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
-            )}
-            <span className={step.done ? "text-[var(--muted-foreground)] line-through" : "font-medium"}>
-              {index + 1}. {t(LABEL[step.id])}
-            </span>
-            {step.done ? null : (
-              <Link
-                href={step.href}
-                className={`shrink-0 text-[var(--primary)] hover:underline ${step.id === firstOpen ? "font-medium" : ""}`}
-              >
-                {t(actionLabel(step))}
-              </Link>
-            )}
-          </li>
-        ))}
-      </ol>
+    <section aria-label={t("Get ready for your first students")}>
+      <SettingSection title={t("Get ready for your first students")}>
+        <ol className="pb-2">
+          {steps.map((step, index) => (
+            <li
+              key={step.id}
+              className={cn(HAIRLINE, "flex flex-wrap items-center gap-x-2.5 gap-y-1 py-2.5 first:border-t-0")}
+              data-done={step.done ? "true" : "false"}
+            >
+              {step.done ? (
+                <CheckCircle2 size={15} className="shrink-0 text-[var(--success)]" aria-hidden="true" />
+              ) : (
+                <Circle size={15} className="shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+              )}
+              <span className={cn("min-w-0 flex-1 text-[13px]", step.done ? "text-[var(--muted-foreground)] line-through" : "font-medium")}>
+                {index + 1}. {t(LABEL[step.id])}
+              </span>
+              {step.done ? null : (
+                <Link href={step.href} className={cn(TEXT_LINK, "shrink-0", step.id !== firstOpen && "font-normal")}>
+                  {t(actionLabel(step))}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ol>
+      </SettingSection>
     </section>
   );
 }

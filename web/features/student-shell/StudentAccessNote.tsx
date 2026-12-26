@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { CreditCard, ShieldCheck, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { HEADER_BUTTON, ROW_TEXT, ROW_TITLE, subPanelClass } from "@/components/ui/page-kit";
+import { cn } from "@/shared/ui";
 import { studentPlanPath } from "./invite";
 
 /**
@@ -14,22 +16,20 @@ import { studentPlanPath } from "./invite";
  */
 export function StudentAccessNote({ userId }: { userId: string }) {
   const { t } = useTranslation();
-  const linkClass =
-    "inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--card)]";
 
   return (
     <section
       aria-labelledby="student-access-note-title"
-      className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/50 p-5"
+      className={cn(subPanelClass, "p-4")}
       data-testid="student-access-note"
     >
       <div className="flex items-start gap-3">
-        <ShieldCheck size={20} className="mt-0.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
+        <ShieldCheck size={16} strokeWidth={1.8} className="mt-0.5 shrink-0 text-[var(--muted-foreground)]" aria-hidden="true" />
         <div className="min-w-0">
-          <h3 id="student-access-note-title" className="font-serif text-lg font-semibold">
+          <h3 id="student-access-note-title" className={ROW_TITLE}>
             {t("A student's access is fixed by the account type")}
           </h3>
-          <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-[var(--muted-foreground)]">
+          <ul className={cn(ROW_TEXT, "mt-2 list-disc space-y-1.5 pl-4")}>
             <li>
               {t(
                 "A student can ask questions, have problems solved and practise with generated questions, and can send photos of their work.",
@@ -44,13 +44,13 @@ export function StudentAccessNote({ userId }: { userId: string }) {
           </ul>
         </div>
       </div>
-      <div className="mt-5 flex flex-wrap gap-2">
-        <Link href={studentPlanPath(userId)} className={linkClass}>
-          <CreditCard size={15} aria-hidden="true" />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Link href={studentPlanPath(userId)} className={HEADER_BUTTON}>
+          <CreditCard size={14} aria-hidden="true" />
           {t("Plan details")}
         </Link>
-        <Link href="/admin/users" className={linkClass}>
-          <Users size={15} aria-hidden="true" />
+        <Link href="/admin/users" className={HEADER_BUTTON}>
+          <Users size={14} aria-hidden="true" />
           {t("Manage students")}
         </Link>
       </div>

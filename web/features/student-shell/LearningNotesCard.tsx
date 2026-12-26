@@ -4,17 +4,17 @@ import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useConfirm } from "@/components/ui/useConfirm";
-import { BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE } from "@/features/wechat/ui";
+import { ActionButton, HAIRLINE, META_TEXT, ROW_TEXT, ROW_TITLE } from "@/components/ui/page-kit";
 import {
   forgetLearningNotes,
   getOwnLearningNotes,
   type LearningNote,
   type LearningNotes,
 } from "@/lib/profile-api";
-import { Button, cn } from "@/shared/ui";
+import { cn, InlineAlert } from "@/shared/ui";
 import { AccountSection } from "./AccountSection";
 
-const DELETE = "hover:text-red-600 dark:hover:text-red-400";
+const DELETE = "hover:text-destructive";
 
 /**
  * 学生账号页里的「AI 记得的学习情况」：AI 自动整理的薄弱点和常错题型，学生看得到、删得掉。
@@ -115,26 +115,26 @@ export function LearningNotesCard({ onSettled }: { onSettled?: () => void } = {}
                     .join(" · ")}
                 </p>
               </div>
-              <Button
+              <ActionButton
                 variant="ghost"
                 onClick={() => void forget(note)}
                 loading={busy === note.id}
                 disabled={busy !== null}
                 icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />}
                 aria-label={t("Forget: {{what}}", { what: note.text })}
-                className={cn(BUTTON_SIZE, DELETE, "-mr-3.5 shrink-0")}
+                className={cn(DELETE, "-mr-3.5 shrink-0")}
               >
                 {t("Forget")}
-              </Button>
+              </ActionButton>
             </li>
           ))}
         </ul>
       )}
 
       {failed ? (
-        <p role="alert" className="pb-3 text-[12.5px] leading-relaxed text-red-600 dark:text-red-400">
+        <InlineAlert tone="danger" className="mb-3 px-3 py-2 text-[12.5px]">
           {t("Could not save. Please try again.")}
-        </p>
+        </InlineAlert>
       ) : null}
       {data.enabled || data.notes.length > 1 ? (
         <div className={cn(HAIRLINE, "flex flex-col items-start gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6")}>
@@ -144,16 +144,16 @@ export function LearningNotesCard({ onSettled }: { onSettled?: () => void } = {}
             </p>
           ) : null}
           {data.notes.length > 1 ? (
-            <Button
+            <ActionButton
               variant="ghost"
               onClick={() => void forget()}
               loading={busy === "all"}
               disabled={busy !== null}
               icon={<Trash2 aria-hidden className="h-3.5 w-3.5" />}
-              className={cn(BUTTON_SIZE, DELETE, "-ml-3.5 shrink-0 sm:-mr-3.5 sm:ml-0")}
+              className={cn(DELETE, "-ml-3.5 shrink-0 sm:-mr-3.5 sm:ml-0")}
             >
               {t("Forget everything")}
-            </Button>
+            </ActionButton>
           ) : null}
         </div>
       ) : null}

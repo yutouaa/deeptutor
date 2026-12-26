@@ -14,14 +14,16 @@ import type { StudentMode } from "./modes";
 import { isOpen, type PendingNavigation } from "./pending-navigation";
 import { STUDENT_ACCOUNT_PATH, STUDENT_HOME, STUDENT_MISTAKES_PATH } from "./routes";
 
+// 一格就是官方侧栏的一行竖过来：同一个圆角、同一个深浅、停上去和选中的底色也一样。
 const ITEM =
-  "flex w-[52px] shrink-0 flex-col items-center gap-1.5 rounded-lg py-2 text-[11px] leading-none transition-colors";
-const REST = "text-[var(--foreground)] hover:bg-background/60 active:bg-background/60";
+  "flex w-[52px] shrink-0 flex-col items-center gap-1.5 rounded-[var(--dt-nav-radius)] py-2 text-[11px] leading-none transition-colors";
+const REST =
+  "text-[var(--dt-nav-ink)] hover:bg-[var(--accent)] hover:text-[var(--foreground)] active:bg-[var(--accent)]";
 
 function Face({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
     <>
-      <Icon size={17} strokeWidth={1.7} className="shrink-0" />
+      <Icon size={16} strokeWidth={1.6} className="shrink-0" />
       <span className="max-w-full truncate">{label}</span>
     </>
   );
@@ -60,7 +62,7 @@ export function StudentRail({
     <aside
       data-testid="student-rail"
       inert={covered ? true : undefined}
-      className="flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-2"
+      className="dt-product-sidebar flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-2"
     >
       <Link
         href={STUDENT_HOME}
@@ -78,12 +80,12 @@ export function StudentRail({
           onClick={onExpand}
           aria-expanded={covered}
           aria-label={t("Expand sidebar")}
-          className="inline-flex h-9 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-background/60 hover:text-[var(--foreground)] active:bg-background/60 [@media(hover:none)]:h-11"
+          className="dt-nav-icon min-h-9 min-w-11 [@media(hover:none)]:min-h-11"
         >
           <ChevronsRight size={17} strokeWidth={1.6} />
         </button>
       </Tooltip>
-      <div aria-hidden className="my-1 h-px w-[18px] shrink-0 bg-border/80 [@media(max-height:500px)]:hidden" />
+      <div aria-hidden className="dt-rail-divider shrink-0 [@media(max-height:500px)]:hidden" />
 
       <nav
         aria-label={t("Study modes")}
@@ -125,8 +127,8 @@ export function StudentRail({
             aria-label={t("My account")}
             aria-current={onAccount ? "page" : undefined}
             className={cn(
-              "grid h-11 w-11 place-items-center rounded-lg transition-colors",
-              onAccount ? "bg-[var(--accent)]" : "hover:bg-background/60 active:bg-background/60",
+              "grid h-11 w-11 place-items-center rounded-[var(--dt-nav-radius)] transition-colors",
+              onAccount ? "bg-[var(--accent)]" : "hover:bg-[var(--accent)] active:bg-[var(--accent)]",
             )}
           >
             {/* 头像晚一点到，位置先留着。 */}

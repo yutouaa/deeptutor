@@ -122,7 +122,7 @@ export function CreateInviteDialog({
               value={link}
               aria-label={t("Invite link")}
               onFocus={(event) => event.currentTarget.select()}
-              className={`${inputClass} text-[13px]`}
+              className={inputClass}
             />
             <div className="flex flex-wrap gap-2">
               <Button
@@ -137,9 +137,13 @@ export function CreateInviteDialog({
           </div>
           <div className="grid gap-1.5">
             <span className="text-sm font-medium text-foreground">{t("Invite code")}</span>
-            <code className="rounded-lg border border-[var(--border)] px-3 py-2 font-mono text-base tracking-wider">
-              {created.code}
-            </code>
+            <input
+              readOnly
+              value={created.code}
+              aria-label={t("Invite code")}
+              onFocus={(event) => event.currentTarget.select()}
+              className={`${inputClass} tabular-nums`}
+            />
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="ghost"

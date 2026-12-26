@@ -63,6 +63,13 @@
   [data-page-actions] > div > a { min-height: 36px; }
 }
 
+/* 后台（AdminShell）没有套官方的 feature-page 容器：容器会把里面 `position: fixed` 的弹窗圈住。
+   所以页头按钮在电脑上缩到 36px 这一条在这里补上，和官方设置页一样高；手指点的设备上仍是 44px。 */
+@media (min-width: 640px) and (hover: hover) {
+  [data-admin-shell] [data-page-actions] > button,
+  [data-admin-shell] [data-page-actions] > a { min-height: 36px; }
+}
+
 @container feature-page (min-width: 800px) {
   .dt-page-grid-3,
   .dt-page-grid-5,

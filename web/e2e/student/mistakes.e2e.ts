@@ -76,14 +76,14 @@ test.describe("学生错题本", () => {
     // 讲解默认收起，展开后是收进来的那段回答。
     await card.getByText("答案与解析").click();
     await expect(card.getByText(new RegExp(ANSWER))).toBeVisible();
-    await expect(page.getByRole("tab", { name: /待复习 · 1/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /待复习 1/ })).toBeVisible();
 
     // 标为已掌握：从待复习挪到已掌握，刷新后还在那边。
     await card.getByRole("button", { name: "标为已掌握" }).click();
     await expect(page.getByTestId("mistakes-empty")).toBeVisible();
-    await expect(page.getByRole("tab", { name: /已掌握 · 1/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /已掌握 1/ })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("tab", { name: /待复习 · 0/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /待复习 0/ })).toBeVisible();
     await page.getByRole("tab", { name: /已掌握/ }).click();
     const mastered = page.getByTestId("mistake-card").filter({ hasText: token });
     await expect(mastered).toBeVisible();
@@ -104,10 +104,11 @@ test.describe("学生错题本", () => {
     await page.goto("/mistakes");
     const again = page.getByTestId("mistake-card").filter({ hasText: token });
     await again.getByRole("button", { name: "删除" }).click();
-    await again.getByRole("button", { name: "留着" }).click();
+    const ask = page.getByRole("alertdialog", { name: "删掉这道题？" });
+    await ask.getByRole("button", { name: "取消" }).click();
     await expect(again).toBeVisible();
     await again.getByRole("button", { name: "删除" }).click();
-    await again.getByRole("button", { name: "删掉" }).click();
+    await ask.getByRole("button", { name: "删掉" }).click();
     await expect(page.getByTestId("mistakes-empty")).toBeVisible();
     await page.reload();
     await expect(page.getByTestId("mistakes-empty")).toBeVisible();

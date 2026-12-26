@@ -3767,7 +3767,7 @@ export default function ChatWorkspace() {
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
               />
-              {shell.student ? null : <PlanAdmissionStatus operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />}
+              {shell.student ? null : <PlanAdmissionStatus className="mx-auto w-full max-w-[960px] px-6 pb-1" operationId={state.messages.flatMap(message => message.events ?? []).map(event => event.metadata?.operation_id).filter((value): value is string => typeof value === "string").at(-1) ?? state.messages.findLast(message => message.role === "user")?.failedSubmissionId} replyComplete={!state.isStreaming} refreshKey={state.messages.length} />}
               {/* Starters sit between the composer and the spacer, so they ride
                 up with the composer on the empty screen and disappear the
                 moment the conversation has a first message. Picking one only
