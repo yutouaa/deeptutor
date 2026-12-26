@@ -44,15 +44,6 @@ export const OWN_PAGES = [
   "components/ui/page-kit.tsx",
 ];
 
-/**
- * 还没改完、先不查的：用户管理正在另外重做（PR #64），数据总览、学生体验和「服务器」三页（同一批文件）接着就改。
- * 改完一处就从这里拿掉一行，不要往里加新的。
- */
-export const NOT_YET = [
-  `app/(admin)/admin/users/${CODE}`,
-  `features/admin-users/${CODE}`,
-];
-
 /** 后台页面有多宽由 `AdminShell` 一处定，页面自己不写。 */
 export const ADMIN_PAGES = [
   `app/(admin)/${CODE}`,

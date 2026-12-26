@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable own-pages/page-frame -- 名单的圆角和浅影子只在这里写一次，别的页面用这里导出的 */
+
 import { useId, type ComponentProps, type ComponentPropsWithRef, type CSSProperties, type ReactNode } from "react";
 import { Search, X, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -14,9 +16,9 @@ const TONES = {
   quiet: "text-[var(--muted-foreground)] [@media(hover:hover)]:hover:bg-[var(--accent)] [@media(hover:hover)]:hover:text-[var(--foreground)]",
   // 官方页头上的「新建……」：一层浅灰底，不是整块蓝。
   primary:
-    "bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] px-3 font-medium text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_9%,transparent)]",
+    "bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] px-3 text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_9%,transparent)]",
   danger:
-    "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 font-medium text-destructive [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
+    "bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 text-destructive [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)]",
 } as const;
 
 /** 页头、工具栏和浮条上的按钮：平时只有字，不画框。手指点的设备上有 44 高。 */
@@ -40,7 +42,7 @@ export function ToolbarButton({
       className={cn(
         FOCUS,
         // 页头的全局样式把里面的按钮撑到 44，用鼠标的电脑上不用那么高。
-        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] px-2.5 text-[13px] transition-colors disabled:opacity-50 [@media(hover:hover)]:h-8 [@media(hover:hover)]:!min-h-8 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11",
+        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[12.5px] font-medium transition-colors disabled:opacity-50 [@media(hover:hover)]:h-8 [@media(hover:hover)]:!min-h-8 [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11",
         TONES[tone],
         className,
       )}
@@ -106,6 +108,17 @@ export function SearchField({
   );
 }
 
+/** 一组的浅底。第一次读取的占位也用它。 */
+export function listGroupClass(color?: string) {
+  return cn(
+    "relative rounded-[22px] p-2 pt-1",
+    // 颜色底下垫一点点暖墨色，和旁边的侧栏是一家的，白卡片也浮得起来。
+    color
+      ? "bg-[color-mix(in_srgb,var(--tone)_8%,color-mix(in_srgb,var(--foreground)_1.5%,var(--background)))]"
+      : "bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))]",
+  );
+}
+
 /**
  * 名单里的一组：一片浅底，上面是组名和人数，下面是卡片（`<li>`，样子用 `listCardClass`）。给了
  * `color` 就带一点那个颜色，不给就是中性的浅灰。`className` 写卡片怎么排，比如 `grid-cols-2`。
@@ -124,13 +137,7 @@ export function ListGroup({
       {...props}
       aria-labelledby={heading}
       style={{ "--tone": color } as CSSProperties}
-      className={cn(
-        "relative rounded-[22px] p-2 pt-1",
-        // 颜色底下垫一点点暖墨色，和旁边的侧栏是一家的，白卡片也浮得起来。
-        color
-          ? "bg-[color-mix(in_srgb,var(--tone)_8%,color-mix(in_srgb,var(--foreground)_1.5%,var(--background)))]"
-          : "bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))]",
-      )}
+      className={listGroupClass(color)}
     >
       <div className="flex min-h-11 items-center gap-2 pl-3 pr-2 [@media(hover:none)]:pr-1">
         {color && <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[var(--tone)]" />}
@@ -146,6 +153,9 @@ export function ListGroup({
     </section>
   );
 }
+
+/** 组里占满一整行、展开来看的一块：圆角和卡片一样，没有影子。 */
+export const LIST_PANEL = "rounded-[14px] bg-[var(--card)]";
 
 /** 组里的一张卡片：没有边框的白纸，只有很浅的影子；指到时影子深一点，勾上时换成主题色的浅底。 */
 export function listCardClass(selected = false) {

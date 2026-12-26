@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { TFunction } from "i18next";
 import { Check, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ActionButton, BUTTON_SIZE, HEADER_BUTTON_PRIMARY, inputClass, META_TEXT } from "@/components/ui/page-kit";
+import { ActionButton, BUTTON_SIZE, HEADER_BUTTON_PRIMARY, inputClass, ROW_TEXT } from "@/components/ui/page-kit";
 import { cn, InlineAlert } from "@/shared/ui";
 import {
   studentInviteMessage,
@@ -77,7 +77,7 @@ export function StudentInviteCard({
         {showHeading ? (
           <h2 className="text-base font-semibold text-[var(--foreground)]">{t("Account created")}</h2>
         ) : null}
-        <p className={cn(META_TEXT, showHeading && "mt-1")}>
+        <p className={cn(ROW_TEXT, showHeading && "mt-1")}>
           {t("Send this to the student. The password is only shown here.")}
         </p>
       </div>

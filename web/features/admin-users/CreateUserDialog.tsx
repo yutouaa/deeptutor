@@ -7,7 +7,7 @@ import { GradeSelect } from "@/features/student-shell/GradeSelect";
 import { StudentInviteCard } from "@/features/student-shell/InviteCard";
 import { createUser, type AccountPreset } from "@/lib/admin-api";
 import { generatePassword } from "@/lib/random-password";
-import { inputClass } from "@/components/settings/shared";
+import { inputClass, SegmentedButtons } from "@/components/ui/page-kit";
 import { Button, Dialog, Field, InlineAlert } from "@/shared/ui";
 import { presetLabel } from "./preset-label";
 
@@ -163,28 +163,13 @@ export function CreateUserDialog({
 
           <fieldset>
             <legend className="mb-1.5 text-sm font-medium text-foreground">{t("Account preset")}</legend>
-            <div
-              className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
-              role="group"
-              aria-label={t("Account preset")}
-            >
-              {PRESETS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  disabled={submitting}
-                  aria-pressed={preset === value}
-                  onClick={() => setPreset(value)}
-                  className={`min-h-8 rounded-lg px-2 text-xs font-medium transition-colors [@media(hover:none)]:min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 ${
-                    preset === value
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {presetLabel(t, value)}
-                </button>
-              ))}
-            </div>
+            <SegmentedButtons
+              label={t("Account preset")}
+              value={preset}
+              options={PRESETS.map((value) => ({ value, label: presetLabel(t, value) }))}
+              onChange={setPreset}
+              disabled={submitting}
+            />
             <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
               {preset === "student"
                 ? t(

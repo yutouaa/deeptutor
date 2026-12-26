@@ -110,8 +110,11 @@ export default {
     "page-frame": classRule(
       "页头和卡片用官方那一种。",
       (token) => {
-        if (/^rounded(?:-[trblse]{1,2})?-(?:2xl|3xl)$/.test(token)) return `官方卡片是 SettingSection，里面再套一层是 subPanelClass。${KIT}`;
-        if (/^shadow(?:-(?:sm|md|lg|2xl))?$/.test(token)) return `官方页面里的卡片没有阴影。${KIT}`;
+        const radius = /^rounded(?:-[trblse]{1,2})?-(?:(2xl|3xl)|\[([\d.]+)(px|rem)\])$/.exec(token);
+        if (radius && (radius[1] || Number(radius[2]) * (radius[3] === "rem" ? 16 : 1) > 12)) {
+          return `官方卡片是 SettingSection，里面再套一层是 subPanelClass；一人一张卡片的名单用 components/admin/AdminList.tsx。${KIT}`;
+        }
+        if (/^shadow(?:-(?:sm|md|lg|2xl|\[.+))?$|^\[box-shadow:/.test(token)) return `官方页面里的卡片没有阴影。${KIT}`;
         return null;
       },
       (context) => ({

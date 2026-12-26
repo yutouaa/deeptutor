@@ -64,7 +64,7 @@ export const UserCard = memo(function UserCard({
           disabled={isSelf}
           onChange={() => onToggleSelect(user.username)}
           aria-label={t("Select {{username}}", { username: user.username })}
-          className="absolute inset-0 z-10 cursor-pointer appearance-none rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed"
+          className="absolute inset-0 z-10 cursor-pointer appearance-none rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed"
         />
       )}
       <AvatarTile user={user} />

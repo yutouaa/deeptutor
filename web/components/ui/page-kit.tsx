@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageActionClass } from "@/components/layout/FeaturePage";
-import { statusDotClass } from "@/components/settings/shared";
+import { inputClass, statusDotClass } from "@/components/settings/shared";
 import { Button } from "@/shared/ui/Button";
 import { cn } from "@/shared/ui/styles";
 
@@ -16,6 +16,7 @@ import { cn } from "@/shared/ui/styles";
  * - 一块内容一张 `SettingSection` 卡片，一行一个 `SettingRow`，不是一行行的内容外面包 `SECTION_BODY`；
  * - 卡片里再套一层用 `subPanelClass`，输入框 `inputClass`、下拉框 `selectClass`；
  * - 表格用 `TABLE_HEAD`、`TABLE_ROW`（行间细线，外面不再画框），图表这类自己排版的一块用 `SECTION_FRAME`；
+ * - 一人一张卡片的名单（学生用户页那种）用 `components/admin/AdminList.tsx`；
  * - 换时间段、二选一用 `SegmentedButtons`，点开才看的明细用 `MoreDetails`；
  * - 提示用 `InlineAlert`，状态用 `StatusChip` 或 `StatusLabel`，空的时候用 `EmptyState`，
  *   第一次读取用和真内容一样高的 `Skeleton`（这几样在 `@/shared/ui`）；
@@ -43,6 +44,12 @@ export const BUTTON_SIZE = "min-h-11 rounded-lg px-3.5 text-[12.5px] sm:[@media(
 export function ActionButton({ className, ...props }: ComponentProps<typeof Button>) {
   return <Button {...props} className={cn(BUTTON_SIZE, className)} />;
 }
+
+/** 选文件的输入框：里面那个按钮不用浏览器自带的样子。 */
+export const FILE_INPUT = cn(
+  inputClass,
+  "cursor-pointer py-2 file:mr-3 file:rounded-md file:border-0 file:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] file:px-2.5 file:py-0.5 file:text-[12.5px] file:font-medium file:text-foreground",
+);
 
 /** 勾选框和单选框：跟主题色走，不用浏览器自带的蓝。 */
 export const CHECK_CLASS = "h-4 w-4 shrink-0 accent-[var(--primary)]";
