@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ROW_TEXT } from "@/features/wechat/ui";
+import { ROW_TEXT } from "@/components/ui/page-kit";
 import { getOwnParentLinkActive } from "@/lib/profile-api";
 import { AccountSection } from "./AccountSection";
 

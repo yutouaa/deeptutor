@@ -20,6 +20,8 @@ def _isolate_plan_authority(tmp_path, monkeypatch):
     from deeptutor.multi_user import paths
 
     monkeypatch.setattr(paths, "SYSTEM_ROOT", tmp_path / "system")
+    # 起整个应用的测试不需要记录服务器的 CPU 和内存；测它自己的那几个用例会直接起。
+    monkeypatch.setenv("DEEPTUTOR_LOAD_RECORDER", "off")
 
 
 @pytest.fixture(autouse=True)

@@ -139,11 +139,11 @@ it("dirty switching uses the shared dialog with Keep editing and Discard", async
   await screen.findByRole("button", { name: /Higher · v3/ });
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Unsaved" } });
   fireEvent.click(screen.getByRole("button", { name: "New add-on template" }));
-  const dialog = screen.getByRole("dialog", { name: "Unsaved changes" });
+  const dialog = screen.getByRole("alertdialog", { name: "Unsaved changes" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Unsaved");
   fireEvent.click(screen.getByRole("button", { name: "New add-on template" }));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Fixed add-on points")).toBeInTheDocument();
   expect(screen.queryByLabelText("Plan level")).not.toBeInTheDocument();
 });
@@ -298,7 +298,7 @@ it("reviews JSON, sources and differences in the same full-width workspace; a pr
   await openPricing();
   await reviewPrice();
   expect(mocks.pricePreview).toHaveBeenCalledWith({ base_price_version: "price-v1", expected_revision: 1, document: JSON.stringify(priceDocument) });
-  expect(screen.getByText("Price document ready for review")).toHaveAttribute("role", "status");
+  expect(screen.getByText("Price document ready for review").closest("[role=status]")).not.toBeNull();
   expect(screen.getByLabelText("Price sources")).toHaveTextContent("https://example.invalid/prices");
   expect(screen.getByText("Price difference: added").parentElement).toHaveTextContent("profile / tutor");
   expect(screen.getByText(/unit 1M_tokens; flat/)).toHaveTextContent("0.123456 CNY");
@@ -316,7 +316,7 @@ it("reviews JSON, sources and differences in the same full-width workspace; a pr
   expect(mocks.conversionSave).not.toHaveBeenCalled();
   expect(screen.queryByText("Plan template saved")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
 });
 
@@ -377,7 +377,7 @@ it.each(["price", "conversion"] as const)("retains the %s operation snapshot thr
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
   await screen.findByText(kind === "price" ? "Confirming price version result…" : "Confirming conversion rule result…");
   expect(screen.getByRole("button", { name: "Return to plan draft" })).toBeDisabled();
-  expect(screen.getByText("The result is still being confirmed. Query the original operation.")).toHaveAttribute("role", "status");
+  expect(screen.getByText("The result is still being confirmed. Query the original operation.").closest("[role=status]")).not.toBeNull();
   const original = save.mock.calls[0][0];
   const stored = sessionStorage.getItem(`dt:plans:pending:admin:${kind}`);
   expect(stored).toContain(original.operation_id);
@@ -417,7 +417,7 @@ it("refuses stale price previews while keeping JSON and the original template ch
   expect(screen.getByRole("button", { name: "Save price version" })).toBeDisabled();
   expect(screen.getByLabelText("JSON price document")).toHaveValue(JSON.stringify(priceDocument));
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByLabelText("Name")).toHaveValue("Preserved plan draft");
   expect(screen.getByLabelText("Saved price version")).toHaveValue("price-v1");
   // 新存的只是草稿，当前就绪版本没变：已审过的费率仍然有效，不会被它挤掉。
@@ -431,7 +431,7 @@ it("keeps the reviewed rates valid when only a draft price was saved", async () 
   fireEvent.click(screen.getByRole("button", { name: "Refresh pricing versions" }));
   await waitFor(() => expect(mocks.pricing).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.queryByText(staleHint)).toBeNull();
   fireEvent.submit(screen.getByLabelText("Name").closest("form")!);
   await screen.findByText("Plan template saved");
@@ -545,7 +545,7 @@ it.each(["price", "conversion"])("locks economic writes when the %s pending rece
   expect(screen.getByLabelText("Points per CNY yuan (N)")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Save conversion rule version" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Return to plan draft" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
+  fireEvent.click(within(screen.getByRole("alertdialog", { name: "Unsaved changes" })).getByRole("button", { name: "Discard" }));
   expect(screen.getByRole("button", { name: "Save template" })).toBeDisabled();
   expect(sessionStorage.getItem(`dt:plans:pending:admin:${kind}`)).toBe(damaged);
   expect(mocks.priceSave).not.toHaveBeenCalled(); expect(mocks.conversionSave).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();

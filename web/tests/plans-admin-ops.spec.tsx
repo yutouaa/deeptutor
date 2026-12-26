@@ -125,7 +125,7 @@ it("keeps the newest usage list when an older request answers late", async () =>
 
 it("shows the usage totals two to a row on a phone", async () => {
   render(<UsagePanel />);
-  const calls = await screen.findByText("Calls", { selector: "p" });
+  const calls = await screen.findByText("Calls", { selector: "dt" });
   expect(calls.parentElement!.parentElement).toHaveClass("grid-cols-2");
 });
 
@@ -137,7 +137,7 @@ it("says which calls were dropped when switching relays, and that the student di
     cost_cny: cost, created_at: "2026-11-20T00:00:00Z", settled_at: null, pending_reason: null, manual_action: null, waived,
   });
   const { unmount } = render(<UsagePanel />);
-  await screen.findByText("Calls", { selector: "p" });
+  await screen.findByText("Calls", { selector: "dt" });
   expect(screen.queryByText(/dropped when switching relays/)).toBeNull();
   unmount();
 
@@ -202,14 +202,14 @@ it("can read the disabled meters again after the first read failed", async () =>
 
 it("keeps the old figures on screen, marked as being read again, while a filter loads", async () => {
   render(<UsagePanel />);
-  await screen.findByText("Calls", { selector: "p" });
+  await screen.findByText("Calls", { selector: "dt" });
   const table = () => screen.getAllByRole("table")[0].parentElement!;
   expect(table()).not.toHaveAttribute("aria-busy");
   let answer: (value: unknown) => void = () => undefined;
   mocks.attempts.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
   fireEvent.change(screen.getByLabelText("Group by"), { target: { value: "model" } });
   await waitFor(() => expect(table()).toHaveAttribute("aria-busy", "true"));
-  expect(screen.getByText("Calls", { selector: "p" })).toBeInTheDocument();
+  expect(screen.getByText("Calls", { selector: "dt" })).toBeInTheDocument();
   answer({ total: 0, currency: "CNY", items: [] });
   await waitFor(() => expect(table()).not.toHaveAttribute("aria-busy"));
 });

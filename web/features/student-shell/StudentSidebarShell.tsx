@@ -51,11 +51,8 @@ function AccountLink({
       href={STUDENT_ACCOUNT_PATH}
       prefetch={false}
       onClick={(event) => navigation.start(STUDENT_ACCOUNT_PATH, event)}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] transition-colors [@media(hover:none)]:min-h-11 ${
-        active
-          ? "bg-[var(--accent)] font-medium text-[var(--foreground)]"
-          : "text-[var(--muted-foreground)] hover:bg-background/50 hover:text-[var(--foreground)] active:bg-background/50"
-      }`}
+      aria-current={active ? "page" : undefined}
+      className={cn("dt-navigation-row", active && "is-active")}
     >
       {/* 头像晚一点到，先把它的位置留着，名字不会往右跳。 */}
       <span className="h-[18px] w-[18px] shrink-0">
@@ -71,44 +68,34 @@ function AccountLink({
         ) : null}
       </span>
       <span className="min-w-0 flex-1 truncate">{status?.username ?? t("My account")}</span>
-      <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] md:[@media(max-height:780px)]:hidden">
+      <span className="shrink-0 text-[11px] text-muted-foreground md:[@media(max-height:780px)]:hidden">
         {t("Account")}
       </span>
     </Link>
   );
 }
 
-/**
- * 每一项下面那行小字。屏幕矮的时候（平板横过来只有 670 到 760 高，电脑上矮窗口也一样）不画：
- * 四行小字、两行额度占掉的地方，正好是历史记录少掉的那几条。
- */
-const HINT =
-  "block truncate text-[11.5px] text-[var(--muted-foreground)] md:[@media(max-height:780px)]:hidden";
-
 function MistakesLink({ navigation }: { navigation: PendingNavigation }) {
   const { t } = useTranslation();
   const active = isOpen(navigation, STUDENT_MISTAKES_PATH);
   return (
-    <Link
-      href={STUDENT_MISTAKES_PATH}
-      prefetch={false}
-      onClick={(event) => navigation.start(STUDENT_MISTAKES_PATH, event)}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 transition-colors [@media(hover:none)]:min-h-11 ${
-        active
-          ? "bg-[var(--accent)]"
-          : "hover:bg-background/60 active:bg-background/60"
-      }`}
-    >
-      <BookMarked size={17} strokeWidth={1.7} className="shrink-0 text-[var(--foreground)]" />
-      <span className="min-w-0">
-        <span className="block truncate text-[14px] font-medium text-[var(--foreground)]">
-          {t("Mistake book")}
-        </span>
-        <span className={HINT}>{t("Go over what you got wrong")}</span>
-      </span>
-    </Link>
+    <Tooltip label={t("Mistake book")} description={t("Go over what you got wrong")} as="div" side="right">
+      <Link
+        href={STUDENT_MISTAKES_PATH}
+        prefetch={false}
+        onClick={(event) => navigation.start(STUDENT_MISTAKES_PATH, event)}
+        aria-current={active ? "page" : undefined}
+        className={cn("dt-navigation-row", active && "is-active")}
+      >
+        <BookMarked size={16} strokeWidth={1.6} />
+        <span className="min-w-0 flex-1 truncate">{t("Mistake book")}</span>
+      </Link>
+    </Tooltip>
   );
 }
+
+/** 官方侧栏的行高是一个变量（32px）：手指点的设备上换成 44px，里面每一行跟着变。 */
+const TOUCH_ROW = "[@media(hover:none)]:[--dt-nav-row:44px]";
 
 const chatPath = (sessionId: string) => `${STUDENT_HOME}/${encodeURIComponent(sessionId)}`;
 
@@ -123,6 +110,10 @@ const chatPath = (sessionId: string) => `${STUDENT_HOME}/${encodeURIComponent(se
  * - 平板竖着拿（768 到 1023，13 寸的竖着就有 1024，算下面一种）：左边留一条 60px 的窄条，和官方收起后的侧栏一样宽，正文多出
  *   两百多像素；点展开，完整的侧栏盖在正文上面滑出来，换页或点旁边就收；
  * - 平板横着拿和电脑（>= 1024）：完整的侧栏一直在，可以收成同一条窄条，选择会记住。
+ *
+ * 长相用官方侧栏那几个类（`features/ui-layout/modern/modern.css`）：外框 `dt-product-sidebar`、
+ * 一行 `dt-navigation-row`、小标题 `dt-navigation-heading`、图标按钮 `dt-nav-icon`，不另外写字号和颜色。
+ * 每一项是做什么的，和官方一样写在鼠标停上去的提示里；行高在手指点的设备上由 `TOUCH_ROW` 撑到 44px。
  */
 export function StudentSidebarShell({
   sessions = [],
@@ -215,7 +206,7 @@ export function StudentSidebarShell({
       key="panel"
       inert={isTablet && !overlayOpen ? true : undefined}
       className={cn(
-        "relative flex h-dvh w-[272px] max-w-[85vw] shrink-0 flex-col bg-[var(--secondary)]",
+        "dt-product-sidebar relative flex h-dvh w-[272px] max-w-[85vw] shrink-0 flex-col bg-[var(--secondary)]",
         // 盖在正文上时底下垫一层不透明的底色：深色玻璃主题的侧栏颜色是半透明的，字会叠在一起。
         "max-lg:bg-[var(--background)] max-lg:bg-[image:linear-gradient(var(--secondary),var(--secondary))]",
         // 手机横过来只有 390 高，历史记录分不到地方：整个侧栏一起滚。
@@ -262,7 +253,7 @@ export function StudentSidebarShell({
               type="button"
               onClick={collapse}
               aria-label={t("Collapse sidebar")}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-background/60 hover:text-[var(--foreground)] active:bg-background/60 [@media(hover:none)]:h-11 [@media(hover:none)]:w-11"
+              className="dt-nav-icon [@media(hover:none)]:min-h-11 [@media(hover:none)]:min-w-11"
             >
               <ChevronsLeft size={17} strokeWidth={1.6} />
             </button>
@@ -270,38 +261,40 @@ export function StudentSidebarShell({
         ) : null}
       </div>
 
-      <nav aria-label={t("Study modes")} className="shrink-0 space-y-1 px-2 pb-2">
+      <nav aria-label={t("Study modes")} className={cn("shrink-0 px-2 pb-1", TOUCH_ROW)}>
         {modes.map((mode) => (
-          <button
+          <Tooltip
             key={mode.capability || "chat"}
-            type="button"
-            onClick={() => startMode(mode.capability)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors [@media(hover:none)]:min-h-11 hover:bg-background/60 active:bg-background/60"
+            label={mode.label}
+            description={mode.hint}
+            as="div"
+            side="right"
           >
-            <mode.icon size={17} strokeWidth={1.7} className="shrink-0 text-foreground/80" />
-            <span className="min-w-0">
-              <span className="block truncate text-[14px] font-medium text-[var(--foreground)]">
-                {mode.label}
-              </span>
-              <span className={HINT}>{mode.hint}</span>
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => startMode(mode.capability)}
+              className="dt-navigation-row w-full"
+            >
+              <mode.icon size={16} strokeWidth={1.6} />
+              <span className="min-w-0 flex-1 truncate">{mode.label}</span>
+            </button>
+          </Tooltip>
         ))}
         <MistakesLink navigation={navigation} />
       </nav>
 
       <section
         aria-label={t("History")}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border/40 px-2 pb-2 pt-2 [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2 pt-2 [@media(max-height:500px)]:flex-none [@media(max-height:500px)]:overflow-visible"
       >
-        <div className="mb-1 px-2 text-xs text-[var(--muted-foreground)]">{t("History")}</div>
+        <div className="dt-navigation-heading">{t("History")}</div>
         {sessionsFailed && !loadingSessions ? (
-          <div role="alert" className="space-y-1.5 px-2 py-2 text-[12.5px] text-[var(--muted-foreground)]">
+          <div role="alert" className="space-y-1.5 px-2.5 py-2 text-xs text-muted-foreground">
             <p>{t("Your chats could not be loaded. They are still there.")}</p>
             <button
               type="button"
               onClick={() => void onRetrySessions?.()}
-              className="min-h-11 underline underline-offset-2 hover:text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-0"
+              className="min-h-11 underline sm:[@media(hover:hover)]:min-h-0"
             >
               {t("Retry")}
             </button>
@@ -326,16 +319,16 @@ export function StudentSidebarShell({
         ) : null}
       </section>
 
-      <div className="shrink-0 space-y-2 border-t border-border/40 px-2 py-2">
+      <div className={cn("shrink-0 space-y-1.5 px-2 pb-2 pt-1.5", TOUCH_ROW)}>
         <QuotaCard />
         {/* 屏幕矮时账号和退出并成一行，头像旁边的「账号」两个字让给「退出登录」。 */}
-        <div className="space-y-2 md:[@media(max-height:780px)]:flex md:[@media(max-height:780px)]:items-center md:[@media(max-height:780px)]:gap-1 md:[@media(max-height:780px)]:space-y-0">
+        <div className="md:[@media(max-height:780px)]:flex md:[@media(max-height:780px)]:items-center md:[@media(max-height:780px)]:gap-1">
           <div className="min-w-0 flex-1">
             <AccountLink status={status} navigation={navigation} />
           </div>
           {/* 退出按钮要等登录状态才出现，先留好一行，不把上面两块往上顶。 */}
-          <div className="min-h-9 shrink-0 [@media(hover:none)]:min-h-11 [&>button]:whitespace-nowrap [@media(hover:none)]:[&>button]:min-h-11">
-            <LogoutButton />
+          <div className="min-h-8 shrink-0 [@media(hover:none)]:min-h-11">
+            <LogoutButton className="dt-navigation-row w-full whitespace-nowrap disabled:opacity-50" />
           </div>
         </div>
       </div>

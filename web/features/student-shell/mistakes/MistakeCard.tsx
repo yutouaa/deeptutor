@@ -1,14 +1,16 @@
 "use client";
 
+/* eslint-disable own-pages/theme-color -- 对的绿、错的红、讲解的蓝，和官方答题卡（components/space/question-bank/QuestionCard.tsx）是同一组颜色 */
+
 import Link, { useLinkStatus } from "next/link";
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCheck, Loader2, MessageSquare, Repeat, RotateCcw, Trash2 } from "lucide-react";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { NotebookEntry } from "@/lib/notebook-api";
 import { practiceMarkdown } from "@/lib/practice-content";
 import { optionIsAnswer, questionResult } from "@/lib/question-bank-answers";
-import { cn } from "@/shared/ui";
+import { cn, InlineAlert } from "@/shared/ui";
 import { isChatSaved, readableExplanation } from "./model";
 
 /**
@@ -27,7 +29,7 @@ interface MistakeCardProps {
   onPracticeAgain: (entry: NotebookEntry) => void;
 }
 
-const CHIP = "rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]";
+const CHIP = "rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]";
 
 function AnswerBox({
   label,
@@ -52,7 +54,7 @@ function AnswerBox({
         : "text-[var(--muted-foreground)]";
   return (
     <div className={`rounded-lg border px-3 py-2 ${toneClass}`}>
-      <div className={`mb-1 text-[10.5px] font-medium tracking-wide ${labelClass}`}>{label}</div>
+      <div className={`mb-1 text-[11px] font-medium tracking-wide ${labelClass}`}>{label}</div>
       <div className="text-[13px] text-[var(--foreground)]">
         {body ? (
           <MarkdownRenderer
@@ -70,8 +72,8 @@ function AnswerBox({
   );
 }
 
-const ACTION =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--border)] px-3.5 text-[12.5px] text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)] disabled:opacity-50 sm:[@media(hover:hover)]:min-h-10";
+// 官方卡片下面的动作：没有边框的文字按钮。每道题一排带框的按钮，一页看下来全是框。
+const ACTION = "dt-quiet-button disabled:opacity-50 [@media(hover:none)]:min-h-11";
 
 /** 「回到那次对话」的图标：点下去到对话打开之间换成转圈。只能放在 `<Link>` 里面。 */
 function BackIcon() {
@@ -99,7 +101,6 @@ export const MistakeCard = memo(function MistakeCard({
   onPracticeAgain,
 }: MistakeCardProps) {
   const { t } = useTranslation();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
   const saved = isChatSaved(entry);
@@ -124,7 +125,7 @@ export const MistakeCard = memo(function MistakeCard({
         <span className={CHIP}>{saved ? t("Saved from a chat") : t("From practice questions")}</span>
         {entry.difficulty ? <span className={CHIP}>{entry.difficulty}</span> : null}
         {entry.resolved ? (
-          <span className="rounded-md bg-green-100 px-1.5 py-0.5 text-[10px] font-semibold text-green-700 dark:bg-green-950/30 dark:text-green-400">
+          <span className="rounded-md bg-green-100 px-1.5 py-0.5 text-[11px] font-semibold text-green-700 dark:bg-green-950/30 dark:text-green-400">
             {t("Mastered questions")}
           </span>
         ) : null}
@@ -173,17 +174,17 @@ export const MistakeCard = memo(function MistakeCard({
                     learningTextSize={16}
                     content={practiceMarkdown(text)}
                     variant="compact"
-                    className="font-sans text-[13px] [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-0"
+                    className="text-[13px] [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_p]:my-0"
                     allowHtml={false}
                   />
                 </div>
                 {right ? (
-                  <span className="mt-px shrink-0 text-[10px] font-medium text-green-600 dark:text-green-400">
+                  <span className="mt-px shrink-0 text-[11px] font-medium text-green-600 dark:text-green-400">
                     ✓ {t("Correct")}
                   </span>
                 ) : null}
                 {wrongPick ? (
-                  <span className="mt-px shrink-0 text-[10px] font-medium text-red-600 dark:text-red-400">
+                  <span className="mt-px shrink-0 text-[11px] font-medium text-red-600 dark:text-red-400">
                     ✗ {t("Your pick")}
                   </span>
                 ) : null}
@@ -200,7 +201,11 @@ export const MistakeCard = memo(function MistakeCard({
           </summary>
           {!hasOptions && !saved ? (
             <div className="grid gap-2 sm:grid-cols-2">
-              <AnswerBox label={`${t("Your Answer")} ✗`} body={entry.user_answer} tone="wrong" />
+              <AnswerBox
+                label={result === "incorrect" ? `${t("Your Answer")} ✗` : t("Your Answer")}
+                body={entry.user_answer}
+                tone={result === "incorrect" ? "wrong" : "neutral"}
+              />
               <AnswerBox
                 label={t("Reference Answer")}
                 body={entry.correct_answer}
@@ -210,7 +215,7 @@ export const MistakeCard = memo(function MistakeCard({
           ) : null}
           {explanation ? (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
-              <div className="mb-1 text-[10.5px] font-medium tracking-wide text-blue-600 dark:text-blue-400">
+              <div className="mb-1 text-[11px] font-medium tracking-wide text-blue-600 dark:text-blue-400">
                 {saved ? t("The explanation you saved") : t("Explanation")}
               </div>
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
@@ -227,7 +232,8 @@ export const MistakeCard = memo(function MistakeCard({
         </details>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {/* 第一个按钮的字和上面的题目左对齐，最后一个的图标和右边对齐。 */}
+      <div className="-mx-2.5 mt-2 flex flex-wrap items-center gap-x-1">
         <button
           type="button"
           onClick={() => onPracticeAgain(entry)}
@@ -265,46 +271,22 @@ export const MistakeCard = memo(function MistakeCard({
             {t("Back to that chat")}
           </Link>
         ) : null}
-        <span className="ml-auto flex items-center gap-1.5">
-          {confirmDelete ? (
-            <>
-              <span className="text-[12px] text-[var(--muted-foreground)]">
-                {t("Delete this question?")}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmDelete(false);
-                  onDelete(entry);
-                }}
-                disabled={busy}
-                className="min-h-11 rounded-lg border border-red-300 px-3.5 text-[12.5px] text-red-600 sm:[@media(hover:hover)]:min-h-10 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/30"
-              >
-                {t("Yes, delete")}
-              </button>
-              <button type="button" onClick={() => setConfirmDelete(false)} className={ACTION}>
-                {t("Keep it")}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              disabled={busy}
-              aria-label={t("Delete")}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg sm:[@media(hover:hover)]:min-h-10 sm:[@media(hover:hover)]:min-w-10 text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-red-500 disabled:opacity-50 dark:hover:bg-red-950/30"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
-          )}
-        </span>
+        <button
+          type="button"
+          onClick={() => onDelete(entry)}
+          disabled={busy}
+          aria-label={t("Delete")}
+          className={cn(ACTION, "is-icon ml-auto hover:text-destructive [@media(hover:none)]:min-w-11")}
+        >
+          <Trash2 className="h-4 w-4" aria-hidden />
+        </button>
       </div>
 
       {/* 写在这张卡上而不是页面顶上：学生多半已经滚到下面，顶上的提示看不见。 */}
       {phase === "failed" ? (
-        <p role="alert" className="dt-detail-in mt-2 text-[12.5px] text-red-600 dark:text-red-400">
+        <InlineAlert tone="danger" className="dt-detail-in mt-2 px-3 py-2 text-[12.5px]">
           {t("That did not go through. Please try again.")}
-        </p>
+        </InlineAlert>
       ) : null}
     </li>
   );
