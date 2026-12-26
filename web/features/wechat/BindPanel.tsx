@@ -62,6 +62,7 @@ export function BindPanel({
         <div className="dt-detail-in flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           {svg ? (
             <div
+              // eslint-disable-next-line own-pages/theme-color -- 二维码要白底才扫得出来
               className="h-40 w-40 shrink-0 rounded-md bg-white p-2 [&_svg]:h-full [&_svg]:w-full"
               // 服务端用 qrcode 库画的路径图，上面 safeQrSvg 已经确认过没有脚本。
               dangerouslySetInnerHTML={{ __html: svg }}

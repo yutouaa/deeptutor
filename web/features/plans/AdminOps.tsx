@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, cn, Dialog, EmptyState, Field, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
-import { ActionButton, CHECK_CLASS, Figures, inputClass, META_TEXT, RefreshButton, ROW_TEXT, SECTION_BODY, SECTION_TITLE, selectClass, SettingSection } from "@/components/ui/page-kit";
+import { ActionButton, CHECK_CLASS, Figures, inputClass, META_TEXT, RefreshButton, ROW_TEXT, SECTION_BODY, SECTION_FRAME, selectClass, SettingSection, TABLE_HEAD, TABLE_ROW } from "@/components/ui/page-kit";
 import {
   attemptReasonKey, fetchDisabledMeters, fetchPendingAttempts, fetchRelayStatus, fetchUsageAttempts, fetchUsageSummary,
   formatCny, formatPoints, meterReasonHint, planErrorKey, reconcileOperation, resolvePendingAttempt, restoreMeter,
@@ -15,20 +15,22 @@ import type {
 
 const PAGE = 50;
 const time = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
-const cell = "px-3 py-2.5 align-top";
-const head = "whitespace-nowrap px-3 py-2.5 text-left text-[12.5px] font-medium text-muted-foreground";
+const cell = "px-3 py-2.5 align-top first:pl-0 last:pr-0";
+/** 名字和模型那几列：窄屏上表格往右滑，也不把名字挤成一字一行。 */
+const nameCell = `${cell} min-w-[7rem] [overflow-wrap:anywhere]`;
 
 /** 重新读取时旧数字还在，但变淡：和刚读到的分得开。 */
 const dimmed = (busy: boolean) => cn("transition-opacity", busy && "opacity-60");
 /** 每个页签最上面：左边一段说明，右边刷新。 */
-function PanelIntro({ text, loading, onRefresh }: { text: string; loading: boolean; onRefresh: () => void }) {
-  return <div className="flex flex-wrap items-start justify-between gap-3"><p className={cn(ROW_TEXT, "min-w-0 max-w-2xl flex-1 basis-72")}>{text}</p><RefreshButton loading={loading} onClick={onRefresh} /></div>;
+function PanelIntro({ text, loading, busy, onRefresh }: { text: string; loading: boolean; busy: boolean; onRefresh: () => void }) {
+  return <div className="flex flex-wrap items-start justify-between gap-3"><p className={cn(ROW_TEXT, "min-w-0 max-w-2xl flex-1 basis-72")}>{text}</p><RefreshButton loading={loading} disabled={busy} onClick={onRefresh} /></div>;
 }
 
-function Table({ columns, busy, children }: { columns: string[]; busy: boolean; children: ReactNode }) {
-  return <div aria-busy={busy || undefined} className={cn("overflow-x-auto rounded-xl border border-border/60", dimmed(busy))}><table className="w-full min-w-[640px] text-[13px]">
-    <thead className="border-b border-border/60 bg-muted/30"><tr>{columns.map(column => <th key={column} className={head}>{column}</th>)}</tr></thead>
-    <tbody className="divide-y divide-border/50">{children}</tbody>
+/** `framed`：不在哪张卡片里的表格自己带上卡片的边框。`numbers`：第几列是数，数和表头都靠右。 */
+function Table({ columns, numbers = [], busy, framed, children }: { columns: string[]; numbers?: number[]; busy: boolean; framed?: boolean; children: ReactNode }) {
+  return <div aria-busy={busy || undefined} className={cn("overflow-x-auto", framed && cn(SECTION_FRAME, "px-4 py-1 md:px-5"), dimmed(busy))}><table className="w-full min-w-[640px] [&_td.tabular-nums]:text-right">
+    <thead><tr className={TABLE_HEAD}>{columns.map((column, index) => <th key={column} scope="col" className={cn(cell, "py-2", numbers.includes(index) ? "text-right" : "text-left")}>{column}</th>)}</tr></thead>
+    <tbody>{children}</tbody>
   </table></div>;
 }
 
@@ -119,12 +121,12 @@ export function PendingPanel() {
   });
   const choose = (row: PendingAttempt | null) => { setError(""); setTarget(row); };
   return <section className="space-y-4">
-    <PanelIntro text={t("Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.")} loading={loading} onRefresh={() => void refresh()} />
+    <PanelIntro text={t("Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.")} loading={loading} busy={busy} onRefresh={() => void refresh()} />
     <Messages error={target ? "" : error} notice={notice} />
     {!data && !error && <ListSkeleton />}
-    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Action")]}>
-      {data.map(row => <tr key={row.attempt_id}>
-        <td className={cell}>{row.username ?? row.account_id}</td>
+    {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table framed busy={loading} numbers={[3]} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Action")]}>
+      {data.map(row => <tr className={TABLE_ROW} key={row.attempt_id}>
+        <td className={nameCell}>{row.username ?? row.account_id}</td>
         <td className={`${cell} min-w-[9rem] break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div><div className="text-xs text-muted-foreground">{row.operation_id}</div></td>
         <td className={cell}><ReasonText code={row.reason} /></td>
         <td className={`${cell} tabular-nums`}>{formatPoints(row.upper_bound_units)}</td>
@@ -162,11 +164,11 @@ export function MetersPanel() {
   };
   const choose = (row: DisabledMeter | null) => { setError(""); setTarget(row); };
   return <section className="space-y-4">
-    <PanelIntro text={t("A meter is disabled automatically when its usage exceeded the reserved bound or the provider ignored disabled thinking. Students cannot use its model until it is restored.")} loading={loading} onRefresh={() => void refresh()} />
+    <PanelIntro text={t("A meter is disabled automatically when its usage exceeded the reserved bound or the provider ignored disabled thinking. Students cannot use its model until it is restored.")} loading={loading} busy={busy} onRefresh={() => void refresh()} />
     <Messages error={target ? "" : error} notice={notice} />
     {!data && !error && <ListSkeleton />}
-    {data && !data.length ? <EmptyState title={t("No disabled meters")} /> : data && <Table busy={loading} columns={[t("Meter"), t("Disabled reason"), t("Action")]}>
-      {data.map(row => <tr key={row.meter_id}>
+    {data && !data.length ? <EmptyState title={t("No disabled meters")} /> : data && <Table framed busy={loading} columns={[t("Meter"), t("Disabled reason"), t("Action")]}>
+      {data.map(row => <tr className={TABLE_ROW} key={row.meter_id}>
         <td className={`${cell} break-all`}>{row.meter_id}</td>
         <td className={cell}><ReasonText code={row.reason} hint /></td>
         <td className={cell}><Button size="sm" variant="secondary" disabled={busy} onClick={() => choose(row)}>{t("Restore")}</Button></td>
@@ -243,28 +245,27 @@ export function UsagePanel() {
       {total && total.waived > 0 && <p className={META_TEXT}>{t("{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.", { count: total.waived })}{total.waived_unknown > 0 && ` ${t("The usage of {{count}} of them never came back, so their cost is unknown and not included.", { count: total.waived_unknown })}`}</p>}
     </div></SettingSection>
     {first && <Skeleton className="h-40 rounded-xl" />}
-    {summary && <Table busy={busy} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Input tokens"), t("Output tokens"), t("Points consumed"), t("Cost (CNY)")]}>
-      {summary.groups.map(group => <tr key={group.key}>
-        <td className={`${cell} break-all`}>{group.label ?? group.key}</td>
+    {summary && <Table framed busy={busy} numbers={[1, 2, 3, 4, 5, 6, 7, 8, 9]} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Input tokens"), t("Output tokens"), t("Points consumed"), t("Cost (CNY)")]}>
+      {summary.groups.map(group => <tr className={TABLE_ROW} key={group.key}>
+        <td className={nameCell}>{group.label ?? group.key}</td>
         {[group.calls, group.settled, group.released, group.pending, group.running, group.input_tokens, group.output_tokens].map((value, index) => <td key={index} className={`${cell} tabular-nums`}>{value?.toLocaleString() ?? "—"}</td>)}
         <td className={`${cell} tabular-nums`}>{formatPoints(group.consumed_units)}</td>
         <td className={`${cell} tabular-nums`}>{formatCny(group.cost_cny, unknown)}</td>
       </tr>)}
     </Table>}
-    <div className="space-y-3 pt-3">
-      <h2 className={SECTION_TITLE}>{t("Call details")}</h2>
+    <SettingSection title={t("Call details")}><div className={cn(SECTION_BODY, "space-y-3")}>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label={t("Student")}><select className={selectClass} value={filters.account_id} onChange={event => setFilter("account_id", event.target.value)}><option value="">{t("All")}</option>{options.accounts.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
         <Field label={t("Model")}><select className={selectClass} value={filters.model_id} onChange={event => setFilter("model_id", event.target.value)}><option value="">{t("All")}</option>{options.models.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
         <Field label={t("Status")}><select className={selectClass} value={filters.status} onChange={event => setFilter("status", event.target.value)}><option value="">{t("All")}</option>{(["settled", "released", "pending_reconciliation", "dispatching"] as const).map(value => <option key={value} value={value}>{t(statusLabel[value])}</option>)}</select></Field>
       </div>
       {first && <Skeleton className="h-64 rounded-xl" />}
-      {detail && <Table busy={busy} columns={[t("Time"), t("Student"), t("Model"), t("Status"), t("Input tokens"), t("Output tokens"), t("Held points"), t("Points consumed"), t("Cost (CNY)")]}>
-        {detail.items.map(item => <tr key={item.attempt_id}>
-          <td className={cell}>{time(item.created_at)}</td>
-          <td className={cell}>{item.username ?? item.account_id}</td>
-          <td className={`${cell} break-all`}>{item.model_name}<div className="text-xs text-muted-foreground">{item.relay_name}</div></td>
-          <td className={cell}><StatusChip tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.waived && <div className="mt-1 text-xs text-muted-foreground">{t("Switched to another relay; the student was not charged")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
+      {detail && <Table busy={busy} numbers={[4, 5, 6, 7, 8]} columns={[t("Time"), t("Student"), t("Model"), t("Status"), t("Input tokens"), t("Output tokens"), t("Held points"), t("Points consumed"), t("Cost (CNY)")]}>
+        {detail.items.map(item => <tr className={TABLE_ROW} key={item.attempt_id}>
+          <td className={`${cell} whitespace-nowrap`}>{time(item.created_at)}</td>
+          <td className={nameCell}>{item.username ?? item.account_id}</td>
+          <td className={nameCell}>{item.model_name}<div className="text-xs text-muted-foreground">{item.relay_name}</div></td>
+          <td className={`${cell} min-w-[6rem]`}><StatusChip className="whitespace-nowrap" tone={statusTone[item.status]}>{t(statusLabel[item.status])}</StatusChip>{item.manual_action && <div className="mt-1 text-xs text-muted-foreground">{t("Resolved manually")}</div>}{item.waived && <div className="mt-1 text-xs text-muted-foreground">{t("Switched to another relay; the student was not charged")}</div>}{item.pending_reason && <div className="mt-1 text-xs text-muted-foreground"><ReasonText code={item.pending_reason} /></div>}</td>
           <td className={`${cell} tabular-nums`}>{item.input_tokens?.toLocaleString() ?? "—"}</td>
           <td className={`${cell} tabular-nums`}>{item.output_tokens?.toLocaleString() ?? "—"}</td>
           <td className={`${cell} tabular-nums`}>{formatPoints(item.upper_bound_units)}</td>
@@ -277,23 +278,21 @@ export function UsagePanel() {
         <span className="tabular-nums">{detail.total ? `${offset + 1}–${Math.min(offset + PAGE, detail.total)} / ${detail.total}` : "0"}</span>
         <Button size="sm" variant="secondary" disabled={busy || offset + PAGE >= detail.total} onClick={() => setOffset(offset + PAGE)}>{t("Next page")}</Button>
       </div>}
-    </div>
-    <div className="space-y-3 pt-3">
-      <h2 className={SECTION_TITLE}>{t("Relay status")}</h2>
-      <p className={META_TEXT}>{t("Read from this backend process's memory: cleared on restart and accurate only with a single process.")}</p>
+    </div></SettingSection>
+    <SettingSection title={t("Relay status")} description={t("Read from this backend process's memory: cleared on restart and accurate only with a single process.")}><div className={SECTION_BODY}>
       {first && <Skeleton className="h-28 rounded-xl" />}
-      {relays && !relays.length ? <EmptyState title={t("No relay calls since the last restart")} /> : relays && <Table busy={busy} columns={[t("Relay"), t("Model"), t("Balance"), t("Availability"), t("Average time"), t("Failures in a row")]}>
-        {relays.map(row => <tr key={`${row.profile_id}:${row.model_id}`}>
-          <td className={`${cell} break-all`}>{row.relay_name}</td>
-          <td className={`${cell} break-all`}>{row.model_name}</td>
+      {relays && !relays.length ? <EmptyState title={t("No relay calls since the last restart")} /> : relays && <Table busy={busy} numbers={[2, 4, 5]} columns={[t("Relay"), t("Model"), t("Balance"), t("Availability"), t("Average time"), t("Failures in a row")]}>
+        {relays.map(row => <tr className={TABLE_ROW} key={`${row.profile_id}:${row.model_id}`}>
+          <td className={nameCell}>{row.relay_name}</td>
+          <td className={nameCell}>{row.model_name}</td>
           <td className={`${cell} tabular-nums`}>{row.balance_ratio == null ? "—" : `${Math.round(row.balance_ratio * 100)}%`}</td>
           <td className={cell}>{row.unavailable_seconds > 0
             ? <StatusChip tone="warning">{t(`Relay paused: ${row.unavailable_reason ?? "unknown"}`)} · {Math.ceil(row.unavailable_seconds)}s</StatusChip>
-            : <StatusChip tone="success">{t("Available")}</StatusChip>}</td>
+            : <StatusChip className="whitespace-nowrap" tone="success">{t("Available")}</StatusChip>}</td>
           <td className={`${cell} tabular-nums`}>{row.average_seconds == null ? "—" : `${row.average_seconds.toFixed(1)}s (${row.samples})`}</td>
           <td className={`${cell} tabular-nums`}>{row.consecutive_failures}</td>
         </tr>)}
       </Table>}
-    </div>
+    </div></SettingSection>
   </section>;
 }

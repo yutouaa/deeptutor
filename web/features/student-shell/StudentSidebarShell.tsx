@@ -356,7 +356,7 @@ export function StudentSidebarShell({
           aria-hidden
           onClick={close}
           className={cn(
-            "fixed inset-0 z-40 bg-black/40 transition-opacity duration-200 ease-out",
+            "fixed inset-0 z-40 bg-[var(--overlay)] transition-opacity duration-200 ease-out",
             overlayOpen ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />

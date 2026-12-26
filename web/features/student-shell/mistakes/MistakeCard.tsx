@@ -276,7 +276,7 @@ export const MistakeCard = memo(function MistakeCard({
           onClick={() => onDelete(entry)}
           disabled={busy}
           aria-label={t("Delete")}
-          className={cn(ACTION, "is-icon ml-auto hover:text-destructive [@media(hover:none)]:min-w-11")}
+          className={cn(ACTION, "is-icon ml-auto hover:!text-destructive [@media(hover:none)]:min-w-11")}
         >
           <Trash2 className="h-4 w-4" aria-hidden />
         </button>

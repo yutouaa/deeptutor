@@ -51,10 +51,6 @@ export const OWN_PAGES = [
 export const NOT_YET = [
   `app/(admin)/admin/users/${CODE}`,
   `features/admin-users/${CODE}`,
-  `features/admin-data/${CODE}`,
-  `features/admin-experience/${CODE}`,
-  `features/admin-server/${CODE}`,
-  "components/admin/RangeButtons.tsx",
 ];
 
 /** 后台页面有多宽由 `AdminShell` 一处定，页面自己不写。 */

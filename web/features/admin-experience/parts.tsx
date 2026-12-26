@@ -1,12 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Figures, MoreDetails, TEXT_LINK } from "@/components/ui/page-kit";
 import { momentHref } from "@/features/admin-server/model";
 import { formatWhen } from "@/features/wechat/copy";
-import { META_TEXT } from "@/features/wechat/ui";
-import { cn } from "@/shared/ui";
 import type { ExperienceNumbers, StudentExperience } from "./api";
 import { modeLabel, percentText, troubleText, waitText } from "./model";
 
@@ -22,23 +20,7 @@ export function ExperienceNumbersRow({ numbers }: { numbers: ExperienceNumbers }
     { label: t("Longest wait"), value: waitText(t, numbers.slowest_wait_seconds) },
     { label: t("Cache hits"), value: percentText(numbers.cache_hit_rate) },
   ];
-  return (
-    <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5">
-      {items.map((item) => (
-        <div key={item.label} className="min-w-0">
-          <dt className={META_TEXT}>{item.label}</dt>
-          <dd
-            className={cn(
-              "text-[14px] font-medium tabular-nums",
-              item.bad ? "text-[var(--destructive)]" : "text-[var(--foreground)]",
-            )}
-          >
-            {item.value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <Figures small items={items} className="grid-cols-3 gap-x-4 gap-y-3 sm:grid-cols-5" />;
 }
 
 /** 没答成和等得久的那几次，点开才看；一次都没有就什么也不显示。 */
@@ -46,14 +28,7 @@ export function TroubledQuestions({ student }: { student: StudentExperience }) {
   const { t, i18n } = useTranslation();
   if (student.troubles.length === 0) return null;
   return (
-    <details className="group">
-      <summary
-        className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden"
-        aria-label={t("Which questions of {{name}}", { name: student.username })}
-      >
-        {t("Which questions")}
-        <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-      </summary>
+    <MoreDetails label={t("Which questions")} ariaLabel={t("Which questions of {{name}}", { name: student.username })}>
       <ul className="mt-1 grid gap-1.5">
         {student.troubles.map((question) => (
           <li
@@ -66,13 +41,13 @@ export function TroubledQuestions({ student }: { student: StudentExperience }) {
             {question.relays > 1 ? <span>{t("switched relay")}</span> : null}
             <Link
               href={momentHref(question.started_at, question.wait_seconds ?? question.total_seconds ?? 0)}
-              className="underline underline-offset-2 hover:text-[var(--foreground)] [@media(hover:none)]:-my-3 [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center"
+              className={TEXT_LINK}
             >
               {t("Server at that time")}
             </Link>
           </li>
         ))}
       </ul>
-    </details>
+    </MoreDetails>
   );
 }

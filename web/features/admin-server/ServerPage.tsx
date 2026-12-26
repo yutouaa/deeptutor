@@ -1,15 +1,23 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { RangeButtons } from "@/components/admin/RangeButtons";
-import { SettingsPageHeader } from "@/components/settings/shared";
-import { ExportButton, LoadFailure, RefreshButton } from "@/features/admin-data/parts";
+import {
+  HAIRLINE,
+  META_TEXT,
+  MoreDetails,
+  RefreshButton,
+  SECTION_FRAME,
+  SECTION_TITLE,
+  SegmentedButtons,
+  SettingsPageHeader,
+  TEXT_LINK,
+} from "@/components/ui/page-kit";
+import { ExportButton, LoadFailure } from "@/features/admin-data/parts";
 import { useReport } from "@/features/admin-data/use-report";
 import { intlLocale } from "@/features/student-shell/quota-copy";
-import { META_TEXT } from "@/features/wechat/ui";
 import { cn, IconButton, InlineAlert, Skeleton } from "@/shared/ui";
 import { downloadServerWorkbook, fetchMoment, fetchServerLoad, type LoadIncident, type LoadPoint, type ServerLoad, type ServerMoment } from "./api";
 import { IncidentList } from "./IncidentList";
@@ -46,15 +54,14 @@ function MomentPanel({ now, view, onClose, onZoom }: { now: ServerMoment | null;
   return <NowPanel now={now} />;
 }
 
-const PANEL = "min-w-0 border-t border-border px-4 py-4 sm:px-5 xl:border-l xl:border-t-0";
-const PANEL_TITLE = "text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]";
+const PANEL = cn(HAIRLINE, "min-w-0 px-4 py-4 md:px-5 xl:border-l xl:border-t-0");
 
 function NowPanel({ now }: { now: ServerMoment | null }) {
   const { t, i18n } = useTranslation();
   if (!now?.sample) return null;
   return (
     <section aria-label={t("Right now")} className={PANEL}>
-      <h2 className={PANEL_TITLE}>{t("Right now")}</h2>
+      <h2 className={SECTION_TITLE}>{t("Right now")}</h2>
       <p className={cn(META_TEXT, "mb-4 tabular-nums")}>
         {t("The last 10 seconds, {{at}}. {{cores}} CPU cores.", {
           at: clock(now.at, intlLocale(i18n.language), "second"),
@@ -79,7 +86,7 @@ function PickedMoment({ view, onClose, onZoom }: { view: ServerView & { at: stri
     <section aria-label={t("What was going on")} className={PANEL} aria-busy={loading || undefined}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className={cn(PANEL_TITLE, "tabular-nums")}>
+          <h2 className={cn(SECTION_TITLE, "tabular-nums")}>
             {summary
               ? t("{{from}} to {{to}}", { from: clock(data.at, locale, "day"), to: clock(Date.parse(data.at) + data.seconds * 1000, locale, "minute") })
               : clock(data?.at ?? view.at, locale, "full")}
@@ -92,7 +99,7 @@ function PickedMoment({ view, onClose, onZoom }: { view: ServerView & { at: stri
                 : t("The 10 seconds before this time.")}
           </p>
           {view.range === "hour" || !data ? null : (
-            <button type="button" onClick={() => onZoom(data.at)} className="min-h-11 text-[12.5px] font-medium text-[var(--foreground)] underline underline-offset-2 sm:[@media(hover:hover)]:min-h-8">
+            <button type="button" onClick={() => onZoom(data.at)} className={cn(TEXT_LINK, "mt-1")}>
               {t("See this hour")}
             </button>
           )}
@@ -120,13 +127,9 @@ function Table({ load }: { load: ServerLoad }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <details className="group" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-[12.5px] font-medium text-[var(--foreground)] sm:[@media(hover:hover)]:min-h-8 [&::-webkit-details-marker]:hidden">
-        {t("View as a table")}
-        <ChevronDown aria-hidden className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-      </summary>
+    <MoreDetails label={t("View as a table")} onToggle={setOpen}>
       {open ? <LoadTable load={load} /> : null}
-    </details>
+    </MoreDetails>
   );
 }
 
@@ -142,10 +145,11 @@ function WindowBar({ load, view, change }: { load: ServerLoad | null; view: Serv
   }
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <RangeButtons
+      <SegmentedButtons
+        label={t("Time range")}
         options={RANGES.map((range) => ({ value: range.value, label: t(range.label) }))}
         value={view.range}
-        onChoose={(range) => change({ range })}
+        onChange={(range) => change({ range })}
       />
       <div className="flex min-w-0 items-center gap-0.5">
         <IconButton
@@ -173,7 +177,7 @@ function WindowBar({ load, view, change }: { load: ServerLoad | null; view: Serv
           <button
             type="button"
             onClick={() => change({ until: null, at: null, seconds: 0 })}
-            className="min-h-11 whitespace-nowrap px-1.5 text-[12.5px] font-medium text-[var(--foreground)] underline underline-offset-2 sm:[@media(hover:hover)]:min-h-8"
+            className={cn(TEXT_LINK, "whitespace-nowrap px-1.5")}
           >
             {t("Back to now")}
           </button>
@@ -231,20 +235,20 @@ export function ServerPage() {
       <WindowBar load={data} view={view} change={change} />
       {!data && loading ? (
         <div role="status" className="grid gap-4">
-          <Skeleton className="h-[520px] rounded-2xl" />
+          <Skeleton className="h-[520px] rounded-xl" />
           <span className="sr-only">{t("Loading…")}</span>
         </div>
       ) : null}
       {data ? (
         <div className={cn("transition-opacity", (loading || Boolean(error)) && "opacity-60")} aria-busy={loading || undefined}>
-          <section data-server-charts aria-label={t("Server charts")} className="mb-4 scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card">
+          <section data-server-charts aria-label={t("Server charts")} className={cn(SECTION_FRAME, "mb-4 scroll-mt-4 overflow-hidden")}>
             <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_350px]">
               {recorded ? (
                 <div className="min-w-0 px-3 pb-3 pt-4 sm:px-5">
                   <LoadCharts load={data} picked={view.at ? Date.parse(view.at) : null} onPick={pick} />
                 </div>
               ) : (
-                <p className={cn(META_TEXT, "px-4 py-16 text-center sm:px-5")}>
+                <p className={cn(META_TEXT, "px-4 py-16 text-center md:px-5")}>
                   {data.recording_since ? t("Nothing was recorded in this period.") : t("Nothing has been recorded yet. The first numbers appear about 10 seconds after the backend starts.")}
                 </p>
               )}
@@ -255,7 +259,7 @@ export function ServerPage() {
                 onZoom={(at) => change(hourAround(at))}
               />
             </div>
-            <div className="border-t border-border px-4 py-3 sm:px-5">
+            <div className={cn(HAIRLINE, "px-4 py-3 md:px-5")}>
               <p className={META_TEXT}>
                 {t("Tap any time on the charts to see what was going on. All percentages are of the whole machine. A stall is how long the backend did nothing at all; above 1 second people notice. Details are kept for 7 days, 5-minute summaries for 60 days, stalls and trouble for 90 days.")}
               </p>
