@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrangeStages, groupByStage } from "@/features/admin-users/stages";
+import { arrangeStages, groupByStage, layoutShape, type StageLayout } from "@/features/admin-users/stages";
 import { UsersList } from "@/features/admin-users/UsersList";
 import type { UserRecord } from "@/lib/admin-api";
 
@@ -13,6 +13,8 @@ vi.mock("react-i18next", () => ({
     t: (key: string, options?: Record<string, string>) => key.replace(/\{\{(\w+)\}\}/g, (_all, name) => options?.[name] ?? ""),
   }),
 }));
+vi.mock("@/features/multi-user/components/GrantEditor", () => ({ GrantEditor: () => null }));
+vi.mock("@/features/multi-user/components/BookPermissionEditor", () => ({ BookPermissionEditor: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }) }));
 
 function user(username: string, grade: number | null, extra: Partial<UserRecord> = {}): UserRecord {
@@ -65,6 +67,38 @@ describe("arrangeStages", () => {
   it("gives a stage much bigger than the others two columns", () => {
     expect(arrange([2, 17, 5, 2], 3)).toEqual({ tracks: 3, columns: [[1, "primary+senior+none"], [2, "junior"]] });
     expect(arrange([17, 2, 5, 0], 3)).toEqual({ tracks: 3, columns: [[2, "primary"], [1, "junior+senior"]] });
+    // 只有两栏时，人最多的那一片自己占一栏。
+    expect(arrange([3, 3, 20, 0], 2)).toEqual({ tracks: 2, columns: [[1, "primary+junior"], [1, "senior"]] });
+  });
+
+  it("does not leave two columns empty under a long list of students with no grade yet", () => {
+    expect(arrange([3, 3, 3, 8], 3)).toEqual({ tracks: 3, columns: [[3, "primary+junior+senior+none"]] });
+  });
+
+  it("keeps the panels where they are while grades are filled in one after another", () => {
+    // 刚批量导入 20 个学生，都没有年级；一个接一个地填。
+    for (const room of [2, 3]) {
+      const counts = [6, 6, 6, 6];
+      let shown: StageLayout | undefined;
+      const shapes: string[] = [];
+      for (let step = 0; counts[3] > 0; step++) {
+        shown = arrangeStages(groupByStage(students(...counts)), room, shown);
+        shapes.push(layoutShape(shown));
+        counts[3] -= 1;
+        counts[step % 3] += 1;
+      }
+      expect(new Set(shapes).size).toBe(1);
+      // 不看上一次的话会换来换去：这一条盯的是「记得上一次」。
+      expect(shown!.columns.flatMap((column) => column.groups.flatMap((group) => group.users))).toHaveLength(24);
+    }
+  });
+
+  it("does change the arrangement when that is clearly shorter, or when the window or the groups change", () => {
+    const before = arrangeStages(groupByStage(students(6, 6, 6)), 3);
+    expect(layoutShape(arrangeStages(groupByStage(students(6, 30, 6)), 3, before))).not.toBe(layoutShape(before));
+    expect(arrangeStages(groupByStage(students(6, 6, 6)), 2, before).tracks).toBe(2);
+    const fewer = arrangeStages(groupByStage(students(6, 6, 0)), 3, before);
+    expect(fewer.columns.flatMap((column) => column.groups.map((group) => group.id))).toEqual(["primary", "junior"]);
   });
 
   it("uses the whole width when only one stage is left, as after a search", () => {
@@ -95,8 +129,12 @@ const PEOPLE = [
 ];
 const nothing = () => undefined;
 
-function List() {
-  const [users, setUsers] = useState(PEOPLE);
+function List({ people = PEOPLE, expandedUserId = null, onToggleExpand = nothing }: {
+  people?: UserRecord[];
+  expandedUserId?: string | null;
+  onToggleExpand?: (id: string) => void;
+}) {
+  const [users, setUsers] = useState(people);
   return (
     <UsersList
       allUsers={users}
@@ -105,11 +143,11 @@ function List() {
       selecting={false}
       selected={new Set()}
       enabling={[]}
-      expandedUserId={null}
+      expandedUserId={expandedUserId}
       editorRound={0}
       lang="en"
       onToggleSelect={nothing}
-      onToggleExpand={nothing}
+      onToggleExpand={onToggleExpand}
       onParentLink={nothing}
       onResetPassword={nothing}
       onEnable={nothing}
@@ -131,6 +169,18 @@ const panels = () =>
     ]),
   );
 
+/** 窗口多宽、是不是要少一点动画。 */
+function screenOf(width: number, reducedMotion = false) {
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const from = /min-width: (\d+)px/.exec(query);
+    return {
+      matches: from ? width >= Number(from[1]) : query.includes("reduced-motion") && reducedMotion,
+      addEventListener: nothing,
+      removeEventListener: nothing,
+    };
+  });
+}
+
 describe("the list on the page", () => {
   const animate = vi.fn();
   beforeEach(() => {
@@ -141,6 +191,7 @@ describe("the list on the page", () => {
     cleanup();
     delete (Element.prototype as Partial<Element>).animate;
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("names each group, and keeps accounts that are not students in one of their own at the end", () => {
@@ -149,37 +200,69 @@ describe("the list on the page", () => {
     expect(screen.getAllByRole("region").at(-1)).toHaveAccessibleName("Other accounts");
   });
 
+  it.each([
+    [390, "grid-cols-1", ""],
+    [820, "grid-cols-2", ""],
+    [1440, "grid-cols-3", "col-span-2"],
+  ])("puts the panels side by side as the window allows (%i)", (width, tracks, span) => {
+    screenOf(width);
+    render(<List people={students(2, 17, 5)} />);
+    const column = screen.getByRole("region", { name: "初中" }).parentElement!;
+    expect(column.parentElement).toHaveClass(tracks);
+    expect([...column.classList].filter((name) => name.startsWith("col-span")).join()).toBe(span);
+  });
+
   it("moves a student to the new group when the grade changes, and keeps the keyboard on that field", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
     render(<List />);
     const field = screen.getByLabelText("Grade of lihua");
-    field.focus();
+    act(() => field.focus());
     fireEvent.change(field, { target: { value: "9" } });
     expect(panels()).toEqual({ 初中: ["xiaoming", "lihua"], "Other accounts": ["wang", "admin"] });
     expect(screen.getByLabelText("Grade of lihua")).toHaveFocus();
+    // 用键盘的人接着还要按，新地方要在屏幕上。
+    expect(scroll.mock.contexts).toEqual([screen.getByLabelText("Grade of lihua").closest("li")]);
   });
 
-  it("slides the cards there, unless the reader asked for less motion", () => {
-    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect");
-    let top = 0;
-    // 每量一次都换个地方，好让每张卡片都算「挪过」。
-    rect.mockImplementation(() => ({ left: 0, top: (top += 10) }) as DOMRect);
-    const { unmount } = render(<List />);
-    fireEvent.change(screen.getByLabelText("Grade of lihua"), { target: { value: "9" } });
-    expect(animate).toHaveBeenCalled();
-    unmount();
+  it("slides the card from where it was, less what its panel already moves", () => {
+    // 位置照着页面算：每一片隔 100，片里每个人隔 10。
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const panel = this.closest("section");
+      const row = this.closest("li");
+      const top = 100 * screen.getAllByRole("region").indexOf(panel!) + (row ? 10 * (1 + [...row.parentElement!.children].indexOf(row)) : 0);
+      return { left: 0, top } as DOMRect;
+    });
+    render(<List people={[user("xiaoming", 8), user("dabao", 11), user("lihua", null)]} />);
+    // 初中 0、高中 100、没选年级 200；lihua 在 210。选了小学，多出一片排在最前面。
+    fireEvent.change(screen.getByLabelText("Grade of lihua"), { target: { value: "3" } });
+    const slides = Object.fromEntries(
+      animate.mock.contexts.map((node, index) => [(node as HTMLElement).dataset.glide, animate.mock.calls[index][0]]),
+    );
+    // 小学那一片是新的，淡入；里面的人从 210 滑到 10。
+    expect(slides["stage:primary"]).toEqual({ opacity: [0, 1] });
+    expect(slides.lihua.transform).toEqual(["translate(0px, 200px)", "none"]);
+    // 初中整片往下挪了 100，里面的人跟着走，不再各滑一次。
+    expect(slides["stage:junior"].transform).toEqual(["translate(0px, -100px)", "none"]);
+    expect(slides.xiaoming).toBeUndefined();
+  });
 
-    animate.mockReset();
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("reduced-motion"),
-      addEventListener: nothing,
-      removeEventListener: nothing,
-      addListener: nothing,
-      removeListener: nothing,
-    }));
+  it("goes straight there when the reader asked for less motion", () => {
+    screenOf(390, true);
     render(<List />);
     fireEvent.change(screen.getByLabelText("Grade of lihua"), { target: { value: "9" } });
     expect(panels()["初中"]).toEqual(["xiaoming", "lihua"]);
     expect(animate).not.toHaveBeenCalled();
-    rect.mockRestore();
+  });
+
+  it("says whose settings are open, marks that card, and closes them again", () => {
+    const close = vi.fn();
+    render(<List expandedUserId="id-wang" onToggleExpand={close} />);
+    const settings = screen.getByRole("listitem", { name: "Manage assignments: wang" });
+    expect(within(settings).getByText("Manage assignments: wang")).toBeVisible();
+    expect(settings.previousElementSibling).toHaveAttribute("data-glide", "wang");
+    expect(settings.previousElementSibling!.className).not.toBe(screen.getByText("admin").closest("li")!.className);
+    fireEvent.click(within(settings).getByRole("button", { name: "Close" }));
+    expect(close).toHaveBeenCalledWith("id-wang");
   });
 });

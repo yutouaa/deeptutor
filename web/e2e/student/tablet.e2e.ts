@@ -104,7 +104,7 @@ test.describe("平板：管理员", () => {
       test.use({ viewport, hasTouch: true, isMobile: true });
 
       test(`${name}拿时用户名单不用左右拖，每个操作都看得全、点得到`, async ({ page }) => {
-        const student = await createStudent({ passwordChanged: true });
+        const student = await createStudent({ passwordChanged: true, grade: 8 });
         await signInAdminByApi(page);
         await page.goto("/admin/users");
         const row = page.getByRole("listitem").filter({ hasText: student.username });
@@ -122,9 +122,9 @@ test.describe("平板：管理员", () => {
           }),
         ).toBe(true);
 
-        // 年级看得见选的是哪个，不是只露一个字；和「⋯」都够手指点。
+        // 年级看得见选的是哪个；和「⋯」都够手指点。
+        await expect(row.getByText("初二", { exact: true }).first()).toBeVisible();
         const grade = row.getByLabel(`Grade of ${student.username}`);
-        expect((await grade.boundingBox())!.width).toBeGreaterThanOrEqual(60);
         const more = row.getByRole("button", { name: `More actions for ${student.username}` });
         for (const target of [grade, more]) {
           const box = (await target.boundingBox())!;

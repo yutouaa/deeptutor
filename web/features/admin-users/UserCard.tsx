@@ -23,6 +23,8 @@ export interface UserCardProps extends UserActionHandlers {
   /** 点了「选择」：整张卡片变成一个勾选框，操作先收起来。 */
   selecting: boolean;
   selected: boolean;
+  /** 这个人的设置正开着（见 `UsersList`）：卡片换成浅底，看得出下面那块是谁的。 */
+  expanded: boolean;
   /** 恢复这个账号的请求还没回来。 */
   enabling: boolean;
   lang: Language;
@@ -36,6 +38,7 @@ export const UserCard = memo(function UserCard({
   isSelf,
   selecting,
   selected,
+  expanded,
   enabling,
   lang,
   onToggleSelect,
@@ -49,8 +52,8 @@ export const UserCard = memo(function UserCard({
     <li
       data-glide={user.username}
       className={cn(
-        listCardClass(selecting && selected),
-        "group/card relative grid min-h-16 grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-2 pl-3 pr-2 [@media(hover:none)]:min-h-20 [@media(hover:none)]:pr-1",
+        listCardClass(selecting ? selected : expanded),
+        "group/card relative grid min-h-16 grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-2 pl-3 pr-2 [@media(hover:none)]:min-h-20 [@media(hover:none)]:py-4 [@media(hover:none)]:pr-1",
       )}
     >
       {selecting && (
@@ -79,7 +82,7 @@ export const UserCard = memo(function UserCard({
             {user.id && user.role !== "admin" && !selecting ? (
               <Link
                 href={studentDataPath(user.id)}
-                // 手指点的设备上卡片有 80 高：上半截归名字，下半截归年级，互相不压着。
+                // 手指点的设备上卡片至少 80 高：上半截归名字，下半截归年级，互相不压着，也不伸到别的卡片上。
                 className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] [@media(hover:hover)]:hover:underline [@media(hover:none)]:-mt-[22px] [@media(hover:none)]:inline-block [@media(hover:none)]:pt-[22px]"
               >
                 <BreakableName name={user.username} />
@@ -96,7 +99,7 @@ export const UserCard = memo(function UserCard({
             </span>
           )}
         </div>
-        <div className={cn("flex items-center gap-x-2.5 text-[13px] leading-5 text-[var(--muted-foreground)]", selecting && "flex-wrap")}>
+        <div className={cn("flex items-center gap-x-2.5 text-[13px] leading-5 text-[var(--muted-foreground)] [@media(hover:none)]:flex-wrap", selecting && "flex-wrap")}>
           {user.preset !== "student" ? (
             <span>
               {[user.preset && presetLabel(t, user.preset), user.book_permission ? t("Configured") : t("Not configured")]
@@ -114,7 +117,7 @@ export const UserCard = memo(function UserCard({
             className={cn(
               "min-w-0 text-xs leading-5",
               !selecting &&
-                "truncate transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]/card:opacity-100",
+                "transition-opacity [@media(hover:hover)]:truncate [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]/card:opacity-100",
             )}
           >
             {t("Joined {{date}}", { date: formatJoinedDay(user.created_at, lang) })}
@@ -152,7 +155,7 @@ function CheckMark({ checked, disabled }: { checked: boolean; disabled: boolean 
         className={cn(
           "grid h-[22px] w-[22px] place-items-center rounded-full transition-colors",
           checked
-            ? "bg-[var(--primary)] text-[var(--primary-foreground)] forced-colors:bg-[Highlight]"
+            ? "bg-[var(--primary)] text-[var(--primary-foreground)] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText]"
             : "border-[1.5px] border-[color-mix(in_srgb,var(--muted-foreground)_80%,transparent)]",
         )}
       >
@@ -178,7 +181,7 @@ function GradeField({
   return (
     <span
       className={cn(
-        "relative inline-flex shrink-0 items-center gap-1 whitespace-nowrap transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)]",
+        "relative inline-flex shrink-0 items-center gap-1 whitespace-nowrap transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--ring)] forced-colors:has-[:focus-visible]:outline forced-colors:has-[:focus-visible]:outline-2",
         label
           ? "-mx-1.5 rounded-md px-1.5 [@media(hover:hover)]:hover:bg-[var(--accent)] [@media(hover:hover)]:hover:text-[var(--foreground)]"
           : "rounded-full bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] px-2.5 text-[12.5px] text-[var(--foreground)] [@media(hover:hover)]:hover:bg-[color-mix(in_srgb,var(--foreground)_10%,transparent)]",

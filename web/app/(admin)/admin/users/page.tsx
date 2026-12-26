@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, RefreshCw, Search, Trash2, Upload, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -57,11 +57,16 @@ export default function AdminUsersPage() {
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
   const [parentLinkTarget, setParentLinkTarget] = useState<UserRecord | null>(null);
 
+  /** 每个人在服务器上存着的年级，只记改过的（见 `handleSetGrade`）。 */
+  const savedGrades = useRef(new Map<string, number | null>());
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      setUsers(await listUsers());
+      const latest = await listUsers();
+      savedGrades.current.clear();
+      setUsers(latest);
     } catch {
       setError(t("Failed to load users"));
     } finally {
@@ -176,16 +181,23 @@ export default function AdminUsersPage() {
     }
   }
 
-  // 年级改了就立刻存；存不上就把原来的年级放回去，不让下拉框和服务器不一致。
+  // 年级改了就立刻存；存不上就放回服务器上有的那个，不让名单和服务器不一致。连着改几次时请求会叠在
+  // 一起，所以「服务器上有的」另外记着，不拿屏幕上还没存好的去顶。
   const handleSetGrade = useCallback(
     async (user: UserRecord, grade: number | null) => {
       setActionError("");
-      const before = user.grade ?? null;
+      const saved = savedGrades.current;
+      if (!saved.has(user.username)) saved.set(user.username, user.grade ?? null);
       setUsers((prev) => prev.map((u) => (u.username === user.username ? { ...u, grade } : u)));
       try {
         await setStudentGrade(user.username, grade);
+        saved.set(user.username, grade);
       } catch (e) {
-        setUsers((prev) => prev.map((u) => (u.username === user.username ? { ...u, grade: before } : u)));
+        const back = saved.get(user.username) ?? null;
+        setUsers((prev) =>
+          // 屏幕上已经是后来选的另一个了，就不动它。
+          prev.map((u) => (u.username === user.username && u.grade === grade ? { ...u, grade: back } : u)),
+        );
         reportError(e instanceof Error ? t(e.message) : t("Failed to save the grade"));
       }
     },

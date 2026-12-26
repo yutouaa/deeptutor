@@ -6,7 +6,9 @@ const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 interface Before {
   moved: string;
+  /** 焦点正在这张卡片上；`keyboard` 是用键盘挪过来的。 */
   focused: boolean;
+  keyboard: boolean;
   spots: Map<string, DOMRect>;
 }
 
@@ -20,12 +22,16 @@ export function useGlide() {
 
   const remember = useCallback((moved: string) => {
     const spots = new Map<string, DOMRect>();
-    let focused = false;
     root.current?.querySelectorAll<HTMLElement>("[data-glide]").forEach((node) => {
       spots.set(node.dataset.glide ?? "", node.getBoundingClientRect());
-      if (node.dataset.glide === moved) focused = node.contains(document.activeElement);
     });
-    before.current = { moved, focused, spots };
+    const active = document.activeElement;
+    before.current = {
+      moved,
+      focused: active?.closest<HTMLElement>("[data-glide]")?.dataset.glide === moved,
+      keyboard: active?.matches(":focus-visible") === true,
+      spots,
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -38,10 +44,16 @@ export function useGlide() {
       const to = node.getBoundingClientRect();
       return from ? { x: from.left - to.left, y: from.top - to.top } : null;
     };
-    root.current.querySelectorAll<HTMLElement>("[data-glide]").forEach((node) => {
-      const isMoved = node.dataset.glide === was.moved;
-      // 换了组，这张卡片是重新画的：键盘焦点跟着它走，不掉回页面开头。
-      if (isMoved && was.focused) node.querySelector("select")?.focus({ preventScroll: true });
+    const cards = [...root.current.querySelectorAll<HTMLElement>("[data-glide]")];
+    const movedCard = cards.find((node) => node.dataset.glide === was.moved);
+    if (movedCard && was.focused) {
+      // 换了组，这张卡片是重新画的：焦点跟着它走，不掉回页面开头。用键盘的人接着还要按，得看得见它；
+      // 用鼠标、手指的人多半去点下一个，页面留在原地。
+      movedCard.querySelector("select")?.focus({ preventScroll: true });
+      if (was.keyboard) movedCard.scrollIntoView?.({ block: "nearest" });
+    }
+    cards.forEach((node) => {
+      const isMoved = node === movedCard;
       if (still || !node.animate) return;
       const own = shift(node);
       if (!own) {

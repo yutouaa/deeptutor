@@ -349,8 +349,8 @@ describe("disabling and enabling an account", () => {
 const PURGE_FAILED =
   "The account was switched off, but some of its chats or photos could not be removed. Check the server log, then delete the account again.";
 
-/** A server with the delete routes; `refuse` answers 500 and leaves the account switched off, as the real one does. */
-function serveDeletes({ refuse }: { refuse?: string } = {}) {
+/** A server with the delete routes; `keep` is the one account a batch cannot delete; `refuse` answers 500 and leaves the account switched off, as the real one does. */
+function serveDeletes({ refuse, keep }: { refuse?: string; keep?: string } = {}) {
   let accounts: Array<Record<string, unknown>> = ACCOUNTS.map((account) => ({ ...account }));
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -367,12 +367,13 @@ function serveDeletes({ refuse }: { refuse?: string } = {}) {
     }
     if (url === "/api/auth/users/batch-delete" && method === "POST") {
       const names: string[] = JSON.parse(String(init?.body)).usernames;
-      accounts = accounts.filter((a) => !names.includes(String(a.username)));
+      const gone = names.filter((name) => name !== keep);
+      accounts = accounts.filter((a) => !gone.includes(String(a.username)));
       return answer(200, {
         ok: true,
-        deleted_count: names.length,
-        failed_count: 0,
-        results: names.map((username) => ({ username, ok: true, error: null })),
+        deleted_count: gone.length,
+        failed_count: names.length - gone.length,
+        results: names.map((username) => ({ username, ok: username !== keep, error: username === keep ? "busy" : null })),
       });
     }
     return answer(404, {});
@@ -449,7 +450,59 @@ describe("deleting an account", () => {
   });
 });
 
+describe("deleting several accounts", () => {
+  async function deleteBoth() {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    fireEvent.click(screen.getByLabelText("Select xiaoming"));
+    fireEvent.click(screen.getByLabelText("Select wang"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("alertdialog")).getAllByRole("button").at(-1)!);
+    });
+  }
+
+  it("ends choosing once all of them are gone", async () => {
+    serveDeletes();
+    await deleteBoth();
+    expect(screen.queryByText("xiaoming")).toBeNull();
+    expect(screen.queryByText("wang")).toBeNull();
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  });
+
+  it("keeps the one that could not be deleted ticked, and names it", async () => {
+    serveDeletes({ keep: "wang" });
+    await deleteBoth();
+    expect(screen.queryByText("xiaoming")).toBeNull();
+    expect(screen.getByLabelText("Select wang")).toBeChecked();
+    expect(screen.getByRole("alert")).toHaveTextContent("1 users could not be deleted: wang");
+  });
+});
+
 describe("the account list", () => {
+  it("writes how many accounts there are, how many a search found, and says so when it found none", async () => {
+    await mount();
+    expect(screen.getByText("3 users, 1 disabled")).toBeVisible();
+    const search = (value: string) => fireEvent.change(screen.getByLabelText("Search users"), { target: { value } });
+    search("xiao");
+    expect(screen.getByText(/^\d of 3 users$/)).toBeVisible();
+    search("nobody");
+    expect(screen.getByText("0 of 3 users")).toBeVisible();
+    expect(screen.queryAllByRole("listitem")).toEqual([]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear search" }).at(-1)!);
+    expect(screen.getByText("xiaoming")).toBeVisible();
+  });
+
+  it("does not leave the page from a name while accounts are being ticked", async () => {
+    await mount();
+    expect(screen.getByRole("link", { name: "xiaoming" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(screen.queryByRole("link", { name: "xiaoming" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("link", { name: "xiaoming" })).toBeInTheDocument();
+  });
+
+
   it("stays on screen with its search and selection while it is read again, but cannot be acted on", async () => {
     await mount();
     fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "xiao" } });

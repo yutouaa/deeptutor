@@ -7400,7 +7400,6 @@
   "This account has been disabled. Please contact the administrator.": "该账号已停用，请联系管理员。",
   "Account disabled": "已停用",
   "Reset password": "重置密码",
-  "Reset password for {{username}}": "重置 {{username}} 的密码",
   "New password (≥ 8 chars)": "新密码（至少 8 个字符）",
   "Their current logins end right away, and they will set a new password the next time they sign in.": "这个账号现在所有已登录的设备会立刻退出，对方下次登录时要先设一个新密码。",
   "Password reset": "密码已重置",
@@ -7409,8 +7408,6 @@
   "Failed to reset password": "重置密码失败",
   "Failed to update the account": "更新账号失败",
   "Disable account": "停用账号",
-  "Disable {{username}}": "停用 {{username}}",
-  "Enable {{username}}": "启用 {{username}}",
   "Disabling…": "正在停用…",
   "{{username}} will not be able to sign in, and devices that are signed in are signed out right away. Their data and plan are kept, and you can enable the account again at any time.": "{{username}} 将无法登录，已登录的设备会立刻退出。聊天记录和套餐都保留，随时可以再启用。",
   "Your DeepTutor password has been reset.": "你的 DeepTutor 密码已重置。",
@@ -7763,7 +7760,6 @@
   "Cannot open this right now": "暂时打不开",
   "Please try again in a moment.": "请过一会儿再试。",
   "Parent link": "家长链接",
-  "Parent link of {{username}}": "{{username}} 的家长链接",
   "Create parent link": "生成家长链接",
   "Give a parent a link and they can see how many questions {{username}} asks each day, how many practice questions were right on the first try, how often a full solution was opened and how much of the quota is used. They need no account and cannot see chats or photos.": "给家长一个链接，家长不用账号就能看到 {{username}} 每天问了几次、独立做对几道练习题、看了几次完整解答、额度用了多少，看不到聊天内容和照片。",
   "Anyone who has the link can open it, so send it only to the parent.": "谁拿到链接谁就能打开，只发给家长本人。",
@@ -8023,5 +8019,7 @@
   "Student learning notes": "学生的学习情况",
   "Sums up what each student finds hard from their recent questions and practice. It uses the student's points; a model outside their plan is replaced by their plan's default.": "从每个学生最近的提问和练习里，整理他的薄弱点和常错题型。扣学生自己的点数；选的模型不在他的套餐里时，用套餐的默认模型。",
   "Other accounts": "其他账号",
-  "Choose a grade": "选年级"
+  "Choose a grade": "选年级",
+  "Manage assignments: {{username}}": "管理分配：{{username}}",
+  "Make a new link?": "重新生成链接？"
 }

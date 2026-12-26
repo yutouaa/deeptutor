@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useMemo } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
+import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { ListGroup } from "@/components/admin/AdminList";
+import { ListGroup, ToolbarButton } from "@/components/admin/AdminList";
 import { GrantEditor } from "@/features/multi-user/components/GrantEditor";
 import { BookPermissionEditor } from "@/features/multi-user/components/BookPermissionEditor";
 import { LearnerProfileEditor } from "@/features/multi-user/components/LearnerProfileEditor";
@@ -10,7 +11,7 @@ import { GuardianRelationshipsEditor } from "@/features/multi-user/components/Gu
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import type { UserRecord } from "@/lib/admin-api";
 import { cn } from "@/shared/ui/styles";
-import { arrangeStages, groupByStage } from "./stages";
+import { arrangeStages, groupByStage, layoutShape, type StageGroup, type StageLayout } from "./stages";
 import { useGlide } from "./use-glide";
 import { UserCard, type UserCardProps } from "./UserCard";
 
@@ -24,7 +25,15 @@ function useListColumns(): 1 | 2 | 3 {
   return three ? 3 : two ? 2 : 1;
 }
 
-export interface UsersListProps extends Omit<UserCardProps, "user" | "isSelf" | "selected" | "enabling"> {
+/** 现在的摆法；只有值得换时才换（见 `arrangeStages`）。 */
+function useStageLayout(groups: StageGroup[], room: number): StageLayout {
+  const [shown, setShown] = useState<StageLayout>();
+  const next = useMemo(() => arrangeStages(groups, room, shown), [groups, room, shown]);
+  if (!shown || layoutShape(shown) !== layoutShape(next)) setShown(next);
+  return next;
+}
+
+export interface UsersListProps extends Omit<UserCardProps, "user" | "isSelf" | "selected" | "enabling" | "expanded"> {
   /** Every account, for the guardian editor's picker. */
   allUsers: UserRecord[];
   /** The accounts to show (already filtered). */
@@ -52,10 +61,8 @@ export function UsersList({
 }: UsersListProps) {
   const { t } = useTranslation();
   const room = useListColumns();
-  const { tracks, columns } = useMemo(
-    () => arrangeStages(groupByStage(rows.filter((user) => user.preset === "student")), room),
-    [rows, room],
-  );
+  const stages = useMemo(() => groupByStage(rows.filter((user) => user.preset === "student")), [rows]);
+  const { tracks, columns } = useStageLayout(stages, room);
   const others = useMemo(() => rows.filter((user) => user.preset !== "student"), [rows]);
   const { root, remember } = useGlide();
   const setGrade = useCallback(
@@ -66,6 +73,7 @@ export function UsersList({
     [onSetGrade, remember],
   );
 
+  const isExpanded = (user: UserRecord) => Boolean(user.id) && user.preset !== "student" && expandedUserId === user.id;
   const card = (user: UserRecord) => (
     <UserCard
       key={user.username}
@@ -73,6 +81,7 @@ export function UsersList({
       isSelf={user.username === currentUser}
       selected={selected.has(user.username)}
       enabling={enabling.includes(user.username)}
+      expanded={isExpanded(user)}
       onSetGrade={setGrade}
       {...cardProps}
     />
@@ -110,9 +119,22 @@ export function UsersList({
           {others.map((user) => (
             <Fragment key={user.username}>
               {card(user)}
-              {Boolean(user.id) && expandedUserId === user.id && (
+              {isExpanded(user) && (
                 // 里面有不换行的长书名、长提示：不用 grid 隔开的话会把整页撑宽。
-                <li key={editorRound} className="col-span-full grid grid-cols-1 overflow-hidden rounded-[14px] bg-[var(--card)]">
+                <li
+                  key={editorRound}
+                  aria-label={t("Manage assignments: {{username}}", { username: user.username })}
+                  className="col-span-full grid grid-cols-1 overflow-hidden rounded-[14px] bg-[var(--card)]"
+                >
+                  {/* 这一块铺在整行下面，上面并排着好几个人：先写清楚是谁的。 */}
+                  <div className="flex items-center justify-between gap-3 pb-1 pl-4 pr-2 pt-2">
+                    <p className="min-w-0 text-[14px] font-medium [overflow-wrap:anywhere]">
+                      {t("Manage assignments: {{username}}", { username: user.username })}
+                    </p>
+                    <ToolbarButton icon={X} onClick={() => cardProps.onToggleExpand(user.id)}>
+                      {t("Close")}
+                    </ToolbarButton>
+                  </div>
                   <GrantEditor key={user.id} userId={user.id} lockLearningPolicy={user.preset === "learner"} />
                   <BookPermissionEditor userId={user.id} />
                   {user.preset === "learner" && (
