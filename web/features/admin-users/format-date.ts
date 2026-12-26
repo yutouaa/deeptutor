@@ -11,3 +11,10 @@ export function formatJoinedDate(iso: string, lang: Language): string {
     return "—";
   }
 }
+
+/** 名单里写的日子：今年的不写年份。 */
+export function formatJoinedDay(iso: string, lang: Language): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime()) || date.getFullYear() !== new Date().getFullYear()) return formatJoinedDate(iso, lang);
+  return formatLocaleDate(date, lang, { month: "short", day: "numeric" });
+}

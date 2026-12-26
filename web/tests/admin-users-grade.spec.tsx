@@ -113,6 +113,43 @@ describe("the grade of a student in the users list", () => {
   });
 });
 
+describe("grades changed faster than the server answers", () => {
+  /** 每个保存请求先不答；`settle(第几个, 成不成)`。 */
+  function holdSaves() {
+    const waiting: Array<(ok: boolean) => void> = [];
+    mocks.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method !== "PUT") return Promise.resolve(answer(200, ACCOUNTS));
+      return new Promise((resolve) =>
+        waiting.push((ok) => resolve(ok ? answer(200, { ok: true }) : answer(500, { detail: "disk full" }))),
+      );
+    });
+    return (index: number, ok: boolean) => act(async () => waiting[index](ok));
+  }
+  const field = () => screen.getByLabelText("Grade of lihua") as HTMLSelectElement;
+  const pick = (value: string) => fireEvent.change(field(), { target: { value } });
+
+  it("goes back to what the server has when all of them fail", async () => {
+    const settle = holdSaves();
+    await mount();
+    pick("1");
+    pick("2");
+    await settle(0, false);
+    expect(field().value).toBe("2");
+    await settle(1, false);
+    expect(field().value).toBe("");
+  });
+
+  it("keeps the later grade that was saved when the earlier request fails", async () => {
+    const settle = holdSaves();
+    await mount();
+    pick("1");
+    pick("2");
+    await settle(1, true);
+    await settle(0, false);
+    expect(field().value).toBe("2");
+  });
+});
+
 describe("the grade when adding a student", () => {
   async function openDialog() {
     await mount();

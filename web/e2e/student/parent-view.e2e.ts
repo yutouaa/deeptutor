@@ -3,6 +3,7 @@ import type { Browser, Page } from "@playwright/test";
 import { WEB_URL } from "./env";
 import { expect, test } from "./fixtures";
 import {
+  chooseRowAction,
   createStudent,
   relayCallsWith,
   signInAdminByApi,
@@ -48,8 +49,8 @@ async function ask(page: Page, token: string, question: string) {
 /** 管理员在用户页打开这个学生的家长链接弹窗。 */
 async function openParentDialog(page: Page, student: Student) {
   await page.goto("/admin/users");
-  await expect(page.getByRole("heading", { name: "User Management" })).toBeVisible();
-  await page.getByRole("button", { name: `Parent link of ${student.username}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Student users" })).toBeVisible();
+  await chooseRowAction(page, student.username, "Parent link");
   return page.getByRole("dialog");
 }
 

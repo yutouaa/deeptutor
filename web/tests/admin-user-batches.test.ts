@@ -7,11 +7,11 @@ const adminApi = readFileSync(
   path.resolve(process.cwd(), "lib/admin-api.ts"),
   "utf8",
 );
-// The page and the components split out of it (table, rows, dialogs) are read as one.
+// The page and the components split out of it (list, cards, dialogs) are read as one.
 const usersPage = [
   "app/(admin)/admin/users/page.tsx",
-  "features/admin-users/UsersTable.tsx",
-  "features/admin-users/UserRow.tsx",
+  "features/admin-users/UsersList.tsx",
+  "features/admin-users/UserCard.tsx",
   "features/admin-users/CreateUserDialog.tsx",
   "features/admin-users/ImportUsersDialog.tsx",
 ]
@@ -42,7 +42,6 @@ test("users page wires CSV import and multi-select deletion", () => {
   assert.match(usersPage, /type="checkbox"/);
   assert.match(usersPage, /disabled=\{isSelf\}/);
   assert.match(usersPage, /setShowBatchDeleteConfirm\(true\)/);
-  assert.match(usersPage, /colSpan=\{7\}/);
 });
 
 test("batch import cannot provision administrators", () => {

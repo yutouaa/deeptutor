@@ -74,8 +74,9 @@ async function openDialog() {
   });
   await screen.findByText("xiaoming");
   await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "More actions for xiaoming" }));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Parent link of xiaoming" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Parent link" }));
   });
   return screen.getByRole("dialog");
 }
@@ -95,8 +96,11 @@ describe("the parent link of a student, as the administrator sees it", () => {
       render(<AdminUsersPage />);
     });
     await screen.findByText("xiaoming");
-    expect(screen.getByRole("button", { name: "Parent link of xiaoming" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Parent link of wang" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for wang" }));
+    expect(screen.getByRole("menuitem", { name: "Reset password" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Parent link" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions for xiaoming" }));
+    expect(screen.getByRole("menuitem", { name: "Parent link" })).toBeTruthy();
   });
 
   it("starts with nothing, makes a link on request and gives the message to send", async () => {

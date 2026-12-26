@@ -198,30 +198,75 @@ describe("the import dialog", () => {
 });
 
 describe("ticking accounts for a batch", () => {
-  it("the header box ticks every account in view and unticks them again", async () => {
+  const startSelecting = async () => {
     await mount();
-    const all = screen.getByLabelText("Select displayed users");
-    fireEvent.click(all);
-    expect(screen.getByText("3 users selected")).toBeInTheDocument();
-    expect(all).toBeChecked();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  };
 
-    fireEvent.click(all);
-    expect(screen.queryByText(/users selected/)).toBeNull();
+  it("puts the rows' actions away while accounts are ticked, and brings them back on Cancel", async () => {
+    await startSelecting();
+    expect(screen.queryByRole("button", { name: "More actions for wang" })).toBeNull();
+    expect(screen.queryByLabelText("Grade of xiaoming")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Select wang"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "More actions for wang" })).toBeInTheDocument();
+    // Starting again starts from nothing ticked.
+    fireEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(screen.getByText("0 users selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
+  });
+
+  it("ticks every account in view at once and unticks them again", async () => {
+    await startSelecting();
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(screen.getByText("3 users selected")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByText("0 users selected")).toBeInTheDocument();
   });
 
   it("only ticks what the search leaves in view", async () => {
-    await mount();
+    await startSelecting();
     fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "xiao" } });
-    fireEvent.click(screen.getByLabelText("Select displayed users"));
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
     expect(screen.getByText("1 users selected")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByLabelText("Search users")).toHaveFocus();
     expect(screen.getByLabelText("Select xiaoming")).toBeChecked();
     expect(screen.getByLabelText("Select lihua")).not.toBeChecked();
   });
 
+  it("clears every tick, also the ones the search hides", async () => {
+    await startSelecting();
+    fireEvent.click(screen.getByLabelText("Select lihua"));
+    fireEvent.click(screen.getByLabelText("Select xiaoming"));
+    fireEvent.change(screen.getByLabelText("Search users"), { target: { value: "xiao" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByText("0 users selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete selected" })).toBeDisabled();
+  });
+
+  it("offers nothing to tick or delete while the list cannot be read, and gives the ticks back after", async () => {
+    await startSelecting();
+    fireEvent.click(screen.getByLabelText("Select wang"));
+    mocks.fetch.mockImplementationOnce(async () => answer(500, {}));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Failed to load users")).toBeInTheDocument();
+    for (const name of ["Delete selected", "Select all", "Cancel"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByLabelText("Select wang")).toBeChecked();
+    expect(screen.getByText("1 users selected")).toBeInTheDocument();
+  });
+
   it("names the ticked accounts in the order they were ticked", async () => {
-    await mount();
+    await startSelecting();
     fireEvent.click(screen.getByLabelText("Select wang"));
     fireEvent.click(screen.getByLabelText("Select xiaoming"));
     fireEvent.click(screen.getByRole("button", { name: "Delete selected" }));
