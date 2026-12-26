@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { momentHref } from "@/features/admin-server/model";
 import { formatWhen } from "@/features/wechat/copy";
 import { META_TEXT } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
@@ -62,6 +64,12 @@ export function TroubledQuestions({ student }: { student: StudentExperience }) {
             <span>{t(modeLabel(question.mode))}</span>
             <span className="text-[var(--foreground)]">{troubleText(t, question)}</span>
             {question.relays > 1 ? <span>{t("switched relay")}</span> : null}
+            <Link
+              href={momentHref(question.started_at, question.wait_seconds ?? question.total_seconds ?? 0)}
+              className="underline underline-offset-2 hover:text-[var(--foreground)] [@media(hover:none)]:-my-3 [@media(hover:none)]:inline-flex [@media(hover:none)]:min-h-11 [@media(hover:none)]:items-center"
+            >
+              {t("Server at that time")}
+            </Link>
           </li>
         ))}
       </ul>

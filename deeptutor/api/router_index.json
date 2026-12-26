@@ -1,5 +1,5 @@
 {
-  "fingerprint": "880b94748b975a76d36ffa55da3db4680acb5dc7451e6de37c64235e4fcc1277",
+  "fingerprint": "04d41680936ea8f76f8e749e1690f6bd80edc71ef658814e9fb1729428c6b5df",
   "routers": {
     "deeptutor.api.routers.plans:router": [
       {
@@ -364,6 +364,40 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.server_load:router": [
+      {
+        "path": "",
+        "name": "server_load",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/moment",
+        "name": "server_moment",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/incidents/{incident_id}",
+        "name": "server_incident",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/export",
+        "name": "export_server_load",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       }
     ],

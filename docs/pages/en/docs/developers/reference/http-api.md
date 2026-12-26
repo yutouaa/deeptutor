@@ -1457,4 +1457,5 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 - `deeptutor.api.routers.plans:router`
 - `deeptutor.api.routers.courses:router`
 - `deeptutor.api.routers.wechat:router`
+- `deeptutor.api.routers.server_load:router`
 - `deeptutor.api.routers.parent_view:router`

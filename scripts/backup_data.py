@@ -55,6 +55,8 @@ DEFAULT_EXCLUDES: Tuple[str, ...] = (
     "backups/*",
     "parse_cache",  # 文档解析缓存，可重建
     "parse_cache/*",
+    "system/server-load",  # 服务器 CPU、内存的记录：排查用，不是业务数据
+    "system/server-load/*",
     "logs",  # 应用日志（data/user/logs 等）
     "logs/*",
     "*/logs",
