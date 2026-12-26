@@ -184,6 +184,9 @@ export function Tooltip({
         }
         // On Android the focus a tap causes arrives after pointerup.
         if (pointerFocusRef.current || tappedRef.current) return;
+        // A dialog that closes hands the focus back to its button. After a click or
+        // a tap that is no keyboard focus, and the label would stay up for good.
+        if ((event.target as Element).matches(":focus:not(:focus-visible)")) return;
         keyboardFocusRef.current = true;
         show(true);
       }}

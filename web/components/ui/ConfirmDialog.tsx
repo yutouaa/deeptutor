@@ -46,14 +46,16 @@ function Question({
   const resolvedCancelLabel = cancelLabel ?? t("Cancel");
 
   const card = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   // Read while rendering: by the time an effect runs, autoFocus has moved the focus.
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // In development React runs every effect twice: take the focus back from the opener.
+    if (!card.current?.contains(document.activeElement)) cancel.current?.focus();
+    return () => {
       if (opener && opener !== document.body && document.contains(opener)) opener.focus();
-    },
-    [opener],
-  );
+    };
+  }, [opener]);
 
   function keepTabInside(event: ReactKeyboardEvent) {
     if (event.key !== "Tab") return;
@@ -119,6 +121,7 @@ function Question({
 
         <div className="flex items-center justify-end gap-2">
           <button
+            ref={cancel}
             type="button"
             onClick={onCancel}
             disabled={busy}

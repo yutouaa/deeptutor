@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { useConfirm } from "@/components/ui/useConfirm";
 
@@ -54,6 +54,14 @@ describe("确认框", () => {
     await settle(() => fireEvent.click(screen.getByRole("button", { name: "删掉" })));
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("开发模式里 React 把每个 effect 跑两遍，焦点也还在「取消」上", () => {
+    render(<Page />, { wrapper: StrictMode });
+    const opener = screen.getByRole("button", { name: "删除" });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^(Cancel|取消)$/ }));
   });
 
   it("Tab 只在框里转，不会走到后面的页面", () => {
