@@ -357,6 +357,20 @@ async def _start_api_services(app, application_container, cleanup, progress_port
     except Exception as e:
         logger.warning(f"v1 memory migration failed: {e}")
 
+    # 记录服务器的 CPU、内存和后端停顿，后台「服务器」页看。放在最后：启动时一次次导入
+    # 本来就占着循环，不算停顿。
+    try:
+        from deeptutor.services.server_load.recorder import start_recorder
+
+        load_recorder = await start_recorder(
+            application_container.worker_id,
+            application_container.runtime_registry.owner_turn_count,
+        )
+        if load_recorder is not None:
+            cleanup.push_async_callback(_stop_resource, "server load", load_recorder.stop)
+    except Exception:
+        logger.exception("Server load is not being recorded")
+
 
 async def _close_runtime_clients():
     # Close MCP server connections. Each one owns an AsyncExitStack inside its
@@ -515,6 +529,12 @@ async def selective_access_log(request, call_next):
     return response
 
 
+# 「服务器」页的请求计时：从进来到开始应答，前面那些检查花的时间也算在内。要加在 CORS 之前，
+# CORS 必须留在最外层（见上面的说明）。
+from deeptutor.services.server_load.requests import RequestMeterMiddleware  # noqa: E402
+
+app.add_middleware(RequestMeterMiddleware)
+
 _cors_settings = _build_cors_settings()
 logger.info(
     "CORS configured: mode=%s allow_origins=%s allow_origin_regex=%s",
@@ -572,6 +592,12 @@ _router_loader.include(
     "deeptutor.api.routers.wechat:router",
     prefix="/api/wechat",
     tags=["wechat"],
+    dependencies=_auth,
+)
+_router_loader.include(
+    "deeptutor.api.routers.server_load:router",
+    prefix="/api/server-load",
+    tags=["server-load"],
     dependencies=_auth,
 )
 # 家长凭链接口令看孩子的使用情况：不用登录，口令自己就是凭据，没有口令认证通过的请求读不到任何东西。

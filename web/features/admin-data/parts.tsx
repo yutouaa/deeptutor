@@ -1,8 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Download, Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { RangeButtons } from "@/components/admin/RangeButtons";
 import { pageActionClass } from "@/components/layout/FeaturePage";
 import { SettingSection } from "@/components/settings/shared";
 import { modeLabel } from "@/features/admin-experience/model";
@@ -29,6 +30,29 @@ export function RefreshButton({ loading, onClick }: { loading: boolean; onClick:
   );
 }
 
+export function ExportButton({ download, onFailed }: { download: () => Promise<void>; onFailed: (failed: boolean) => void }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    onFailed(false);
+    try {
+      await download();
+    } catch {
+      onFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const Icon = busy ? Loader2 : Download;
+  return (
+    <button type="button" onClick={() => void run()} disabled={busy} aria-busy={busy || undefined} className={HEADER_BUTTON}>
+      <Icon aria-hidden className={cn("h-3.5 w-3.5", busy && "animate-spin")} />
+      {t("Export to Excel")}
+    </button>
+  );
+}
+
 /** 时间段按钮，右边写清楚是哪天到哪天（写的是屏幕上这份数的日期，不是刚点的）。 */
 export function PeriodPicker({
   days,
@@ -43,24 +67,11 @@ export function PeriodPicker({
   const locale = intlLocale(i18n.language);
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div role="group" aria-label={t("Time range")} className="flex flex-wrap gap-2">
-        {PERIODS.map((period) => (
-          <button
-            key={period}
-            type="button"
-            aria-pressed={period === days}
-            onClick={() => onChoose(period)}
-            className={cn(
-              "min-h-11 rounded-lg border px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:[@media(hover:hover)]:min-h-9",
-              period === days
-                ? "border-[var(--foreground)] text-[var(--foreground)]"
-                : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-            )}
-          >
-            {t("Last {{count}} days", { count: period })}
-          </button>
-        ))}
-      </div>
+      <RangeButtons
+        options={PERIODS.map((period) => ({ value: period, label: t("Last {{count}} days", { count: period }) }))}
+        value={days}
+        onChoose={onChoose}
+      />
       {shown ? (
         <p className={cn(META_TEXT, "tabular-nums")}>
           {t("{{from}} to {{to}}, Beijing time", {

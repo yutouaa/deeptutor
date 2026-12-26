@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from decimal import Decimal
-from io import BytesIO
 from typing import Any
 
 from deeptutor.multi_user.student_grades import GRADE_LABELS
@@ -21,6 +20,7 @@ from deeptutor.services.admin_data import (
     with_names,
 )
 from deeptutor.services.plans.points import POINT_SCALE
+from deeptutor.services.workbook import build_workbook
 
 UNKNOWN = "未知"
 
@@ -75,6 +75,12 @@ def _when(value: str | None) -> str:
     return "" if moment is None else moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _columns(*names: str) -> list[tuple[str, int]]:
+    """「列名:宽度」，不写宽度就是 12。"""
+    split = (name.partition(":") for name in names)
+    return [(name, int(width or 12)) for name, _colon, width in split]
+
+
 def _notes(report: DataOverview, calls: int) -> Iterable[tuple[str, Any]]:
     yield "时间段", f"{report.start_date} 至 {report.end_date}（北京时间，含今天）"
     yield "导出时间", _when(report.generated_at)
@@ -113,50 +119,9 @@ def _call_row(call: Mapping[str, Any], names: Mapping[str, str]) -> list[Any]:
 
 def build_data_workbook(days: int, now: float | None = None) -> tuple[str, bytes]:
     """``(文件名, 内容)``。"""
-    from openpyxl import Workbook
-    from openpyxl.cell import WriteOnlyCell
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-    from openpyxl.styles import Font
-    from openpyxl.utils import get_column_letter
-
     report, calls = overview_with_calls(days, now)
     listed = with_names(reversed(calls[-MAX_CALL_ROWS:]))
     names = {row.account_id: row.username for row in report.rows}
-    book = Workbook(write_only=True)
-
-    def sheet(
-        title: str, columns: Iterable[str], rows: Iterable[Iterable[Any]], widths: Iterable[int]
-    ) -> None:
-        page = book.create_sheet(title)
-        page.freeze_panes = "A2"
-        for index, width in enumerate(widths, start=1):
-            page.column_dimensions[get_column_letter(index)].width = width
-
-        def cell(value: Any, *, bold: bool = False) -> Any:
-            if not isinstance(value, str):
-                return value
-            made = WriteOnlyCell(page, value=ILLEGAL_CHARACTERS_RE.sub("", value))
-            # 「=」开头的文字（比如有人这样起用户名）会被当成公式执行：一律按文字写。
-            made.data_type = "s"
-            if bold:
-                made.font = Font(bold=True)
-            return made
-
-        page.append([cell(column, bold=True) for column in columns])
-        for row in rows:
-            page.append([cell(value) for value in row])
-
-    sheet("说明", ("项目", "内容"), _notes(report, len(calls)), (16, 90))
-    sheet(
-        "每天",
-        ("日期", "新增学生", "活跃学生", "提问次数", "没答成", *_CALL_COLUMNS),
-        (
-            [day.date, day.new_students, day.active_students, day.questions, day.failed]
-            + _usage(day)
-            for day in report.daily
-        ),
-        (12, *[12] * 11),
-    )
     students = [
         [
             row.username,
@@ -178,33 +143,46 @@ def build_data_workbook(days: int, now: float | None = None) -> tuple[str, bytes
             ["已删除的账号", "", "已删除", "", "", "", gone.questions, gone.failed]
             + [*_usage(gone), _points(gone.consumed_units)]
         )
-    sheet(
-        "学生",
-        ("用户名", "年级", "状态", "注册时间", "最近提问", "提问天数", "提问次数", "没答成")
-        + (*_CALL_COLUMNS, "扣掉的点数"),
-        students,
-        (20, 12, 10, 20, 20, *[12] * 11),
+    content = build_workbook(
+        [
+            ("说明", (("项目", 16), ("内容", 90)), _notes(report, len(calls))),
+            (
+                "每天",
+                _columns("日期:12", "新增学生", "活跃学生", "提问次数", "没答成", *_CALL_COLUMNS),
+                (
+                    [day.date, day.new_students, day.active_students, day.questions, day.failed]
+                    + _usage(day)
+                    for day in report.daily
+                ),
+            ),
+            (
+                "学生",
+                _columns(
+                    *("用户名:20", "年级", "状态:10", "注册时间:20", "最近提问:20", "提问天数"),
+                    *("提问次数", "没答成", *_CALL_COLUMNS, "扣掉的点数"),
+                ),
+                students,
+            ),
+            (
+                "模型和中转站",
+                _columns("分类:10", "名称:28", *_CALL_COLUMNS),
+                (
+                    [kind, share.label, *_usage(share)]
+                    for kind, shares in (("模型", report.models), ("中转站", report.relays))
+                    for share in shares
+                ),
+            ),
+            (
+                "每次调用",
+                _columns(
+                    *("时间:20", "学生:20", "模型:24", "中转站:20", "状态:10", "输入 Token"),
+                    *("其中命中缓存", "输出 Token", "扣掉的点数", "费用（元）"),
+                ),
+                (_call_row(call, names) for call in listed),
+            ),
+        ]
     )
-    sheet(
-        "模型和中转站",
-        ("分类", "名称", *_CALL_COLUMNS),
-        (
-            [kind, share.label, *_usage(share)]
-            for kind, shares in (("模型", report.models), ("中转站", report.relays))
-            for share in shares
-        ),
-        (10, 28, *[12] * 7),
-    )
-    sheet(
-        "每次调用",
-        ("时间", "学生", "模型", "中转站", "状态", "输入 Token", "其中命中缓存", "输出 Token")
-        + ("扣掉的点数", "费用（元）"),
-        (_call_row(call, names) for call in listed),
-        (20, 20, 24, 20, 10, *[12] * 5),
-    )
-    output = BytesIO()
-    book.save(output)
-    return f"deeptutor-{report.start_date}-{report.end_date}.xlsx", output.getvalue()
+    return f"deeptutor-{report.start_date}-{report.end_date}.xlsx", content
 
 
 __all__ = ["MAX_CALL_ROWS", "build_data_workbook"]

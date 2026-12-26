@@ -164,7 +164,7 @@ export function listCardClass(selected = false) {
 export function SelectionBar({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="pointer-events-none fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 flex justify-center lg:left-[248px]">
-      <div className="pointer-events-auto flex w-full max-w-md animate-pop-in flex-wrap items-center gap-1 rounded-2xl bg-[var(--popover)] py-2 pl-4 pr-2 [box-shadow:var(--dt-shadow-md,var(--shadow-raised))]">
+      <div className="pointer-events-auto flex w-full max-w-md animate-pop-in flex-wrap items-center gap-1 rounded-[16px] bg-[var(--popover)] py-2 pl-4 pr-2 [box-shadow:var(--dt-shadow-md,var(--shadow-raised))]">
         <span role="status" className="text-[13px] text-[var(--foreground)]">
           {label}
         </span>

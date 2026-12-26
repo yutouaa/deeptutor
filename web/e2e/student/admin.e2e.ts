@@ -159,6 +159,40 @@ test.describe("管理员后台：数据总览", () => {
   });
 });
 
+test.describe("管理员后台：服务器", () => {
+  test("看得到现在的 CPU 和内存，点图能看那一刻，能导出", async ({ page }) => {
+    await signInAdminByApi(page);
+    await page.goto("/admin");
+    await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("link", { name: "Server", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/server(\?|$)/);
+    // 后端真的在记：每 10 秒一条，刚起来时等一下第一条。
+    const now = page.getByRole("region", { name: "Right now" });
+    await expect(async () => {
+      await page.getByRole("button", { name: "Refresh" }).click();
+      await expect(now.getByText("Backend program")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 40_000 });
+    await expect(now.getByText(/^this app \d/)).toBeVisible();
+
+    // 最右边一格就是刚才：点它，旁边换成那一刻的情况，刷新页面还在。
+    await page.getByRole("button", { name: "1 hour" }).click();
+    await expect(page.getByRole("button", { name: "1 hour" })).toHaveAttribute("aria-pressed", "true");
+    const chart = page.getByTestId("time-picker").first();
+    const box = await chart.boundingBox();
+    if (!box) throw new Error("图没有画出来");
+    await chart.click({ position: { x: box.width - 1, y: box.height / 2 } });
+    const then = page.getByRole("region", { name: "What was going on" });
+    await expect(then.getByText("Longest backend stall")).toBeVisible();
+    await page.reload();
+    await expect(then.getByText("Longest backend stall")).toBeVisible();
+    await then.getByRole("button", { name: "Close" }).click();
+    await expect(now).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Export to Excel" }).click();
+    expect((await download).suggestedFilename()).toMatch(/^deeptutor-server-.+\.xlsx$/);
+  });
+});
+
 test.describe("管理员后台：页面", () => {
   test("比屏幕长的页面能滚到底", async ({ page }) => {
     // html 和 body 都不滚，全靠后台外壳里那一层；少了它，页面下半截谁也到不了。

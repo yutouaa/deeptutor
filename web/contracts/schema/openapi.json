@@ -6723,6 +6723,75 @@
         "title": "ImportedSession",
         "type": "object"
       },
+      "IncidentScene": {
+        "properties": {
+          "cpu_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Seconds"
+          },
+          "gc_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gc Seconds"
+          },
+          "incident": {
+            "$ref": "#/components/schemas/LoadIncident"
+          },
+          "moment": {
+            "$ref": "#/components/schemas/ServerMoment"
+          },
+          "others": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "stacks": {
+            "items": {
+              "$ref": "#/components/schemas/SeenStack"
+            },
+            "title": "Stacks",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingRequest"
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "incident",
+          "moment",
+          "cpu_seconds",
+          "gc_seconds",
+          "stacks",
+          "others",
+          "waiting",
+          "text"
+        ],
+        "title": "IncidentScene",
+        "type": "object"
+      },
       "IndexingLLMSelectionRequest": {
         "description": "Secret-free catalog identity for an empty LightRAG knowledge base.",
         "properties": {
@@ -8148,6 +8217,186 @@
           }
         },
         "title": "LlamaIndexConfigUpdate",
+        "type": "object"
+      },
+      "LoadIncident": {
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code_busy",
+                  "code_waiting",
+                  "native",
+                  "gc",
+                  "starved",
+                  "ours",
+                  "others",
+                  "stolen",
+                  "clean",
+                  "killed",
+                  "crashed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "culprit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Culprit"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "stall",
+              "cpu",
+              "memory",
+              "disk",
+              "restart"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "times": {
+            "title": "Times",
+            "type": "integer"
+          },
+          "worst": {
+            "title": "Worst",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "ended_at",
+          "times",
+          "worst",
+          "cause",
+          "culprit"
+        ],
+        "title": "LoadIncident",
+        "type": "object"
+      },
+      "LoadPoint": {
+        "description": "图上的一个点。除了 ``at`` 都可能是空：那段时间没有记录，不是 0。",
+        "properties": {
+          "app_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Cpu"
+          },
+          "app_memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Memory"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "cpu_peak": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Peak"
+          },
+          "lag": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "turns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turns"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "LoadPoint",
         "type": "object"
       },
       "LoginRequest": {
@@ -11612,6 +11861,39 @@
         "title": "ProbeWeKnoraRequest",
         "type": "object"
       },
+      "ProgramLoad": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "cpu": {
+            "title": "Cpu",
+            "type": "number"
+          },
+          "memory": {
+            "title": "Memory",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ours": {
+            "title": "Ours",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "cpu",
+          "memory",
+          "count",
+          "ours"
+        ],
+        "title": "ProgramLoad",
+        "type": "object"
+      },
       "ProviderEditPayload": {
         "properties": {
           "activate": {
@@ -11944,6 +12226,59 @@
           }
         },
         "title": "QuestionBankStats",
+        "type": "object"
+      },
+      "QuestionThen": {
+        "description": "当时还没答完的一次提问；没有内容。",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "account_id",
+          "username",
+          "is_admin",
+          "mode",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "QuestionThen",
         "type": "object"
       },
       "QuizAnswerItem": {
@@ -13399,6 +13734,159 @@
         "title": "RuntimeStatus",
         "type": "object"
       },
+      "SeenStack": {
+        "properties": {
+          "frames": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seen",
+          "frames"
+        ],
+        "title": "SeenStack",
+        "type": "object"
+      },
+      "ServerLoad": {
+        "properties": {
+          "end_at": {
+            "title": "End At",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "incident_count": {
+            "title": "Incident Count",
+            "type": "integer"
+          },
+          "incidents": {
+            "items": {
+              "$ref": "#/components/schemas/LoadIncident"
+            },
+            "title": "Incidents",
+            "type": "array"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServerMoment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/LoadPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "range": {
+            "enum": [
+              "hour",
+              "day",
+              "week",
+              "month"
+            ],
+            "title": "Range",
+            "type": "string"
+          },
+          "recording": {
+            "title": "Recording",
+            "type": "boolean"
+          },
+          "recording_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Since"
+          },
+          "start_at": {
+            "title": "Start At",
+            "type": "string"
+          },
+          "step_seconds": {
+            "title": "Step Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "range",
+          "generated_at",
+          "start_at",
+          "end_at",
+          "step_seconds",
+          "recording",
+          "recording_since",
+          "now",
+          "points",
+          "incidents",
+          "incident_count"
+        ],
+        "title": "ServerLoad",
+        "type": "object"
+      },
+      "ServerMoment": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "questions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QuestionThen"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questions"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServerSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "seconds",
+          "sample",
+          "questions"
+        ],
+        "title": "ServerMoment",
+        "type": "object"
+      },
       "ServerPayload": {
         "description": "A server definition plus the credential values to store beside it.",
         "properties": {
@@ -13417,6 +13905,284 @@
           "config"
         ],
         "title": "ServerPayload",
+        "type": "object"
+      },
+      "ServerSample": {
+        "description": "某一刻（前 10 秒）的全部数。读不到的是空。",
+        "properties": {
+          "app_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Cpu"
+          },
+          "app_memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Memory"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "backend_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Cpu"
+          },
+          "backend_memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Memory"
+          },
+          "cores": {
+            "title": "Cores",
+            "type": "integer"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu"
+          },
+          "disk_busy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Busy"
+          },
+          "disk_free": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free"
+          },
+          "disk_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Total"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "lag": {
+            "title": "Lag",
+            "type": "number"
+          },
+          "longest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total"
+          },
+          "memory_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used"
+          },
+          "programs": {
+            "items": {
+              "$ref": "#/components/schemas/ProgramLoad"
+            },
+            "title": "Programs",
+            "type": "array"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "slowest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitingRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sockets": {
+            "title": "Sockets",
+            "type": "integer"
+          },
+          "steal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal"
+          },
+          "swap_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swap Used"
+          },
+          "threads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threads"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          },
+          "wait_cpu": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Cpu"
+          },
+          "wait_disk": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Disk"
+          },
+          "wait_memory": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait Memory"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "cores",
+          "cpu",
+          "steal",
+          "wait_cpu",
+          "wait_memory",
+          "wait_disk",
+          "memory_used",
+          "memory_total",
+          "swap_used",
+          "disk_busy",
+          "disk_free",
+          "disk_total",
+          "app_cpu",
+          "app_memory",
+          "backend_cpu",
+          "backend_memory",
+          "threads",
+          "files",
+          "lag",
+          "turns",
+          "requests",
+          "slowest",
+          "waiting",
+          "longest",
+          "sockets",
+          "programs"
+        ],
+        "title": "ServerSample",
         "type": "object"
       },
       "ServicePreviewPayload": {
@@ -18795,6 +19561,24 @@
           "text"
         ],
         "title": "VoicePreviewPayload",
+        "type": "object"
+      },
+      "WaitingRequest": {
+        "properties": {
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "route",
+          "seconds"
+        ],
+        "title": "WaitingRequest",
         "type": "object"
       },
       "WebContinuityBody": {
@@ -62171,6 +62955,358 @@
         "summary": "Unlink Reading Session",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/api/server-load": {
+      "get": {
+        "operationId": "server_load_api_server_load_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerLoad"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Load",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/export": {
+      "get": {
+        "operationId": "export_server_load_api_server_load_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "hour",
+                "day",
+                "week",
+                "month"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Server Load",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/incidents/{incident_id}": {
+      "get": {
+        "operationId": "server_incident_api_server_load_incidents__incident_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Incident Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentScene"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Incident",
+        "tags": [
+          "server-load"
+        ]
+      }
+    },
+    "/api/server-load/moment": {
+      "get": {
+        "operationId": "server_moment_api_server_load_moment_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "at",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "At",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seconds",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 86400,
+              "minimum": 0,
+              "title": "Seconds",
+              "type": "number"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerMoment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Server Moment",
+        "tags": [
+          "server-load"
         ]
       }
     },

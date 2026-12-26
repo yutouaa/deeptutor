@@ -21,9 +21,9 @@ export const fetchStudentData = (accountId: string, days: number) =>
     cache: "no-store",
   });
 
-/** 下载同一段时间的 Excel：每天、每位学生、模型和中转站、每次调用。 */
-export async function downloadWorkbook(days: number): Promise<void> {
-  const response = await apiFetch(apiUrl(`${ROOT}/export?days=${days}`), { cache: "no-store" });
+/** 把后端做好的一个 Excel 存到电脑或手机上；没做成就抛错。 */
+export async function downloadExcel(path: string): Promise<void> {
+  const response = await apiFetch(apiUrl(path), { cache: "no-store" });
   if (!response.ok) throw new Error(`Request failed: ${response.status}`);
   const url = URL.createObjectURL(await response.blob());
   const anchor = document.createElement("a");
@@ -33,3 +33,6 @@ export async function downloadWorkbook(days: number): Promise<void> {
   // 有的浏览器点完才开始读这个地址，等一下再收回。
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** 下载同一段时间的 Excel：每天、每位学生、模型和中转站、每次调用。 */
+export const downloadWorkbook = (days: number) => downloadExcel(`${ROOT}/export?days=${days}`);
