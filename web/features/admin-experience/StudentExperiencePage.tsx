@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { RangeButtons } from "@/components/admin/RangeButtons";
 import { pageActionClass } from "@/components/layout/FeaturePage";
 import { SettingSection, SettingsPageHeader } from "@/components/settings/shared";
 import { studentDataPath } from "@/features/admin-data/model";
@@ -116,23 +117,12 @@ export function StudentExperiencePage() {
         }
       />
 
-      <div role="group" aria-label={t("Time range")} className="mb-4 flex flex-wrap gap-2">
-        {PERIODS.map((period) => (
-          <button
-            key={period.days}
-            type="button"
-            aria-pressed={period.days === days}
-            onClick={() => choose(period.days)}
-            className={cn(
-              "min-h-11 rounded-lg border px-3.5 text-[12.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:[@media(hover:hover)]:min-h-9",
-              period.days === days
-                ? "border-[var(--foreground)] text-[var(--foreground)]"
-                : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
-            )}
-          >
-            {t(period.label)}
-          </button>
-        ))}
+      <div className="mb-4">
+        <RangeButtons
+          options={PERIODS.map((period) => ({ value: period.days, label: t(period.label) }))}
+          value={days}
+          onChoose={choose}
+        />
       </div>
 
       {failed ? (

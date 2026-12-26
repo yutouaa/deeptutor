@@ -7,14 +7,24 @@ import { inputClass, selectClass, SettingSection } from "@/components/settings/s
 import { gradeLabel } from "@/features/student-shell/grades";
 import { intlLocale } from "@/features/student-shell/quota-copy";
 import { formatWhen } from "@/features/wechat/copy";
-import { HAIRLINE, META_TEXT, ROW_TITLE } from "@/features/wechat/ui";
+import { META_TEXT, ROW_TITLE } from "@/features/wechat/ui";
 import { cn } from "@/shared/ui";
 import type { DataOverview, StudentRow, UsageNumbers } from "./api";
 import { arrangeRows, costOf, countText, daysQuiet, metricText, moneyText, pointsText, SORTS, studentDataPath, tokensOf, tokenText, type SortKey } from "./model";
 
-/** 768 起是表格；再窄（手机、iPad mini 竖着拿）每行变成一张小卡，数字三个一排，各自带名字。 */
-const ROW = cn(HAIRLINE, "max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-2 max-md:py-3.5");
+/**
+ * 768 起是表格：行和行之间不画线，靠留白分开，鼠标移上去整行垫一层浅底色。
+ * 再窄（手机、iPad mini 竖着拿）每行变成一张小卡，数字三个一排，各自带名字，卡和卡之间才画线。
+ */
+const ROW = cn(
+  "transition-colors md:hover:bg-muted/50 md:[&>*:first-child]:rounded-l-lg md:[&>*:first-child]:pl-2.5 md:[&>*:last-child]:rounded-r-lg md:[&>*:last-child]:pr-2.5",
+  "max-md:grid max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-2 max-md:border-t max-md:border-[color-mix(in_srgb,var(--border)_50%,transparent)] max-md:py-3.5",
+);
 const NUMBER = "tabular-nums md:py-2.5 md:pl-3 md:text-right md:align-top";
+/** 没答成的到了一成才标红：每行都红，反而看不出该看谁。 */
+const MANY_FAILED = 0.1;
+const FIELD =
+  "min-h-11 text-[16px] max-sm:flex-1 max-sm:basis-32 sm:[@media(hover:hover)]:min-h-9 sm:[@media(hover:hover)]:text-[13px]";
 const SMALL = "block text-[12px] font-normal leading-5 text-[var(--muted-foreground)]";
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
@@ -36,7 +46,7 @@ function UsageCells({ numbers, activeDays }: { numbers: UsageNumbers; activeDays
       <Cell label={t("Questions asked")}>
         {countText(numbers.questions, locale)}
         {numbers.failed > 0 ? (
-          <span className={cn(SMALL, "text-[var(--destructive)]")}>
+          <span className={cn(SMALL, numbers.failed / numbers.questions >= MANY_FAILED && "text-[var(--destructive)]")}>
             {t("{{n}} not answered", { n: countText(numbers.failed, locale) })}
           </span>
         ) : null}
@@ -94,10 +104,9 @@ function StudentLine({ row, days, now }: { row: StudentRow; days: number; now: s
           "text-[13px] text-[var(--foreground)] max-md:col-start-3 max-md:row-start-1 max-md:text-right md:whitespace-nowrap md:text-[13.5px]",
         )}
       >
-        <LastAsked quiet={quiet} />
-        {row.last_asked_at ? (
-          <span className={cn(SMALL, "max-xl:hidden")}>{formatWhen(row.last_asked_at, i18n.language)}</span>
-        ) : null}
+        <span title={formatWhen(row.last_asked_at, i18n.language) || undefined}>
+          <LastAsked quiet={quiet} />
+        </span>
       </td>
     </tr>
   );
@@ -134,26 +143,26 @@ export function StudentTable({ report }: { report: DataOverview }) {
               onChange={(event) => setSearch(event.target.value)}
               placeholder={t("Search users")}
               aria-label={t("Search users")}
-              className={cn(inputClass, "min-h-11 text-[16px] max-sm:flex-1 max-sm:basis-32 sm:w-56 sm:[@media(hover:hover)]:min-h-10 sm:[@media(hover:hover)]:text-[14px]")}
+              className={cn(inputClass, FIELD, "sm:w-52")}
             />
             <select
               value={sort}
               onChange={(event) => setSort(event.target.value as SortKey)}
               aria-label={t("Sort by")}
-              className={cn(selectClass, "min-h-11 text-[16px] max-sm:flex-1 max-sm:basis-32 sm:w-48 sm:[@media(hover:hover)]:min-h-10 sm:[@media(hover:hover)]:text-[14px]")}
+              className={cn(selectClass, FIELD, "sm:w-44")}
             >
               {SORTS.map((item) => (
                 <option key={item.key} value={item.key}>{t(item.label)}</option>
               ))}
             </select>
           </div>
-          <table className="w-full max-md:block">
+          <table className="mb-2 w-full max-md:block md:-mx-2.5 md:w-[calc(100%+1.25rem)]">
             <caption className="sr-only">{t("Each student")}</caption>
             <thead className="max-md:sr-only">
               <tr className="text-[12px] text-[var(--muted-foreground)]">
-                <th scope="col" className="pb-2 text-left font-medium">{t("Student")}</th>
+                <th scope="col" className="pb-1.5 pl-2.5 text-left font-medium">{t("Student")}</th>
                 {columns.map((column) => (
-                  <th key={column} scope="col" className="whitespace-nowrap pb-2 pl-3 text-right font-medium">{t(column)}</th>
+                  <th key={column} scope="col" className="whitespace-nowrap pb-1.5 pl-3 text-right font-medium last:pr-2.5">{t(column)}</th>
                 ))}
               </tr>
             </thead>

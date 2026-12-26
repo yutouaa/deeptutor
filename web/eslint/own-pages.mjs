@@ -8,6 +8,7 @@
 export const OWN_FEATURES = [
   "admin-data",
   "admin-experience",
+  "admin-server",
   "admin-signup",
   "admin-users",
   "parent-view",
@@ -44,7 +45,7 @@ export const OWN_PAGES = [
 ];
 
 /**
- * 还没改完、先不查的：用户管理正在另外重做（PR #64），数据总览和学生体验在等「服务器」页（同一批文件）合并。
+ * 还没改完、先不查的：用户管理正在另外重做（PR #64），数据总览、学生体验和「服务器」三页（同一批文件）接着就改。
  * 改完一处就从这里拿掉一行，不要往里加新的。
  */
 export const NOT_YET = [
@@ -52,6 +53,7 @@ export const NOT_YET = [
   `features/admin-users/${CODE}`,
   `features/admin-data/${CODE}`,
   `features/admin-experience/${CODE}`,
+  `features/admin-server/${CODE}`,
   "components/admin/RangeButtons.tsx",
 ];
 

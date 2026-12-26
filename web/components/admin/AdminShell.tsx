@@ -18,6 +18,7 @@ import {
   UserPlus,
   Gauge,
   ChartColumn,
+  Activity,
 } from "lucide-react";
 
 const nav = [
@@ -29,6 +30,7 @@ const nav = [
   { href: "/admin/plans", key: "Plans and add-ons", icon: ListChecks },
   { href: "/admin/experience", key: "Student experience", icon: Gauge },
   { href: "/admin/wechat", key: "WeChat bots", icon: MessageCircle },
+  { href: "/admin/server", key: "Server", icon: Activity },
 ] as const;
 
 /** 后台外壳：侧栏（窄屏时是顶部两行）和正文的宽度。侧栏的长相照官方设置页的侧栏。 */
@@ -91,7 +93,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   // 手机和竖着拿的平板（1024 以下）侧栏变成顶部：第一行是品牌和「返回学习区」，第二行是
-  // 导航，手机上可横向滑动；平板上不画图标，八个标签才排得下一行。平板竖屏留 232px 给侧栏的话，
+  // 导航，手机上可横向滑动；平板上不画图标，九个标签才排得下一行。平板竖屏留 232px 给侧栏的话，
   // 表格就只剩 500 多。1024 起还是左侧固定栏。DOM 只有一套，靠 grid / flex 换位置。
   // html 和 body 都是 overflow: hidden，页面不会自己滚：手机上由这一层滚（顶部跟着滚走，
   // 屏幕矮），平板以上由 main 滚（导航一直在）。少了这一层，长页面用滚轮和手指都到不了底。
