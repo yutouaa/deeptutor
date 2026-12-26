@@ -4,10 +4,11 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { fetchAuthStatus, signup, type SignupMode } from "@/lib/auth";
-import { cn } from "@/shared/ui";
+import { cn, InlineAlert } from "@/shared/ui";
 import { AiNoticeConfirm, AiNoticePanel } from "./AiNotice";
 import { acknowledgeAiNotice } from "./first-login";
 import { adoptStudentLanguage } from "./language";
+import { LOGIN_CARD } from "./login-look";
 import { signupErrorText, signupInputProblem } from "./signup-copy";
 
 // 与登录页、首个管理员的注册表单同一套输入框样式。
@@ -89,7 +90,7 @@ export function StudentSignupForm({
 
   if (unopenedPlan !== null) {
     return (
-      <div className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
+      <div className={cn(LOGIN_CARD, "space-y-5 py-8")}>
         <div role="status" className="space-y-2">
           <h2 className="text-sm font-semibold text-[var(--foreground)]">{t("Your account is ready")}</h2>
           <p className="text-sm leading-relaxed text-[var(--muted-foreground)]">
@@ -108,7 +109,7 @@ export function StudentSignupForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-8 py-8 shadow-sm">
+      <div className={cn(LOGIN_CARD, "space-y-5 py-8")}>
         <div>
           <label htmlFor="signup-code" className={LABEL_CLASS}>
             {mode === "invite" ? t("Invite code") : t("Invite code (optional)")}
@@ -124,7 +125,7 @@ export function StudentSignupForm({
             required={mode === "invite"}
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value)}
-            className={cn(INPUT_CLASS, "font-mono tracking-wider")}
+            className={INPUT_CLASS}
             placeholder="XXXX-XXXX-XXXX"
           />
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
@@ -191,17 +192,10 @@ export function StudentSignupForm({
 
       <AiNoticePanel />
 
-      <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-sm">
+      <section className={cn(LOGIN_CARD, "space-y-3 py-6")}>
         <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
 
-        {error && (
-          <p
-            role="alert"
-            className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300"
-          >
-            {error}
-          </p>
-        )}
+        {error && <InlineAlert tone="danger">{error}</InlineAlert>}
 
         <button type="submit" disabled={loading || !acknowledged} className={SUBMIT_CLASS}>
           {loading ? t("Creating account…") : t("Create account")}

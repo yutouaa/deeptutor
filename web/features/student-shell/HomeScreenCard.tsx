@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BUTTON_SIZE, ROW_TEXT } from "@/features/wechat/ui";
-import { Button } from "@/shared/ui";
-import { AccountSection, SECTION_BODY } from "./AccountSection";
+import { ActionButton, ROW_TEXT, SECTION_BODY } from "@/components/ui/page-kit";
+import { AccountSection } from "./AccountSection";
 import {
   detectHomeScreenEnvironment,
   inAppBrowserName,
@@ -84,9 +83,7 @@ export function HomeScreenCard() {
     >
       <div className={SECTION_BODY}>
         {prompt ? (
-          <Button onClick={() => void install()} className={BUTTON_SIZE}>
-            {t("Add to home screen")}
-          </Button>
+          <ActionButton onClick={() => void install()}>{t("Add to home screen")}</ActionButton>
         ) : state.env === "in-app-browser" ? (
           <p className={ROW_TEXT}>
             {t("You opened this page inside {{app}}, which cannot add it to the home screen. Tap the \"···\" at the top right, choose \"Open in browser\", then come back to this page and follow the steps.", { app })}

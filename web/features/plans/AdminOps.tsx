@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, cn, Dialog, EmptyState, Field, InlineAlert, Skeleton, StatusChip } from "@/shared/ui";
-import { inputClass, selectClass } from "@/components/settings/shared";
+import { ActionButton, CHECK_CLASS, Figures, inputClass, META_TEXT, RefreshButton, ROW_TEXT, SECTION_BODY, SECTION_TITLE, selectClass, SettingSection } from "@/components/ui/page-kit";
 import {
   attemptReasonKey, fetchDisabledMeters, fetchPendingAttempts, fetchRelayStatus, fetchUsageAttempts, fetchUsageSummary,
   formatCny, formatPoints, meterReasonHint, planErrorKey, reconcileOperation, resolvePendingAttempt, restoreMeter,
@@ -15,18 +15,20 @@ import type {
 
 const PAGE = 50;
 const time = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
-const cell = "px-3 py-2 align-top";
-const head = "px-3 py-2 text-left font-medium text-muted-foreground";
+const cell = "px-3 py-2.5 align-top";
+const head = "whitespace-nowrap px-3 py-2.5 text-left text-[12.5px] font-medium text-muted-foreground";
 
 /** 重新读取时旧数字还在，但变淡：和刚读到的分得开。 */
 const dimmed = (busy: boolean) => cn("transition-opacity", busy && "opacity-60");
-/** 手机上够手指点，电脑上还是小按钮。 */
-const refreshButton = "min-h-11 sm:[@media(hover:hover)]:min-h-8";
+/** 每个页签最上面：左边一段说明，右边刷新。 */
+function PanelIntro({ text, loading, onRefresh }: { text: string; loading: boolean; onRefresh: () => void }) {
+  return <div className="flex flex-wrap items-start justify-between gap-3"><p className={cn(ROW_TEXT, "min-w-0 max-w-2xl flex-1 basis-72")}>{text}</p><RefreshButton loading={loading} onClick={onRefresh} /></div>;
+}
 
 function Table({ columns, busy, children }: { columns: string[]; busy: boolean; children: ReactNode }) {
-  return <div aria-busy={busy || undefined} className={cn("overflow-x-auto rounded-xl border border-border", dimmed(busy))}><table className="w-full min-w-[640px] text-sm">
-    <thead className="border-b border-border"><tr>{columns.map(column => <th key={column} className={head}>{column}</th>)}</tr></thead>
-    <tbody className="divide-y divide-border">{children}</tbody>
+  return <div aria-busy={busy || undefined} className={cn("overflow-x-auto rounded-xl border border-border/60", dimmed(busy))}><table className="w-full min-w-[640px] text-[13px]">
+    <thead className="border-b border-border/60 bg-muted/30"><tr>{columns.map(column => <th key={column} className={head}>{column}</th>)}</tr></thead>
+    <tbody className="divide-y divide-border/50">{children}</tbody>
   </table></div>;
 }
 
@@ -37,7 +39,7 @@ function ReasonText({ code, hint = false }: { code: string | null | undefined; h
   const key = attemptReasonKey(code);
   if (!key) return <>{code}</>;
   const advice = hint ? meterReasonHint(code) : null;
-  return <>{t(key)}{advice && <div className="mt-1 text-xs text-muted-foreground">{t(advice)}</div>}<div className="mt-1 break-all font-mono text-xs text-muted-foreground">{code}</div></>;
+  return <>{t(key)}{advice && <div className="mt-1 text-xs text-muted-foreground">{t(advice)}</div>}<div className="mt-1 break-all text-xs text-muted-foreground">{code}</div></>;
 }
 
 /** 第一次读取时先占住列表的位置，数据到了不会突然冒出来。 */
@@ -90,7 +92,7 @@ function ReasonDialog({ open, title, description, busy, error, onClose, onConfir
   const { t } = useTranslation();
   const [reason, setReason] = useState("");
   return <Dialog open={open} title={title} description={description} busy={busy} onClose={onClose}
-    footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>{t("Cancel")}</Button><Button disabled={busy || !reason.trim()} loading={busy} onClick={() => onConfirm(reason.trim())}>{t("Confirm")}</Button></>}>
+    footer={<><Button variant="ghost" disabled={busy} onClick={onClose}>{t("Cancel")}</Button><Button disabled={busy || !reason.trim()} loading={busy} onClick={() => onConfirm(reason.trim())}>{t("Confirm")}</Button></>}>
     <div className="space-y-4">{children}<Field label={t("Reason (required)")}><textarea className={inputClass} rows={3} maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></Field>{error && <InlineAlert tone="danger" className="dt-detail-in">{t(error)}</InlineAlert>}</div>
   </Dialog>;
 }
@@ -117,14 +119,13 @@ export function PendingPanel() {
   });
   const choose = (row: PendingAttempt | null) => { setError(""); setTarget(row); };
   return <section className="space-y-4">
-    <p className="text-sm text-muted-foreground">{t("Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.")}</p>
+    <PanelIntro text={t("Attempts whose final usage is unknown keep their points held. Reconcile with the saved server receipt first; resolve manually only after checking the provider's records.")} loading={loading} onRefresh={() => void refresh()} />
     <Messages error={target ? "" : error} notice={notice} />
-    <Button variant="secondary" size="sm" className={refreshButton} disabled={busy} loading={loading} onClick={() => void refresh()}>{t("Refresh")}</Button>
     {!data && !error && <ListSkeleton />}
     {data && !data.length ? <EmptyState title={t("No pending attempts")} /> : data && <Table busy={loading} columns={[t("Student"), t("Model"), t("Pending reason"), t("Held points"), t("Created at"), t("Action")]}>
       {data.map(row => <tr key={row.attempt_id}>
         <td className={cell}>{row.username ?? row.account_id}</td>
-        <td className={`${cell} min-w-[9rem] break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div><div className="font-mono text-xs text-muted-foreground">{row.operation_id}</div></td>
+        <td className={`${cell} min-w-[9rem] break-all`}>{row.model_id}<div className="text-xs text-muted-foreground">{row.profile_id} · {row.meter_id}</div><div className="text-xs text-muted-foreground">{row.operation_id}</div></td>
         <td className={cell}><ReasonText code={row.reason} /></td>
         <td className={`${cell} tabular-nums`}>{formatPoints(row.upper_bound_units)}</td>
         <td className={cell}>{time(row.created_at)}</td>
@@ -137,9 +138,9 @@ export function PendingPanel() {
     <ReasonDialog key={target?.attempt_id ?? ""} open={!!target} busy={busy} error={error} title={t("Resolve pending attempt")} onClose={() => choose(null)} onConfirm={reason => void resolve(reason)}
       description={t("Applies to this one attempt only and is recorded in the reconciliation audit. It cannot be undone.")}>
       {target && <p className="text-sm">{target.username ?? target.account_id} · {target.model_id} · {t("Held points")}: {formatPoints(target.upper_bound_units)}</p>}
-      <fieldset className="space-y-2 text-sm">
+      <fieldset className="space-y-2 text-[13px]">
         {(["release", "charge_upper_bound"] as const).map(value => <label key={value} className="flex items-center gap-2">
-          <input type="radio" name="pending-action" checked={action === value} onChange={() => setAction(value)} />
+          <input type="radio" name="pending-action" className={CHECK_CLASS} checked={action === value} onChange={() => setAction(value)} />
           {t(value === "release" ? "Return all held points" : "Charge the reserved upper bound")}
         </label>)}
       </fieldset>
@@ -161,13 +162,12 @@ export function MetersPanel() {
   };
   const choose = (row: DisabledMeter | null) => { setError(""); setTarget(row); };
   return <section className="space-y-4">
-    <p className="text-sm text-muted-foreground">{t("A meter is disabled automatically when its usage exceeded the reserved bound or the provider ignored disabled thinking. Students cannot use its model until it is restored.")}</p>
+    <PanelIntro text={t("A meter is disabled automatically when its usage exceeded the reserved bound or the provider ignored disabled thinking. Students cannot use its model until it is restored.")} loading={loading} onRefresh={() => void refresh()} />
     <Messages error={target ? "" : error} notice={notice} />
-    <Button variant="secondary" size="sm" className={refreshButton} disabled={busy} loading={loading} onClick={() => void refresh()}>{t("Refresh")}</Button>
     {!data && !error && <ListSkeleton />}
     {data && !data.length ? <EmptyState title={t("No disabled meters")} /> : data && <Table busy={loading} columns={[t("Meter"), t("Disabled reason"), t("Action")]}>
       {data.map(row => <tr key={row.meter_id}>
-        <td className={`${cell} break-all font-mono text-xs`}>{row.meter_id}</td>
+        <td className={`${cell} break-all`}>{row.meter_id}</td>
         <td className={cell}><ReasonText code={row.reason} hint /></td>
         <td className={cell}><Button size="sm" variant="secondary" disabled={busy} onClick={() => choose(row)}>{t("Restore")}</Button></td>
       </tr>)}
@@ -179,10 +179,6 @@ export function MetersPanel() {
 
 const localInput = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const toIso = (value: string) => (value ? new Date(value).toISOString() : undefined);
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value}</p></div>;
-}
 
 export function UsagePanel() {
   const { t } = useTranslation();
@@ -223,7 +219,7 @@ export function UsagePanel() {
   const first = !summary && !error;
   const groupLabel = { account: "Student", model: "Model", relay: "Relay" }[groupBy];
   const setFilter = (key: keyof typeof filters, value: string) => { setOffset(0); setFilters(current => ({ ...current, [key]: value })); };
-  return <section className="space-y-6">
+  return <section className="space-y-4">
     {error && <InlineAlert tone="danger">{t(error)}</InlineAlert>}
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Field label={t("From")}><input type="datetime-local" className={inputClass} value={since} onChange={event => { setOffset(0); setSince(event.target.value); }} /></Field>
@@ -231,19 +227,21 @@ export function UsagePanel() {
       <Field label={t("Group by")}><select className={selectClass} value={groupBy} onChange={event => setGroupBy(event.target.value as UsageGroupBy)}>
         <option value="account">{t("Student")}</option><option value="model">{t("Model")}</option><option value="relay">{t("Relay")}</option>
       </select></Field>
-      <div className="flex items-end"><Button variant="secondary" className="min-h-11 sm:[@media(hover:hover)]:min-h-10" loading={busy} onClick={() => void load()}>{t("Refresh")}</Button></div>
+      <div className="flex items-end xl:justify-end"><RefreshButton loading={busy} onClick={() => void load()} /></div>
     </div>
-    {first && <div role="status" aria-label={t("Loading")} className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">{[0, 1, 2, 3, 4, 5].map(index => <Skeleton key={index} className="h-[82px] rounded-xl" />)}</div>}
-    {total && <div aria-busy={busy || undefined} className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6", dimmed(busy))}>
-      <Stat label={t("Calls")} value={String(total.calls)} />
-      <Stat label={t("Settled")} value={String(total.settled)} />
-      <Stat label={t("Released after failure")} value={String(total.released)} />
-      <Stat label={t("Pending reconciliation")} value={String(total.pending)} />
-      <Stat label={t("Points consumed")} value={formatPoints(total.consumed_units)} />
-      <Stat label={t("Cost (CNY)")} value={formatCny(total.cost_cny, unknown)} />
-    </div>}
-    <p className="text-xs text-muted-foreground">{t("Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.")}</p>
-    {total && total.waived > 0 && <p className="text-xs text-muted-foreground">{t("{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.", { count: total.waived })}{total.waived_unknown > 0 && ` ${t("The usage of {{count}} of them never came back, so their cost is unknown and not included.", { count: total.waived_unknown })}`}</p>}
+    <SettingSection title={t("Totals")}><div className={cn(SECTION_BODY, "space-y-3")}>
+      {first && <div role="status" aria-label={t("Loading")}><Skeleton className="h-11" /></div>}
+      {total && <div aria-busy={busy || undefined} className={dimmed(busy)}><Figures className="grid-cols-2 sm:grid-cols-3 xl:grid-cols-6" items={[
+        { label: t("Calls"), value: String(total.calls) },
+        { label: t("Settled"), value: String(total.settled) },
+        { label: t("Released after failure"), value: String(total.released) },
+        { label: t("Pending reconciliation"), value: String(total.pending) },
+        { label: t("Points consumed"), value: formatPoints(total.consumed_units) },
+        { label: t("Cost (CNY)"), value: formatCny(total.cost_cny, unknown) },
+      ]} /></div>}
+      <p className={META_TEXT}>{t("Cost is converted from consumed points using each attempt's frozen plan prices and conversion rate. It is not the relay's actual bill, and attempts charged manually at the upper bound read high. It is Unknown when any attempt lacks a conversion; pending attempts are not included.")}</p>
+      {total && total.waived > 0 && <p className={META_TEXT}>{t("{{count}} calls were dropped when switching relays. Students were not charged for them; their real cost is in the cost above when the relay reported it.", { count: total.waived })}{total.waived_unknown > 0 && ` ${t("The usage of {{count}} of them never came back, so their cost is unknown and not included.", { count: total.waived_unknown })}`}</p>}
+    </div></SettingSection>
     {first && <Skeleton className="h-40 rounded-xl" />}
     {summary && <Table busy={busy} columns={[t(groupLabel), t("Calls"), t("Settled"), t("Released after failure"), t("Pending reconciliation"), t("Running"), t("Input tokens"), t("Output tokens"), t("Points consumed"), t("Cost (CNY)")]}>
       {summary.groups.map(group => <tr key={group.key}>
@@ -253,8 +251,8 @@ export function UsagePanel() {
         <td className={`${cell} tabular-nums`}>{formatCny(group.cost_cny, unknown)}</td>
       </tr>)}
     </Table>}
-    <div className="space-y-3">
-      <h3 className="font-medium">{t("Call details")}</h3>
+    <div className="space-y-3 pt-3">
+      <h2 className={SECTION_TITLE}>{t("Call details")}</h2>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label={t("Student")}><select className={selectClass} value={filters.account_id} onChange={event => setFilter("account_id", event.target.value)}><option value="">{t("All")}</option>{options.accounts.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
         <Field label={t("Model")}><select className={selectClass} value={filters.model_id} onChange={event => setFilter("model_id", event.target.value)}><option value="">{t("All")}</option>{options.models.map(item => <option key={item.key} value={item.key}>{item.label ?? item.key}</option>)}</select></Field>
@@ -274,15 +272,15 @@ export function UsagePanel() {
           <td className={`${cell} tabular-nums`}>{formatCny(item.cost_cny, unknown)}</td>
         </tr>)}
       </Table>}
-      {detail && <div className="flex items-center gap-3 text-sm">
+      {detail && <div className="flex items-center gap-3 text-[13px]">
         <Button size="sm" variant="secondary" disabled={busy || offset === 0} onClick={() => setOffset(Math.max(offset - PAGE, 0))}>{t("Previous page")}</Button>
         <span className="tabular-nums">{detail.total ? `${offset + 1}–${Math.min(offset + PAGE, detail.total)} / ${detail.total}` : "0"}</span>
         <Button size="sm" variant="secondary" disabled={busy || offset + PAGE >= detail.total} onClick={() => setOffset(offset + PAGE)}>{t("Next page")}</Button>
       </div>}
     </div>
-    <div className="space-y-3">
-      <h3 className="font-medium">{t("Relay status")}</h3>
-      <p className="text-xs text-muted-foreground">{t("Read from this backend process's memory: cleared on restart and accurate only with a single process.")}</p>
+    <div className="space-y-3 pt-3">
+      <h2 className={SECTION_TITLE}>{t("Relay status")}</h2>
+      <p className={META_TEXT}>{t("Read from this backend process's memory: cleared on restart and accurate only with a single process.")}</p>
       {first && <Skeleton className="h-28 rounded-xl" />}
       {relays && !relays.length ? <EmptyState title={t("No relay calls since the last restart")} /> : relays && <Table busy={busy} columns={[t("Relay"), t("Model"), t("Balance"), t("Availability"), t("Average time"), t("Failures in a row")]}>
         {relays.map(row => <tr key={`${row.profile_id}:${row.model_id}`}>

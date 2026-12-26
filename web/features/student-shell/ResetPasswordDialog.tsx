@@ -6,7 +6,7 @@ import { Check, Copy, Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { UserAvatar } from "@/components/UserAvatar";
-import { inputClass } from "@/components/settings/shared";
+import { inputClass, subPanelClass } from "@/components/ui/page-kit";
 import { resetUserPassword, type UserRecord } from "@/lib/admin-api";
 import { generatePassword } from "@/lib/random-password";
 import { Button, Dialog, InlineAlert } from "@/shared/ui";
@@ -152,7 +152,7 @@ export function ResetPasswordDialog({
             value={message}
             aria-label={t("Message to send")}
             onFocus={(event) => event.currentTarget.select()}
-            className={`${inputClass} resize-none text-[13px] leading-relaxed`}
+            className={`${inputClass} resize-none`}
           />
           {copyFailed ? (
             <p role="status" className="text-xs text-destructive">
@@ -162,7 +162,7 @@ export function ResetPasswordDialog({
         </div>
       ) : (
         <form id={FORM_ID} onSubmit={handleSubmit} className="grid gap-4">
-          <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5">
+          <div className={`${subPanelClass} flex items-center gap-3 px-3 py-2.5`}>
             <UserAvatar
               username={user.username}
               userId={user.id}
@@ -188,7 +188,7 @@ export function ResetPasswordDialog({
                 autoCapitalize="off"
                 spellCheck={false}
                 data-autofocus
-                className={`${inputClass} min-w-0 flex-1 font-mono`}
+                className={`${inputClass} min-w-0 flex-1`}
               />
               <Button
                 variant="secondary"

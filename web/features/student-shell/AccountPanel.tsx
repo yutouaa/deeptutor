@@ -9,9 +9,9 @@ import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { logout } from "@/lib/auth";
 import { changeOwnPassword, getProfile, setOwnGrade, type ProfileInfo } from "@/lib/profile-api";
 import { StudentWechatCard } from "@/features/wechat/StudentWechatCard";
-import { BUTTON_SIZE, HAIRLINE, META_TEXT, ROW_TEXT } from "@/features/wechat/ui";
-import { Button, cn, Skeleton } from "@/shared/ui";
-import { AccountSection, FIELD_INPUT, FIELD_SELECT, SECTION_BODY } from "./AccountSection";
+import { ActionButton, HAIRLINE, inputClass, META_TEXT, ROW_TEXT, SECTION_BODY, selectClass } from "@/components/ui/page-kit";
+import { cn, InlineAlert, Skeleton } from "@/shared/ui";
+import { AccountSection } from "./AccountSection";
 import { AiNoticeConfirm, AiNoticeList } from "./AiNotice";
 import { GradeSelect } from "./GradeSelect";
 import {
@@ -25,8 +25,6 @@ import { ParentLinkNotice } from "./ParentLinkNotice";
 import { STUDENT_HOME } from "./routes";
 
 const FIELD_LABEL = "block text-[12px] font-medium text-[var(--foreground)]";
-/** 官方设置页里的提示条；颜色各处自己加。 */
-const BANNER = "rounded-xl border px-4 py-3 text-[13px] leading-relaxed";
 
 /** 学习情况、家长链接、微信这几张卡片最多等这么久；有一个请求卡住时，不能把「退出登录」一直扣着。 */
 const CARDS_WAIT_MS = 1_500;
@@ -180,7 +178,7 @@ export function AccountPanel() {
           <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
         ) : null}
         <div className="min-w-0">
-          {/* 官方设置页的页头（SettingsPageHeader）的字号；它放不下头像，所以写在这里。 */}
+          {/* eslint-disable-next-line own-pages/page-frame -- 官方页头（SettingsPageHeader）放不下头像，照它的字号写在这里 */}
           <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[var(--foreground)]">
             {t("My account")}
           </h1>
@@ -198,12 +196,9 @@ export function AccountPanel() {
       </header>
 
       {firstLogin && !passwordDone ? (
-        <div
-          role="status"
-          className={cn(BANNER, "mb-4 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400")}
-        >
+        <InlineAlert tone="warning" className="mb-4">
           {t("You are still using the password an administrator gave you. Please set your own below.")}
-        </div>
+        </InlineAlert>
       ) : null}
 
       <AccountSection
@@ -217,7 +212,7 @@ export function AccountPanel() {
             onChange={changeGrade}
             disabled={profile === null || gradeStatus === "saving"}
             // 还不知道年级时只留空框，不先写「没选」再跳成真的年级。
-            className={cn(FIELD_SELECT, "max-w-[12rem]", profilePending && "text-transparent")}
+            className={cn(selectClass, "max-w-[12rem]", profilePending && "text-transparent")}
           />
           <span role="status" className={META_TEXT}>
             {gradeStatus === "saved" ? t("Saved") : gradeStatus === "failed" ? t("Could not save. Please try again.") : ""}
@@ -234,19 +229,8 @@ export function AccountPanel() {
               void submit();
             }}
           >
-            {error ? (
-              <div role="alert" className={cn(BANNER, "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400")}>
-                {error}
-              </div>
-            ) : null}
-            {notice ? (
-              <div
-                role="status"
-                className={cn(BANNER, "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400")}
-              >
-                {notice}
-              </div>
-            ) : null}
+            {error ? <InlineAlert tone="danger">{error}</InlineAlert> : null}
+            {notice ? <InlineAlert tone="success">{notice}</InlineAlert> : null}
             <label className={FIELD_LABEL}>
               {t("Current password")}
               <input
@@ -255,7 +239,7 @@ export function AccountPanel() {
                 onChange={(event) => setCurrentPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="current-password"
-                className={cn(FIELD_INPUT, "mt-1.5")}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
             <label className={FIELD_LABEL}>
@@ -266,7 +250,7 @@ export function AccountPanel() {
                 onChange={(event) => setNewPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
-                className={cn(FIELD_INPUT, "mt-1.5")}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
             <label className={FIELD_LABEL}>
@@ -277,19 +261,18 @@ export function AccountPanel() {
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 disabled={busy}
                 autoComplete="new-password"
-                className={cn(FIELD_INPUT, "mt-1.5")}
+                className={cn(inputClass, "mt-1.5")}
               />
             </label>
             <div>
-              <Button
+              <ActionButton
                 type="submit"
                 variant="secondary"
                 loading={busy}
                 disabled={!currentPassword || !newPassword || !confirmPassword}
-                className={BUTTON_SIZE}
               >
                 {t("Update password")}
-              </Button>
+              </ActionButton>
             </div>
           </form>
         </AccountSection>
@@ -301,9 +284,9 @@ export function AccountPanel() {
         {firstLogin ? (
           <div className={cn(HAIRLINE, "space-y-3 py-4")}>
             <AiNoticeConfirm checked={acknowledged} onChange={setAcknowledged} />
-            <Button onClick={enter} disabled={!canEnter} className={cn(BUTTON_SIZE, "w-full")}>
+            <ActionButton onClick={enter} disabled={!canEnter} className="w-full">
               {t("Start learning")}
-            </Button>
+            </ActionButton>
             {!passwordDone ? <p className={META_TEXT}>{t("Set your own password first.")}</p> : null}
           </div>
         ) : null}
@@ -326,15 +309,15 @@ export function AccountPanel() {
         description={t("End your session on this device")}
       >
         <div className={SECTION_BODY}>
-          <Button
+          <ActionButton
             variant="secondary"
             onClick={() => void signOut()}
             loading={signingOut}
             icon={<LogOut aria-hidden className="h-3.5 w-3.5" />}
-            className={cn(BUTTON_SIZE, "text-red-600 dark:text-red-400")}
+            className="text-destructive"
           >
             {t("Sign out")}
-          </Button>
+          </ActionButton>
         </div>
       </AccountSection>
     </div>

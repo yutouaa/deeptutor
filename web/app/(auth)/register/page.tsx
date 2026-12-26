@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import Wordmark from "@/components/brand/Wordmark";
 import { StudentSignupForm } from "@/features/student-shell/SignupForm";
-import { Skeleton } from "@/shared/ui";
+import { InlineAlert, Skeleton } from "@/shared/ui";
 import {
   register,
   checkIsFirstUser,
@@ -198,12 +198,7 @@ export default function RegisterPage() {
 
           {/* Error message */}
           {error && (
-            <p
-              role="alert"
-              className="text-sm text-red-700 dark:text-red-300 bg-red-500/10 rounded-lg px-3 py-2"
-            >
-              {error}
-            </p>
+            <InlineAlert tone="danger">{error}</InlineAlert>
           )}
 
           {/* Submit */}

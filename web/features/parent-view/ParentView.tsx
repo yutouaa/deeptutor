@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import Wordmark from "@/components/brand/Wordmark";
-import { SettingRow, SettingSection } from "@/components/settings/shared";
+import { DOT_TONE, SettingRow, SettingSection, SettingsPageHeader } from "@/components/ui/page-kit";
 import { gradeLabel } from "@/features/student-shell/grades";
-import { Button, Skeleton } from "@/shared/ui";
+import { Button, EmptyState, Skeleton } from "@/shared/ui";
 
 import { fetchParentView, type ParentViewData, type ParentViewResult } from "./api";
 import {
@@ -24,13 +24,13 @@ import { useChineseT } from "./use-chinese-t";
 type View = { kind: "loading" } | ParentViewResult;
 
 const TONE_DOT: Record<QuotaTone, string> = {
-  ok: "bg-emerald-500",
-  warn: "bg-amber-500",
-  stop: "bg-red-500",
+  ok: DOT_TONE.ok,
+  warn: DOT_TONE.wait,
+  stop: DOT_TONE.bad,
 };
 
 function Value({ children }: { children: React.ReactNode }) {
-  return <span className="text-[14px] tabular-nums text-[var(--foreground)]">{children}</span>;
+  return <span className="text-[13px] tabular-nums text-[var(--foreground)]">{children}</span>;
 }
 
 /**
@@ -57,16 +57,16 @@ export function ParentView({ token }: { token: string }) {
   // 中文包没到时和取数时是同一副占位，只是还没有字：中间不留一段空白，像链接坏了。
   const loading = !t || view.kind === "loading";
   return (
-    <main className="space-y-1" lang={t ? "zh" : undefined} aria-busy={loading || undefined}>
+    <main lang={t ? "zh" : undefined} aria-busy={loading || undefined}>
       <div className="mb-6 flex justify-center">
-        {t ? <h1 className="sr-only">{t("Study record")}</h1> : null}
-        <Wordmark height={24} />
+        {t && view.kind !== "ok" ? <h1 className="sr-only">{t("Study record")}</h1> : null}
+        <Wordmark height={22} />
       </div>
       {!t || view.kind === "loading" ? (
-        <div className="space-y-3" role="status" aria-label={t ? t("Loading") : undefined}>
+        <div className="space-y-4" role="status" aria-label={t ? t("Loading") : undefined}>
           <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-48 w-full rounded-xl" />
         </div>
       ) : view.kind === "closed" ? (
         <Notice
@@ -85,14 +85,13 @@ export function ParentView({ token }: { token: string }) {
                 setView({ kind: "loading" });
                 setAttempt((count) => count + 1);
               }}
-              className="min-h-11 sm:[@media(hover:hover)]:min-h-10"
             >
               {t("Try again")}
             </Button>
           }
         />
       ) : (
-        <div className="dt-detail-in space-y-1">
+        <div className="dt-detail-in">
           <Report data={view.data} t={t} />
         </div>
       )}
@@ -112,11 +111,9 @@ function Notice({
   return (
     <section
       role="status"
-      className="dt-detail-in rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))] px-5 py-6 text-center"
+      className="dt-detail-in rounded-xl border border-[color-mix(in_srgb,var(--border)_60%,transparent)] bg-[color-mix(in_srgb,var(--muted)_10%,var(--background))]"
     >
-      <h2 className="text-[14px] font-semibold text-[var(--foreground)]">{title}</h2>
-      <p className="mt-2 text-[13px] leading-relaxed text-[var(--muted-foreground)]">{body}</p>
-      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
+      <EmptyState compact title={title} description={body} action={action} />
     </section>
   );
 }
@@ -130,14 +127,7 @@ function Report({ data, t }: { data: ParentViewData; t: ReturnType<typeof useChi
 
   return (
     <>
-      <header className="mb-4 min-w-0">
-        <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[var(--foreground)]">
-          {pageTitle(data.student_name, t)}
-        </h2>
-        {grade ? (
-          <p className="mt-1 text-[12.5px] text-[var(--muted-foreground)]">{grade}</p>
-        ) : null}
-      </header>
+      <SettingsPageHeader title={pageTitle(data.student_name, t)} description={grade || undefined} />
 
       <SettingSection
         title={t("Questions asked")}

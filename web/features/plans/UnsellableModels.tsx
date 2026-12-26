@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
+import { META_TEXT, ROW_TEXT, subPanelClass } from "@/components/ui/page-kit";
+import { cn } from "@/shared/ui";
 import type { AdminPlans } from "./types";
 
 type Unavailable = NonNullable<AdminPlans["unavailable_models"]>[number];
@@ -18,7 +20,7 @@ export function UnsellableModels({ models, anySellable }: { models: Unavailable[
 
   if (models.length === 0) {
     return anySellable ? null : (
-      <p className="text-sm text-muted-foreground" role="status">
+      <p className={ROW_TEXT} role="status">
         {t("No model is set up in the model catalog yet.")}{" "}
         <Link href="/settings/llm" className="underline">{t("Open model settings")}</Link>
       </p>
@@ -30,7 +32,7 @@ export function UnsellableModels({ models, anySellable }: { models: Unavailable[
     : t(models.length === 1 ? "1 catalog model cannot be sold to students yet" : "{{count}} catalog models cannot be sold to students yet", { count: models.length });
 
   return (
-    <details open={!anySellable} className="rounded-lg border border-dashed border-border p-3 text-sm">
+    <details open={!anySellable} className={cn(subPanelClass, "px-3.5 py-3 text-[13px]")}>
       <summary className="cursor-pointer font-medium">{summary}</summary>
       <ul className="mt-3 space-y-3">
         {models.map((model) => (
@@ -43,7 +45,7 @@ export function UnsellableModels({ models, anySellable }: { models: Unavailable[
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-xs text-muted-foreground">
+      <p className={cn(META_TEXT, "mt-3")}>
         {t("Fix the cause in the model settings, then reload this page.")}{" "}
         <Link href="/settings/llm" className="underline">{t("Open model settings")}</Link>
       </p>

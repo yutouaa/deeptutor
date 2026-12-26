@@ -3,15 +3,14 @@
 import { useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { inputClass, subPanelClass } from "@/components/settings/shared";
+import { BUTTON_SIZE, inputClass, META_TEXT, subPanelClass } from "@/components/ui/page-kit";
 import { Button, cn } from "@/shared/ui";
 import { safeQrSvg, wechatProblemText } from "./copy";
-import { BUTTON_SIZE, META_TEXT } from "./ui";
 import type { BindingFlow } from "./use-binding-flow";
 
 const BODY = "text-[13px] leading-relaxed text-[var(--foreground)]";
-const WARN = "text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-400";
-const ERROR = "text-[12.5px] leading-relaxed text-red-600 dark:text-red-400";
+const WARN = "text-[12.5px] leading-relaxed text-warning-foreground";
+const ERROR = "text-[12.5px] leading-relaxed text-destructive";
 
 /**
  * 一次扫码绑定的面板：二维码、「扫了没有」的状态、微信要验证码时的输入框，
@@ -72,7 +71,7 @@ export function BindPanel({
           ) : (
             <div className={cn(META_TEXT, "min-w-0 flex-1")}>
               <p>{t("The QR code image is not available. Open this address in WeChat:")}</p>
-              <p className="mt-1 break-all font-mono text-[11px]">{flow.session.qr_url}</p>
+              <p className="mt-1 break-all">{flow.session.qr_url}</p>
             </div>
           )}
           <div className="min-w-0 space-y-2 text-center sm:text-left">
@@ -136,8 +135,7 @@ export function BindPanel({
                 enterKeyHint="send"
                 spellCheck={false}
                 maxLength={12}
-                // 手机上字号不小于 16px，否则 iPhone 一点输入框页面就会被放大。
-                className={cn(inputClass, "mt-1.5 text-base tabular-nums tracking-widest sm:text-[14px]")}
+                className={cn(inputClass, "mt-1.5 tabular-nums")}
               />
             </label>
             <Button type="submit" disabled={!code.trim()} loading={sending} className={BUTTON_SIZE}>

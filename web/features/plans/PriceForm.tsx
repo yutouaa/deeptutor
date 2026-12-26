@@ -1,10 +1,11 @@
 "use client";
 
 /* Hallmark · component: 价格表单 · 每个目录模型一张卡，填价格、来源和依据；沿用设置页的输入框与按钮。 */
+import Link from "next/link";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
-import { inputClass, selectClass } from "@/components/settings/shared";
-import { Button, Field } from "@/shared/ui";
+import { ActionButton, HEADER_BUTTON, inputClass, ROW_TEXT, ROW_TITLE, selectClass, subPanelClass } from "@/components/ui/page-kit";
+import { cn, EmptyState, Field } from "@/shared/ui";
 import { INCLUDED_IN, OPTIONAL_CATEGORIES, PRICE_CATEGORIES, rowIssues, type CategoryMode, type PriceCategory, type PriceRow, type RowFields } from "./price-form";
 import { entrySummary } from "./pricing-summary";
 
@@ -23,8 +24,8 @@ const modeLabel = (category: PriceCategory, mode: CategoryMode) =>
 export default function PriceForm({ rows, showIssues, onChange }: Props) {
   const { t } = useTranslation();
   return <div className="space-y-4">
-    <p className="text-sm text-muted-foreground">{t("Enter each model's prices as the supplier's price page lists them. The form writes the price document for you; nothing is saved until you review the differences.")}</p>
-    {rows.length === 0 && <p role="status" className="text-sm">{t("No model is set up in the model catalog yet.")}</p>}
+    <p className={ROW_TEXT}>{t("Enter each model's prices as the supplier's price page lists them. The form writes the price document for you; nothing is saved until you review the differences.")}</p>
+    {rows.length === 0 && <EmptyState compact title={t("No model is set up in the model catalog yet.")} action={<Link href="/settings/llm" className={HEADER_BUTTON}>{t("Open model settings")}</Link>} />}
     {rows.map(row => <PriceCard key={row.key} row={row} showIssues={showIssues} onChange={onChange} />)}
   </div>;
 }
@@ -36,10 +37,10 @@ function PriceCard({ row, showIssues, onChange }: { row: PriceRow; showIssues: b
   const set = (patch: Partial<RowFields>) => onChange(row, patch);
   const message = (field: keyof typeof issues) => { const key = issues[field]; return key ? t(key) : undefined; };
   const title = <div className="min-w-0">
-    <h3 className="break-words font-medium [overflow-wrap:anywhere]">{row.label}{row.profile_name ? <span className="font-normal text-muted-foreground">{` · ${row.profile_name}`}</span> : null}</h3>
+    <h3 className={cn(ROW_TITLE, "break-words [overflow-wrap:anywhere]")}>{row.label}{row.profile_name ? <span className="font-normal text-muted-foreground">{` · ${row.profile_name}`}</span> : null}</h3>
     {(row.provider_name || row.supplier_model) && <p className="break-all text-xs text-muted-foreground">{[row.provider_name, row.supplier_model].filter(Boolean).join(" · ")}</p>}
   </div>;
-  const shell = (children: React.ReactNode, action?: React.ReactNode) => <section aria-label={row.label} className="min-w-0 space-y-3 rounded-xl border border-border p-4">
+  const shell = (children: React.ReactNode, action?: React.ReactNode) => <section aria-label={row.label} className={cn(subPanelClass, "min-w-0 space-y-3 p-4")}>
     <div className="flex flex-wrap items-start justify-between gap-3">{title}{action}</div>
     {children}
   </section>;
@@ -47,18 +48,18 @@ function PriceCard({ row, showIssues, onChange }: { row: PriceRow; showIssues: b
   if (row.kept) {
     return shell(row.enabled
       ? <>
-        <p className="text-sm text-muted-foreground">{t(row.reason ? "This model cannot be priced now, so its saved price is kept as it is. Reason:" : "This price uses conditions the form cannot show, for example time-of-day prices. It is kept as it is; to change it, use the JSON view.")}{row.reason ? ` ${t(row.reason)}` : ""}</p>
+        <p className={ROW_TEXT}>{t(row.reason ? "This model cannot be priced now, so its saved price is kept as it is. Reason:" : "This price uses conditions the form cannot show, for example time-of-day prices. It is kept as it is; to change it, use the JSON view.")}{row.reason ? ` ${t(row.reason)}` : ""}</p>
         <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{entrySummary({ unit: "1M_tokens" }, row.kept, t)}</p>
       </>
-      : <p className="text-sm text-muted-foreground">{t("Removed from the new version.")}</p>,
-    <Button variant="secondary" size="sm" onClick={() => set({ enabled: !row.enabled })}>{t(row.enabled ? "Remove this price" : "Keep this price")}</Button>);
+      : <p className={ROW_TEXT}>{t("Removed from the new version.")}</p>,
+    <ActionButton variant="secondary" onClick={() => set({ enabled: !row.enabled })}>{t(row.enabled ? "Remove this price" : "Keep this price")}</ActionButton>);
   }
   if (row.reason) {
-    return shell(<p className="text-sm text-muted-foreground">{t("This model cannot be priced yet")}: {t(row.reason)}</p>);
+    return shell(<p className={ROW_TEXT}>{t("This model cannot be priced yet")}: {t(row.reason)}</p>);
   }
   if (!row.enabled) {
-    return shell(<p className="text-sm text-muted-foreground">{t("No price yet. A model without a price cannot be put in a plan.")}</p>,
-      <Button variant="secondary" size="sm" onClick={() => set({ enabled: true })}>{t("Set a price")}</Button>);
+    return shell(<p className={ROW_TEXT}>{t("No price yet. A model without a price cannot be put in a plan.")}</p>,
+      <ActionButton variant="secondary" onClick={() => set({ enabled: true })}>{t("Set a price")}</ActionButton>);
   }
   return shell(<>
     <Field label={t("Price source page")} hint={t("The supplier's price page. It is saved with the price so you can check it later.")} error={message("source_url")}>
@@ -70,12 +71,12 @@ function PriceCard({ row, showIssues, onChange }: { row: PriceRow; showIssues: b
         const mode = row.modes[category];
         const modeId = `${id}-${category}-mode`;
         return <div key={category} className="grid min-w-0 gap-1.5 sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-start sm:gap-3">
-          <label htmlFor={modeId} className="text-sm font-medium sm:pt-2.5">{t(`Price category: ${category}`)}</label>
+          <label htmlFor={modeId} className="text-[13px] font-medium sm:pt-3">{t(`Price category: ${category}`)}</label>
           {optional
             ? <select id={modeId} className={selectClass} value={mode} onChange={event => set({ modes: { ...row.modes, [category]: event.target.value as CategoryMode } })}>
               {(["included", "priced", "not_applicable"] as const).map(option => <option key={option} value={option}>{t(modeLabel(category, option))}</option>)}
             </select>
-            : <p id={modeId} className="hidden text-sm text-muted-foreground sm:block sm:pt-2.5">{t("Priced separately")}</p>}
+            : <p id={modeId} className="hidden text-[13px] text-muted-foreground sm:block sm:pt-3">{t("Priced separately")}</p>}
           {mode === "priced"
             ? <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -91,5 +92,5 @@ function PriceCard({ row, showIssues, onChange }: { row: PriceRow; showIssues: b
     {PRICE_CATEGORIES.some(category => row.modes[category] !== "priced") && <Field label={t("Basis for the choices above")} hint={t("Where it says that these kinds of usage are billed this way. It is saved with the price.")} error={message("evidence")}>
       <input className={inputClass} value={row.evidence} placeholder={Object.keys(row.evidenceBy).length ? t("Empty keeps each saved basis; type to use one basis for all.") : undefined} onChange={event => set({ evidence: event.target.value })} />
     </Field>}
-  </>, <Button variant="ghost" size="sm" onClick={() => set({ enabled: false })}>{t("Remove this price")}</Button>);
+  </>, <ActionButton variant="ghost" onClick={() => set({ enabled: false })}>{t("Remove this price")}</ActionButton>);
 }

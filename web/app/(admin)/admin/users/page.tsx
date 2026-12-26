@@ -259,7 +259,7 @@ export default function AdminUsersPage() {
   return (
     <div className="bg-[var(--background)]">
       {/* The padding lets the last row scroll clear of the selection bar. */}
-      <div className={cn("mx-auto max-w-5xl", selecting && "pb-[calc(6rem+env(safe-area-inset-bottom))]")}>
+      <div className={cn(selecting && "pb-[calc(6rem+env(safe-area-inset-bottom))]")}>
         <SettingsPageHeader
           title={t("Student users")}
           description={summary}
