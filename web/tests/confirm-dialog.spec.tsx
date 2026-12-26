@@ -64,6 +64,16 @@ describe("确认框", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^(Cancel|取消)$/ }));
   });
 
+  it("回答以后焦点已经到了别处（比如又开了一个框），就不去抢", async () => {
+    ask();
+    const link = screen.getByRole("link", { name: "第一个链接" });
+    await settle(() => {
+      fireEvent.click(screen.getByRole("button", { name: /^(Cancel|取消)$/ }));
+      link.focus();
+    });
+    expect(document.activeElement).toBe(link);
+  });
+
   it("Tab 只在框里转，不会走到后面的页面", () => {
     ask();
     const [first, , last] = screen.getAllByRole("button").filter((button) => button.closest("[role=alertdialog]"));
